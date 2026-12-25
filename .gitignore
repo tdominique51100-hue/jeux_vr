@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+*.apk
+!release/*.apk
+.cxx/
+__pycache__/
+tools/assets/cache/
+*.jks

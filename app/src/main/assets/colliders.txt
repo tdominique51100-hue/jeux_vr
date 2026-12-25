@@ -1,0 +1,20 @@
+# modèle matière centre(x y z) demi-taille(x y z) — la façade des bâtiments regarde vers -Z, origine au sol
+store w 0 2.6 1.2 4.6 2.6 4.0
+house w 0 2.4 1.2 4.2 2.4 3.6
+house_burned w 0 1.6 1.2 4.2 1.6 3.6
+sheriff w 0 2.3 1.2 4.4 2.3 3.6
+bank s 0 3.2 1.0 4.8 3.2 4.2
+saloon w 0 3.8 1.4 6.0 3.8 4.4
+saloon w 0 3.65 -4.4 6.0 0.12 1.4
+stable w 0 3.0 1.4 5.5 3.0 5.0
+church w 0 4.0 6.0 4.0 4.0 7.0
+watertower w 0 6.2 0 1.7 1.5 1.7
+crates_cover w 0 0.55 0 1.05 0.55 0.42
+barrels_cover w 0 0.5 0 1.0 0.5 0.36
+wagon w 0 0.85 0 0.75 0.38 1.6
+trough w 0 0.42 0 1.25 0.42 0.38
+barrel w 0 0.48 0 0.32 0.48 0.32
+crate w 0 0.4 0 0.4 0.4 0.4
+lamp w 0 1.6 0 0.07 1.6 0.07
+bottle_table w 0 0.42 0 0.75 0.42 0.25
+rock s 0 0.8 0 1.4 0.8 1.2

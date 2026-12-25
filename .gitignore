@@ -7,3 +7,4 @@ local.properties
 __pycache__/
 tools/assets/cache/
 *.jks
+.kotlin/

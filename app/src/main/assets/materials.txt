@@ -1,0 +1,17 @@
+# nom|albédo|normale|arm|r g b émission|rugosité métal découpe relief|2 = double face, t = terrain|second matériau (terrain)
+gun_steel|*w|gunscratch_nor|gunscratch_arm|0.20 0.21 0.24 0|0.75 1 0 0.5||
+gun_black|*w|*nor|*arm|0.01 0.01 0.01 0|1.2 0 0 1||
+gun_case|*w|gunscratch_nor|gunscratch_arm|0.42 0.38 0.34 0|0.7 1 0 0.6||
+gun_brass|*w|gunscratch_nor|gunscratch_arm|0.78 0.55 0.24 0|0.7 1 0 0.6||
+gun_walnut|walnut_dif|walnut_nor|walnut_arm|1 1 1 0|0.75 0 0 0.6||
+glass|*w|*nor|*arm|0.05 0.12 0.05 0|0.12 0 0 1||
+cork|*w|*nor|*arm|0.45 0.30 0.17 0|1.2 0 0 1||
+label|paper_dif|*nor|*arm|0.9 0.8 0.6 0|1.2 0 0 1||
+skin_a|skin_a|skin_nor|skin_arm|1 1 1 0|1 0 0 0.8||
+skin_b|skin_b|skin_nor|skin_arm|1 1 1 0|1 0 0 0.8||
+skin_c|skin_c|skin_nor|skin_arm|1 1 1 0|0.95 0 0 0.8||
+skin_d|skin_d|skin_nor|skin_arm|1 1 1 0|1 0 0 0.8||
+skin_e|skin_e|skin_nor|skin_arm|1 1 1 0|0.9 0 0 0.8||
+eye_white|*w|*nor|*arm|0.55 0.50 0.46 0|0.25 0 0 1||
+eye_iris|*w|*nor|*arm|0.10 0.055 0.025 0|0.15 0 0 1||
+eye_pupil|*w|*nor|*arm|0.004 0.004 0.004 0|0.1 0 0 1||

@@ -48,7 +48,21 @@ int main(int argc, char** argv) {
     if (what == "fit") app.open(Screen::Fit);
     if (what == "pause") { app.startMission(1); app.frame(0.01f, head); app.open(Screen::Pause); }
     const float dt = 1 / 60.f;
-    if (what.rfind("play", 0) == 0) {
+    if (what.rfind("model:", 0) == 0) {  // model:<name>[,yaw,pitch,distance,height] – turntable view of one asset
+        std::istringstream in(what.substr(6));
+        std::string name, v; std::getline(in, name, ',');
+        float a[4] = {30, -12, 0, 0}; for (int i = 0; i < 4 && std::getline(in, v, ','); i++) a[i] = atof(v.c_str());
+        const Mesh* m = app.renderer.mesh(name);
+        if (!m) return 1;
+        FrameInput f;
+        static std::array<Mat4, BONES> bones = skinMatrices(restPose());
+        f.items.push_back({m, {}, m->skinned ? &bones : nullptr});
+        f.head = Quat::yaw(rad(a[0])) * Quat::pitch(rad(a[1]));
+        Vec3 c = m->centre + Vec3{0, a[3], 0};
+        f.eye = c - f.head.forward() * (a[2] > 0 ? a[2] : m->radius * 1.7f);
+        f.shadowCentre = c;
+        app.renderer.draw(f);
+    } else if (what.rfind("play", 0) == 0) {
         // Bot: same behaviour as the mission test; "play:<objective text>" stops when that objective shows, then waits <secs>.
         app.startMission(1);
         std::string stop = what.size() > 5 ? what.substr(5) : "";

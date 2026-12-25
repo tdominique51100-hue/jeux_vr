@@ -2,7 +2,16 @@
 
 # Red Hollow VR
 
-Jeu de tir western en réalité virtuelle pour un téléphone Android placé dans un casque (réglé pour l'Inovalley F1595 et le Galaxy S24 Ultra) et une manette Bluetooth VR Park. Version de test : mission 1, « Retour à Red Hollow ».
+Jeu de tir western en réalité virtuelle pour un téléphone Android placé dans un casque (réglé pour l'Inovalley F1595 et le Galaxy S24 Ultra) et une manette Bluetooth VR Park. La campagne complète compte 12 missions en 4 chapitres et deux fins. Tes choix (épargner ou exécuter) changent la suite de l'histoire.
+
+| Chapitre | Missions |
+|---|---|
+| Cendres | 1. Retour à Red Hollow · 2. Le saloon du Corbeau · 3. La banque de Mercy |
+| La piste | 4. Embuscade au canyon · 5. Le train de 21 h 10 · 6. Le ranch assiégé |
+| Sous la terre | 7. La mine Santa Rita · 8. Le pont de corde · 9. Le duel de midi |
+| Le jugement | 10. L'évasion · 11. L'assaut de Fort Vane · 12. Face à Silas |
+
+Chaque mission terminée ouvre la suivante. Dans Options, « Ouvrir toutes les missions » les rend toutes accessibles, et « Paysage qui défile (train) » fige le décor de la mission 5 si le mouvement te donne la nausée.
 
 ## Installer
 
@@ -15,10 +24,12 @@ Si un bouton n'est pas reconnu, change la position de l'interrupteur latéral de
 
 ## Commandes
 
+Tout le jeu se joue avec les 6 boutons et le joystick de la manette (A, B, C, D et les deux gâchettes).
+
 | Manette | Action |
 |---|---|
 | Tourner la tête | Viser |
-| Gâchette du haut | Tirer, valider dans les menus |
+| Gâchette du haut | Tirer ; ouvrir, ramasser ou actionner ce que tu regardes ; valider dans les menus |
 | Gâchette du bas | Se couvrir, se relever |
 | Joystick vers le repère lumineux | Courir à l'abri suivant |
 | A | Recharger |

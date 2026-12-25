@@ -58,13 +58,13 @@ void App::loadWorld(int number) {
     for (auto& l : world.mission.lamps) lamps_.push_back({l.pos, l.radius, l.color});
     for (auto& p : world.mission.props) {
         Quat q = Quat::yaw(p.yaw);
-        if (p.model == "house_burned") { fires_.push_back({p.pos + q.rot({-1.8f, 0.1f, 0.2f}), 1.5f}); fires_.push_back({p.pos + q.rot({2.0f, 0.1f, 1.4f}), 1.1f}); }
+        if (p.model == "house_burned") { fires_.push_back({p.pos + q.rot({-1.8f, 0.1f, 0.2f}), 1.5f, p.model}); fires_.push_back({p.pos + q.rot({2.0f, 0.1f, 1.4f}), 1.1f, p.model}); }
         // Models that carry their own light: height, reach, strength
-        static const struct { const char* model; Vec3 at; float radius, power; } LIT[] = {{"lamp", {0, 2.55f, -0.34f}, 9, 1}, {"lantern", {0, 0.16f, 0}, 7, 0.7f}, {"chandelier", {0, -0.05f, 0}, 12, 2.2f},
-                                                                                          {"mineframe_lamp", {0.55f, 2.15f, -0.1f}, 10, 1.3f}, {"walllamp", {0, 0.1f, -0.2f}, 8, 0.9f}};
+        static const struct { const char* model; Vec3 at; float radius, power; } LIT[] = {{"lamp", {0, 2.55f, -0.34f}, 9, 1}, {"lantern", {0, 0.16f, 0}, 7, 0.7f}, {"chandelier", {0, -0.25f, 0}, 22, 6.5f},
+                                                                                          {"mineframe_lamp", {0.55f, 2.15f, -0.1f}, 10, 1.3f}, {"walllamp", {0, 0.1f, -0.2f}, 11, 1.4f}};
         for (auto& l : LIT) if (p.model == l.model) { Vec3 at = p.pos + q.rot(l.at); lamps_.push_back({at, l.radius, oil * l.power}); glows_.push_back(at); }
-        if (p.model == "campfire") fires_.push_back({p.pos + Vec3{0, 0.1f, 0}, 0.7f});
-        if (p.model == "burning") fires_.push_back({p.pos, 1.4f * p.scale});
+        if (p.model == "campfire") fires_.push_back({p.pos + Vec3{0, 0.1f, 0}, 0.7f, p.model});
+        if (p.model == "burning") fires_.push_back({p.pos, 1.4f * p.scale, p.model});
     }
     if (glReady_) glCreated();
 }
@@ -413,7 +413,7 @@ void App::scene(FrameInput& f, float dt) {
     size_t fixed = world.mission.scene.size();
     for (size_t i = 0; i < props_.size(); i++) if (i < fixed || !world.hidden.count(world.mission.props[i - fixed].model)) f.items.push_back(props_[i]);
     if (!passing_.empty()) {  // the train stands still and the country runs past it
-        float L = world.mission.period, at = settings.movingScenery ? std::fmod(world.clock * world.mission.scroll, L) : 0;
+        float L = world.mission.period, at = settings.movingScenery ? world.scrolled : 0;
         for (auto& p : passing_) for (int k = -2; k <= 1; k++) {
             DrawItem d = p;
             d.model.m[14] += at + k * L;
@@ -423,17 +423,18 @@ void App::scene(FrameInput& f, float dt) {
     float flick = 0.8f + 0.2f * std::sin(time_ * 11) * std::sin(time_ * 7.3f) + 0.1f * std::sin(time_ * 23);
     std::vector<Light> lights;
     for (auto& l : lamps_) lights.push_back(l);
-    for (auto& l : fires_) { lights.push_back({l.pos + Vec3{0, l.size * 0.9f, 0}, 17, Vec3{34, 14, 4} * (flick * l.size)}); if (dt > 0) fx_.burn(l.pos, l.size, dt); }
-    std::sort(lights.begin(), lights.end(), [&](auto& a, auto& b) { return len(a.pos - f.eye) < len(b.pos - f.eye); });
+    for (auto& l : fires_) if (!world.hidden.count(l.model)) { lights.push_back({l.pos + Vec3{0, l.size * 0.9f, 0}, 17, Vec3{34, 14, 4} * (flick * l.size)}); if (dt > 0) fx_.burn(l.pos, l.size, dt); }
+    std::sort(lights.begin(), lights.end(), [&](auto& a, auto& b) { return len(a.pos - f.eye) / a.radius < len(b.pos - f.eye) / b.radius; });
     if (lights.size() > 5) lights.resize(5);
     if (fx_.blast() > 0.02f) lights.insert(lights.begin(), {fx_.blastAt() + Vec3{0, 1, 0}, 40, Vec3{260, 150, 60} * fx_.blast()});
-    if (world.mission.weather == "rain") {
+    bool roofed = world.raycast(f.eye, {0, 1, 0}, 0, false).t < 12;
+    if (world.mission.weather == "rain" && !roofed) {
         fx_.rain(f.fx, f.eye, time_, head_);
         if ((thunder_ -= dt) < 0) { thunder_ = 9 + float(rand() % 1000) / 90; mixer.play("thunder", {{}, 0.9f, 0.85f + float(rand() % 100) / 330, false}); }
         if (thunder_ > 0 && thunder_ < 0.35f && int(thunder_ * 22) % 3 != 1) lights.insert(lights.begin(), {f.eye + Vec3{14, 26, -20}, 130, Vec3{2600, 3000, 3900}});
     }
-    if (world.mission.weather == "dust") fx_.dust(f.eye, dt);
-    if (world.mission.weather == "train") fx_.locomotive({0, 5.4f, -66}, dt);
+    if (world.mission.weather == "dust" && !roofed) fx_.dust(f.eye, dt);
+    if (world.mission.weather == "train") fx_.locomotive({0, 5.0f, -68}, dt);
     if (world.flash > 0.05f && screen_ == Screen::Game) lights.insert(lights.begin(), {f.eye + head_.forward() * 0.9f, 14, Vec3{30, 19, 9} * world.flash});
     f.lights = lights;
 
@@ -461,7 +462,7 @@ void App::scene(FrameInput& f, float dt) {
     if (world.usable.active && world.usable.model != "-") f.items.push_back({renderer.mesh(world.usable.model), Mat4::trs(world.usable.pos, {})});
 
     fx_.build(f.fx, head_, f.eye, world);
-    for (auto& l : fires_) {
+    for (auto& l : fires_) if (!world.hidden.count(l.model)) {
         for (int i = 0; i < 5; i++) {
             float a = i * 2.4f, s = l.size * (0.55f + 0.18f * ((i * 7) % 4));
             Vec3 p = l.pos + Vec3{std::cos(a) * l.size * 0.5f, s * 0.95f, std::sin(a) * l.size * 0.5f}, d = p - f.eye;

@@ -1,0 +1,217 @@
+# Mission 4. Le canyon du Diable, à midi. L'axe du canyon serpente : x = 7 sin(0,055 (z + 10)).
+title|Embuscade au canyon
+env|noon
+scene|canyon
+cast|Clara|clara
+cast|Jonas|bandit_a
+
+prop|rock|13.3|17.0|127|-0.1|0.89
+prop|rock|-1.3|9.0|219|-0.1|1.00
+prop|rock|7.4|-7.0|255|-0.1|0.61
+prop|rock|-8.3|-21.0|18|-0.1|0.65
+prop|rock|-12.5|-36.0|124|-0.1|0.82
+prop|rock|1.5|-49.0|118|-0.1|0.75
+prop|rock|-7.5|-64.0|133|-0.1|0.59
+prop|rock|8.6|-79.0|26|-0.1|1.03
+prop|rock|0.7|-97.0|161|-0.1|0.84
+prop|rock|13.5|-104.0|291|-0.1|0.74
+prop|tuft|1.4|22.0|52|0|1.3
+prop|tuft|12.1|22.0|46|0|0.8
+prop|tuft|0.6|16.0|148|0|1.4
+prop|tuft|12.8|16.0|113|0|1.2
+prop|tuft|-0.9|10.0|88|0|1.4
+prop|tuft|13.5|10.0|13|0|1.4
+prop|tuft|-1.9|4.0|139|0|0.9
+prop|tuft|12.3|4.0|321|0|1.4
+prop|tuft|-3.2|-2.0|190|0|0.9
+prop|tuft|9.6|-2.0|343|0|1.1
+prop|tuft|-5.3|-8.0|126|0|1.1
+prop|tuft|7.1|-8.0|280|0|1.4
+prop|tuft|-6.9|-14.0|149|0|1.2
+prop|tuft|2.8|-14.0|260|0|0.9
+prop|tuft|-7.9|-20.0|147|0|1.1
+prop|tuft|0.9|-20.0|156|0|1.0
+prop|tuft|-9.1|-26.0|41|0|0.8
+prop|tuft|-1.5|-26.0|143|0|1.2
+prop|tuft|-11.0|-32.0|358|0|1.0
+prop|tuft|-2.5|-32.0|100|0|0.8
+prop|tuft|-12.2|-38.0|325|0|1.2
+prop|tuft|-1.1|-38.0|182|0|1.1
+prop|tuft|-13.2|-44.0|324|0|1.2
+prop|tuft|-0.5|-44.0|51|0|1.4
+prop|tuft|-12.6|-50.0|142|0|1.3
+prop|tuft|1.4|-50.0|121|0|0.9
+prop|tuft|-10.5|-56.0|148|0|1.1
+prop|tuft|3.6|-56.0|357|0|0.9
+prop|tuft|-7.7|-62.0|146|0|1.3
+prop|tuft|3.8|-62.0|9|0|1.0
+prop|tuft|-5.2|-68.0|78|0|1.3
+prop|tuft|5.7|-68.0|317|0|1.3
+prop|tuft|-2.3|-74.0|316|0|0.9
+prop|tuft|7.0|-74.0|69|0|1.0
+prop|tuft|0.7|-80.0|81|0|1.0
+prop|tuft|9.1|-80.0|22|0|1.1
+prop|tuft|1.6|-86.0|185|0|1.5
+prop|tuft|10.2|-86.0|224|0|1.5
+prop|tuft|1.6|-92.0|106|0|0.9
+prop|tuft|12.5|-92.0|86|0|1.2
+prop|tuft|1.4|-98.0|310|0|0.8
+prop|tuft|13.1|-98.0|127|0|1.0
+prop|tuft|-1.2|-104.0|270|0|1.0
+prop|tuft|12.6|-104.0|333|0|1.5
+prop|tuft|-2.3|-110.0|123|0|1.1
+prop|tuft|12.1|-110.0|112|0|1.1
+prop|coach|-5.8|-37.5|14
+prop|crate|-3.9|-34.0|25
+prop|crate|-3.9|-41.6|70
+prop|deadtree|11.1|12.0|30
+prop|deadtree|-4.1|-70.0|200
+prop|cactus|0.3|5.0|0
+prop|cactus|1.6|-58.0|60
+prop|cactus|11.0|-88.0|120
+
+prop|rock|5.84|6.66|17|0|0.72
+node|0|6.25|8.00|17|1
+prop|crates_cover|-1.91|-10.90|19
+node|1|-1.60|-10.00|19|0,2
+prop|crates_cover|-7.88|-32.45|0
+node|2|-7.88|-31.50|0|1,3
+prop|rock|-3.19|-52.33|-18|0|0.72
+node|3|-3.62|-51.00|-18|2,4
+prop|crates_cover|0.20|-70.90|-18
+node|4|-0.10|-70.00|-18|3,5
+prop|barrels_cover|7.40|-88.95|-1
+node|5|7.38|-88.00|-1|4
+prop|barrels_cover|-12.6|-26.0|180|4.6
+cover|1|-12.8|4.62|-26.9|low
+prop|barrels_cover|1.2|-31.0|180|4.6
+cover|2|1.2|4.62|-31.9|low
+prop|barrels_cover|-2.1|-24.0|180|0|1
+cover|3|-2.3|0|-24.9|low
+prop|crates_cover|-8.9|-27.5|180|0|1
+cover|4|-9.1|0|-28.4|low
+prop|barrels_cover|5.1|-52.0|180|4.6
+cover|5|5.4|4.62|-53.0|low
+prop|barrels_cover|-12.4|-60.0|180|4.6
+cover|6|-11.9|4.62|-61.0|low
+prop|barrels_cover|-9.3|-49.0|180|0|1
+cover|7|-9.1|0|-50.0|low
+prop|crates_cover|-1.8|-56.0|180|0|1
+cover|8|-1.5|0|-57.0|low
+prop|barrels_cover|-4.7|-60.0|180|0|1
+cover|9|-4.3|0|-61.0|low
+prop|barrels_cover|-5.9|-72.0|180|4.6
+cover|10|-5.4|4.62|-73.0|low
+prop|barrels_cover|11.7|-80.0|180|4.6
+cover|11|11.9|4.62|-81.0|low
+prop|barrels_cover|3.0|-66.0|180|0|1
+cover|12|3.3|0|-67.0|low
+prop|crates_cover|0.6|-73.0|180|0|1
+cover|13|1.0|0|-74.0|low
+prop|barrels_cover|6.3|-78.0|180|0|1
+cover|14|6.6|0|-79.0|low
+prop|barrels_cover|-1.4|-92.0|180|4.6
+cover|15|-1.5|4.62|-93.0|low
+prop|barrels_cover|16.3|-99.0|180|4.6
+cover|16|16.4|4.62|-100.0|low
+prop|barrels_cover|3.0|-86.0|180|0|1
+cover|17|3.2|0|-87.0|low
+prop|crates_cover|8.8|-94.0|180|0|1
+cover|18|8.8|0|-95.0|low
+prop|barrels_cover|4.7|-98.0|180|0|1
+cover|19|4.7|0|-99.0|low
+cover|30|-5.0|0|-32.6|low
+cover|31|4.9|0|-72.0|low
+cover|32|3.9|0|-90.0|low
+powder|-2.5|0|-29.5
+powder|-2.9|0|-61.8
+powder|3.4|0|-75
+powder|7.4|0|-97
+
+music|calm
+objective|Avance dans le canyon
+wait|2
+say|Elias|m04_01|Midi. Pas un oiseau. Dans un canyon, c'est mauvais signe.
+say|Elias|m04_02|La diligence de Clara Dunn devrait déjà être passée.
+travel|1
+say|Clara|m04_03|Approchez encore, et je vous troue le chapeau ! Il me reste six balles !
+say|Elias|m04_04|Ce n'est pas à moi qu'elle parle. Tenez bon, mademoiselle !
+music|combat
+checkpoint
+objective|Dégage la route de la diligence
+toast|Les barils rouges explosent : vise-les quand l'ennemi est à côté
+enemy|Bandit|rifle|-14.0|-31.0|1|4.62
+enemy|Hodge|pistol|-5.2|-33.0|3
+clear|1
+enemy|Virge|rifle|1.5|-36.0|2|4.62
+enemy|Sam|pistol|-9.9|-36.0|4,3
+enemy|Otis|shotgun|-3.5|-35.0|3
+clear|0
+objective|Rejoins la diligence
+travel|2
+checkpoint
+enemy|Clara|ally|-5.0|-34.5|30
+music|calm
+say|Clara|m04_05|Vous avez une étoile, mais vous ne tirez pas comme un shérif. Vous tirez trop bien.
+say|Elias|m04_06|Elias Crowe. J'ai la moitié d'un registre. On m'a dit que vous aviez l'autre.
+say|Clara|m04_07|Mon père est mort pour ces pages. Il avait trouvé l'or, et il ne voulait pas que Vane l'apprenne.
+say|Clara|m04_08|On en reparlera plus tard. En voilà d'autres, là-haut !
+music|combat
+checkpoint
+objective|Protège Clara
+enemy|Bandit|rifle|6.4|-57.0|5|4.62
+enemy|Hugh|pistol|-6.6|-58.0|7,9
+enemy|Lyle|pistol|0.8|-64.0|8
+clear|1
+enemy|Asa|rifle|-9.7|-65.0|6|4.62
+enemy|Mack|shotgun|-4.9|-62.0|7,9
+enemy|Ty|pistol|0.6|-66.0|8,9
+clear|0
+say|Clara|m04_09|Pas mal. La sortie est au nord, après le grand virage. Je vous couvre.
+objective|Avance vers la sortie du canyon
+travel|3
+checkpoint
+objective|Prends l'abri au milieu du virage
+travel|4
+checkpoint
+enemy|Clara|ally|3.0|-67.0|31
+say|Bandit|m04_10|Bloquez-les ! Si la fille passe, Silas nous enterre tous les deux !|async
+enemy|Bandit|rifle|13.1|-85.0|11|4.62
+enemy|Penn|pistol|3.6|-84.0|13,14
+enemy|Ott|pistol|8.0|-84.0|14
+clear|1
+enemy|Kirk|rifle|-1.6|-84.0|10|4.62
+enemy|Dell|shotgun|6.8|-85.0|13,14
+clear|0
+objective|Rejoins le dernier abri
+travel|5
+checkpoint
+enemy|Clara|ally|3.4|-86.0|32
+enemy|Bandit|rifle|-2.1|-97.0|15|4.62
+enemy|Cobb|pistol|7.7|-106.0|18
+enemy|Flint|pistol|3.7|-106.0|19,18
+clear|1
+enemy|Nate|rifle|16.3|-104.0|16|4.62
+enemy|Hale|shotgun|6.1|-107.0|19,18
+enemy|Webb|pistol|7.7|-107.0|18,19
+clear|0
+music|duel
+wait|0.8
+say|Jonas|m04_11|Ne tirez pas ! Mon fusil est vide. S'il vous plaît, monsieur.
+checkpoint
+enemy|Jonas|wounded|6.8|-97.5||0
+enemy|Clara|npc|3.9|-90.0||0
+objective|Décide du sort du jeune bandit
+say|Clara|m04_12|C'est un gamin. Il n'a même pas de barbe.
+say|Jonas|m04_13|Je m'appelle Jonas. Ils ont dit que je serais payé en or. Je n'ai encore tué personne, je le jure.
+choice|Gâchette du bas : l'épargner|Tirer sur lui : l'exécuter
+remember|jonas
+music|calm
+wait|1
+?spared|say|Elias|m04_14|Alors ne commence pas. Prends un cheval, et rentre chez ta mère.
+?spared|say|Jonas|m04_15|Attendez. Les gens de Red Hollow... Ils partent ce soir. Le train de vingt et une heures dix, wagon Santa Rita.
+?executed|say|Clara|m04_16|Vous n'étiez pas obligé de faire ça.
+?executed|say|Clara|m04_17|Regardez, dans sa sacoche. Un ordre de transport. Vingt et une heures dix, wagon Santa Rita. Votre village est dedans.
+say|Elias|m04_18|Alors, ce soir, je prends le train.
+wait|1.5
+end

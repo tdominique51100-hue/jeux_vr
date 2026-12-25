@@ -92,7 +92,7 @@ say|Tom|m01_03|Marshal... Elias Crowe ? J'ai cru voir un fantôme.
 say|Elias|m01_04|Tom. Ne bouge pas. Qui a fait ça ?
 say|Tom|m01_05|Silas Vane. Il cherchait le registre de la mine. Il a pris les gens de l'église.
 say|Tom|m01_06|Son bras droit, Cole Brandt, est resté avec quelques hommes. Ils achèvent les blessés.
-say|Elias|m01_07|Combien ?
+say|Elias|m01_07|Combien sont-ils ?
 say|Tom|m01_08|Trop pour un homme rouillé. Montre-moi que tu sais encore tirer... Les bouteilles, là.
 objective|Tire sur les trois bouteilles
 target|0.75|0.86|-6.5

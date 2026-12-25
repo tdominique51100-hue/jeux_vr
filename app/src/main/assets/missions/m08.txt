@@ -1,0 +1,162 @@
+# Mission 8. Le pont de corde : la gorge va de z = -12 à z = -52, le pont est au milieu.
+title|Le pont de corde
+env|mist
+scene|gorge
+floor|-43
+cast|Ruiz|ruiz
+cast|Drake|bandit_d
+
+prop|ropebridge|0|0|0
+prop|ropebridge_cut|0|0|0
+prop|cabin|-9.5|-69|-160
+prop|deadtree|-12|-4|30
+prop|deadtree|14|2|160
+prop|deadtree|11|-63|80
+prop|deadtree|-16|-60|220
+prop|rock|9|-6|20
+prop|rock|-15|7|100
+prop|rock|13|-57|60
+prop|rock|-6.5|-58.5|140|-0.1|0.7
+prop|tuft|-4|-8|0|0|1.6
+prop|tuft|5.5|-9|90|0|1.6
+prop|tuft|7|3|40|0|1.6
+prop|tuft|-7|2|200|0|1.6
+prop|tuft|4|-59|0|0|1.6
+prop|tuft|-3|-66|120|0|1.6
+prop|tuft|8|-70|30|0|1.6
+prop|lantern|-7.2|-65.6|0|0
+prop|campfire|3.4|-67.5|0
+prop|lantern|1.15|-52.6|0|0
+prop|lantern|-1.15|-10.6|0|0
+
+prop|crates_cover|0.30|5.10|0|0
+node|0|0.3|6|0|1|0
+prop|barrels_cover|-3.20|-5.90|0|0
+node|1|-3.2|-5|0|0,2|0
+prop|crate|0|-29.0|0|-1.49|1.35
+node|2|0|-28.0|0|1,3|-1.46
+prop|barrels_cover|0|-55.4|0
+node|3|0|-54.4|0|2,4,5
+prop|crates_cover|-3.00|-57.30|180|0
+node|4|-3.0|-58.2|180|3,5|0
+prop|barrels_cover|3.20|-56.70|180|0
+node|5|3.2|-57.6|180|3,4|0
+prop|trough|2.6|-8.6|180|0
+cover|1|2.6|0|-9.5|low
+prop|crate|0.2|-20|0|-0.98|1.2
+cover|2|0.2|-1.07|-20.9|low
+prop|crate|-0.1|-40|0|-1.28|1.2
+cover|3|-0.1|-1.22|-40.9|low
+cover|4|0|-1.50|-30.2|low
+prop|barrels_cover|3.6|-60|180|0
+cover|5|3.6|0|-60.9|low
+prop|crates_cover|-4.4|-63|180|0
+cover|6|-4.4|0|-63.9|low
+prop|barrels_cover|1.6|-66|180|0
+cover|7|1.6|0|-66.9|low
+prop|crates_cover|6.2|-66|180|0
+cover|8|6.2|0|-66.9|low
+cover|20|0.2|-0.89|-18.9|low
+cover|21|0|-1.46|-27.9|low
+cover|22|-0.1|-1.34|-38.9|low
+prop|trough|3.6|-7.0|0
+cover|23|3.6|0|-6.0|low
+prop|crates_cover|-4.4|-8.6|0
+cover|24|-4.4|0|-7.6|low
+cover|30|-5.6|0|-58.9|low
+prop|barrels_cover|-5.6|-58.0|180
+
+hide|ropebridge_cut
+music|tension
+objective|Approche du pont
+enemy|Ruiz|npc|1.8|4.6||0
+wait|2
+say|Ruiz|m08_01|Quarante mètres de corde, et quarante mètres de vide. Mon grand-père l'a construit. Il buvait beaucoup.
+say|Elias|m08_02|On passe, on coupe, et Silas perd la moitié de sa bande de ce côté-ci.
+say|Bandit|m08_03|Du bruit, sur la rive ! Tenez le pont !
+music|combat
+checkpoint
+objective|Dégage l'entrée du pont
+enemy|Bandit|pistol|5|-10.6|1
+enemy|Burt|pistol|0.2|-24|2|-1.15
+clear|1
+enemy|Coy|rifle|0|-46|3|-1.22
+clear|0
+objective|Avance jusqu'au bord
+travel|1
+checkpoint
+enemy|Dex|pistol|0|-36|4|-1.51
+enemy|Enos|rifle|2|-62|5
+enemy|Floyd|rifle|-4|-68|6
+clear|0
+objective|Traverse le pont
+travel|2
+checkpoint
+say|Elias|m08_04|Ne regarde pas en bas. Ne regarde surtout pas en bas.|async
+enemy|Gene|pistol|-0.1|-47|3|-1.22
+enemy|Hap|rifle|4|-68|7
+clear|1
+enemy|Ivo|pistol|7|-70|5,8
+enemy|Jake|rifle|-5|-70|6
+clear|0
+objective|Atteins l'autre rive
+travel|3
+checkpoint
+say|Drake|m08_05|Ne le laissez pas prendre pied ! Chargez !|async
+enemy|Karl|shotgun|2|-72|7
+enemy|Leon|pistol|7|-72|8,5
+enemy|Mel|pistol|-5|-72|6
+clear|0
+say|Ruiz|m08_06|Elias ! Derrière nous ! Toute la bande de la mine arrive sur le pont !
+objective|Retourne-toi et tiens la rive
+travel|4|5
+checkpoint
+enemy|Ruiz|ally|-6.6|-61|30
+enemy|Norm|pistol|0.2|-14|20|-0.98
+enemy|Otto|rifle|5|3|23
+enemy|Phil|rifle|-6|3|24
+clear|1
+enemy|Rob|pistol|0|-15|21|-1.46
+enemy|Stan|pistol|0.2|-14|20|-0.98
+clear|1
+say|Ruiz|m08_07|Les cordes ! Tire sur les nœuds des deux poteaux !
+checkpoint
+enemy|Ruiz|ally|-6.6|-61|30
+objective|Coupe les deux cordes du pont
+toast|Tire sur les nœuds de corde, de chaque côté du pont
+enemy|Theo|pistol|-0.1|-16|22|-1.34
+enemy|Vic|pistol|0|-14.5|21|-1.46
+enemy|Wade|pistol|0.2|-13.5|20|-0.98
+target|-1.03|1.1|-51.95|rope
+target|1.03|1.1|-51.95|rope
+waittargets
+hide|ropebridge
+hide|lantern
+show|ropebridge_cut
+fall
+hide|crate
+wait|2.5
+music|duel
+checkpoint
+hide|ropebridge
+hide|crate
+show|ropebridge_cut
+enemy|Ruiz|npc|-5.0|-62.0||0
+enemy|Drake|wounded|2.6|-63.6||0
+goto|3
+say|Drake|m08_08|Mes hommes... Vingt hommes, d'un seul coup. Tu es pire que lui, Crowe.
+say|Elias|m08_09|Dis-moi où se cache Silas.
+say|Drake|m08_10|Il t'attend à Mercy, demain à midi. Avec un pasteur qui n'a jamais lu la Bible.
+objective|Décide du sort de Drake
+choice|Gâchette du bas : l'épargner|Tirer sur lui : l'exécuter
+remember|drake
+music|calm
+wait|1
+?spared|say|Elias|m08_11|Marche vers le nord. Si je te revois avec une arme, je ne discuterai pas.
+?spared|say|Drake|m08_12|Le pasteur... Il ne vient jamais seul. Regarde les toits, marshal.
+?executed|say|Ruiz|m08_13|Il allait parler encore. Maintenant, on devra deviner.
+?executed|say|Elias|m08_14|Je devinerai.
+say|Ruiz|m08_15|Demain, midi. On devrait dormir un peu.
+say|Elias|m08_16|Va dormir. Moi, je monte la garde.
+wait|1.5
+end

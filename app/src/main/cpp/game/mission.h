@@ -10,7 +10,7 @@ struct Cover { int id; Vec3 pos; bool low; float side; };                    // 
 struct Lamp { Vec3 pos; float radius; Vec3 color; };
 struct Role { std::string model, pose; };                                    // pose: stand, lying, kneel
 enum class Cmd { Say, Wait, Objective, Enemy, WaitClear, WaitTargets, Target, Travel, Checkpoint, Duel, Choice, Music, End, Toast, Give,
-                 Use, Goto, Hide, Show, Blast, Fall, Countdown, Disarm, Card, Remember, Remove, Honor };
+                 Use, Goto, Hide, Show, Blast, Fall, Countdown, Disarm, Card, Remember, Remove, Honor, Speed };
 struct Step { Cmd cmd; std::vector<std::string> args; int line; std::string cond; };
 
 struct Mission {

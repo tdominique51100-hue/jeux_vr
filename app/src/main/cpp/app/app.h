@@ -13,7 +13,7 @@ enum class Screen { Learn, Fit, Menu, Missions, Options, Game, Pause, Result, Lo
 // Glue between the rules, the picture, the sound and the platform. Everything here runs on the GL thread.
 class App {
 public:
-    const std::vector<DrawItem>& scenery() const { return props_; }
+    void scene(FrameInput& f, float dt);  // everything the mission shows, seen from f.eye
     Input input;
     Settings settings;
     World world;
@@ -45,7 +45,6 @@ private:
     void fitFrame(FrameInput& f);
     void gameFrame(FrameInput& f, float dt);
     void hud(FrameInput& f, float dt);
-    void scene(FrameInput& f, float dt);
     void weaponModel(FrameInput& f, float dt);
     void events();
     void panel(FrameInput& f, Vec3 c, Quat q, float w, float h, Color col);
@@ -66,7 +65,7 @@ private:
     std::vector<std::string> titles_;
     std::vector<DrawItem> props_;      // fixed scenery, then the mission's props in their order
     std::vector<DrawItem> passing_;
-    struct Fire { Vec3 pos; float size; };
+    struct Fire { Vec3 pos; float size; std::string model; };
     std::vector<Fire> fires_;
     std::vector<Light> lamps_;
     std::vector<Vec3> glows_;

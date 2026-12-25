@@ -93,6 +93,7 @@ public:
     std::set<std::string> hidden;  // models taken out of the scenery by the story
     Usable usable;
     float countdown = 0, cardLeft = 0;
+    float scrollSpeed = 0, scrollWanted = 0, scrolled = 0;  // the country running past the train
     std::string cardTitle, cardText;
     bool armed() const { return owned[0] || owned[1] || owned[2]; }
     bool gazeOnUsable(Quat head) const;
@@ -114,7 +115,7 @@ private:
     float scriptTimer_ = 0, fireCooldown_ = 0, reloadTimer_ = 0, regenDelay_ = 0, deathTimer_ = 0, duelTimer_ = 0, heart_ = 0, choiceTimer_ = 0, travelTimer_ = -1, focusLock_ = 0;
     int travelNode_ = -1, nextId_ = 1;
     bool duelFoul_ = false;
-    struct Save { size_t script; int node; std::array<int, 3> ammo; std::array<bool, 3> owned; std::set<int> open; int honor; std::string outcome, music, objective; std::set<std::string> hidden, flags; } save_;
+    struct Save { size_t script; int node; std::array<int, 3> ammo; std::array<bool, 3> owned; std::set<int> open; int honor; std::string outcome, music, objective; std::set<std::string> hidden, flags; float scroll; } save_;
 
     void emit(Ev t, Vec3 p = {}, Vec3 d = {}, int v = 0, std::string s = {}) { events_.push_back({t, p, d, v, std::move(s)}); }
     void runScript(float dt);

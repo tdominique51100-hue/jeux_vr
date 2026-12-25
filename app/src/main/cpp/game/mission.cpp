@@ -20,7 +20,7 @@ const Def DEFS[] = {{"say", Cmd::Say, 3}, {"wait", Cmd::Wait, 1}, {"objective", 
                     {"waittargets", Cmd::WaitTargets, 0}, {"target", Cmd::Target, 3}, {"travel", Cmd::Travel, 1}, {"checkpoint", Cmd::Checkpoint, 0},
                     {"duel", Cmd::Duel, 4}, {"choice", Cmd::Choice, 2}, {"music", Cmd::Music, 1}, {"end", Cmd::End, 0}, {"toast", Cmd::Toast, 1}, {"give", Cmd::Give, 1},
                     {"use", Cmd::Use, 5}, {"goto", Cmd::Goto, 1}, {"hide", Cmd::Hide, 1}, {"show", Cmd::Show, 1}, {"blast", Cmd::Blast, 4}, {"fall", Cmd::Fall, 0},
-                    {"countdown", Cmd::Countdown, 1}, {"disarm", Cmd::Disarm, 0}, {"card", Cmd::Card, 2}, {"remember", Cmd::Remember, 1}, {"remove", Cmd::Remove, 1}, {"honor", Cmd::Honor, 1}};
+                    {"countdown", Cmd::Countdown, 1}, {"disarm", Cmd::Disarm, 0}, {"card", Cmd::Card, 2}, {"remember", Cmd::Remember, 1}, {"remove", Cmd::Remove, 1}, {"honor", Cmd::Honor, 1}, {"speed", Cmd::Speed, 1}};
 Vec3 triple(const std::string& s) { Vec3 v{1, 1, 1}; std::sscanf(s.c_str(), "%f,%f,%f", &v.x, &v.y, &v.z); return v; }
 }
 
@@ -58,7 +58,7 @@ std::string Mission::parse(const std::string& text, Mission& m) {
         else if (k == "env" && need(1)) m.env = a[0];
         else if (k == "weather" && need(1)) m.weather = a[0];
         else if (k == "ambience" && need(1)) m.ambience = a[0];
-        else if (k == "scene") m.scene = a;
+        else if (k == "scene") { m.scene.clear(); for (auto& g : a) if (!g.empty()) m.scene.push_back(g); }
         else if (k == "scroll" && need(2)) { m.scroll = num(a[0]); m.period = std::fmax(1.f, num(a[1])); }
         else if (k == "floor" && need(1)) m.floor = num(a[0]);
         else if (k == "light" && need(5)) m.lamps.push_back({{num(a[0]), num(a[1]), num(a[2])}, num(a[3]), triple(a[4])});

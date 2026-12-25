@@ -31,4 +31,4 @@ def model(i):
 def hdri(i): f = files(i)["hdri"]["4k"]; k = "hdr"; return i, save(f"hdri/{i}.hdr", f[k]["url"])
 if __name__ == "__main__":
     with ThreadPoolExecutor(6) as ex:
-        for r in ex.map(lambda j: j[0](j[1]), [(tex, t) for t in TEX.items()] + [(model, m) for m in MODELS] + [(hdri, h) for h in ("qwantani_sunset",)]): print(*r)
+        for r in ex.map(lambda j: j[0](j[1]), [(tex, t) for t in TEX.items()] + [(model, m) for m in MODELS] + [(hdri, h) for h in ("qwantani_sunset", "qwantani_night_puresky", "qwantani_morning_puresky", "qwantani_noon_puresky", "kloofendal_misty_morning_puresky")]): print(*r)

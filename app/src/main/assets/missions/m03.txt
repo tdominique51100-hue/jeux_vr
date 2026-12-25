@@ -1,0 +1,177 @@
+# Mission 3. Mercy, le matin : la rue, puis la banque et son coffre (posés à x = 400).
+title|La banque de Mercy
+env|morning
+cast|Hollis|hollis
+cast|Ruth|clara|kneel
+
+# La ville de Mercy : façades à gauche -90, à droite 90
+prop|store|10.5|-9|90
+prop|hotel|-11.0|-10|-90
+prop|saloon|11.5|-25|90
+prop|bank|-10.8|-26|-90
+prop|sheriff|10.5|-41|90
+prop|house|-10.5|-41|-90
+prop|stable|-11.5|-56|-90
+prop|house|10.5|-56|90
+prop|clocktower|0|-74|180
+prop|gate_mercy|0|9|0
+prop|watertower|18.5|-60|0
+prop|lamp|-5.2|-3|0
+prop|lamp|5.2|-16|0
+prop|lamp|-5.2|-34|0
+prop|lamp|5.2|-49|0
+prop|barrel|-5.4|-17|20
+prop|barrel|5.5|-3.4|70
+prop|crate|5.6|-33.5|25
+prop|crate|-5.7|-47|10
+prop|hitch|5.3|-27|90
+prop|hitch|-5.4|-30|90
+prop|cactus|-15|16|0
+prop|cactus|14|20|50
+prop|rock|-18|10|0
+prop|deadtree|10|14|30
+
+prop|crates_cover|1.6|2.1|0
+prop|trough|-2.6|-11.4|0
+prop|coach|3.2|-20.0|0
+prop|barrels_cover|-3.2|-24.6|0
+prop|crates_cover|-3.4|-34.0|180
+prop|barrels_cover|3.4|-36.2|180
+prop|crates_cover|0.6|-45|180
+prop|trough|-4.0|-19.5|180
+
+# La banque
+prop|bank_in|400|0|0
+prop|vault_door|400|-14.1|0
+prop|vault_open|400|-14.1|0
+prop|table_cover|398.2|-2.6|0
+prop|table_cover|402.6|-5.6|0
+prop|table_cover|401.6|-10.0|0
+prop|crates_cover|400|-15.8|180
+prop|gun_table|400|-18.2|0
+prop|walllamp|394.05|-3|-90|2.6
+prop|walllamp|405.95|-3|90|2.6
+prop|walllamp|394.05|-9|-90|2.6
+prop|walllamp|405.95|-11.5|90|2.6
+prop|lantern|400.4|-18.3|0|0.81
+light|400|3.2|-3.4|18|15,14,12
+light|400|3.2|-10.6|18|15,14,12
+light|400|2.4|-16.4|8|7,5,3
+prop|chair|395.4|-9.4|170
+prop|chair|404.9|-9.0|-60
+
+node|0|1.6|3.0|0|1
+node|1|-2.6|-10.4|0|0,2
+node|2|-3.2|-23.6|0|1
+node|10|398.2|-1.7|0|11
+node|11|402.6|-4.7|0|10,12
+node|12|401.6|-9.1|0|11
+node|13|400|-16.8|180|12
+
+cover|1|-4.0|0|-20.4|low
+cover|2|3.2|0|-24.2|side|-1.1
+cover|3|-3.4|0|-34.9|low
+cover|4|3.4|0|-37.1|low
+cover|5|0.6|0|-45.9|low
+cover|6|-6.8|3.77|-10.0|low
+cover|7|7.6|3.77|-25.0|low
+cover|20|396.4|0|-7.9|low
+cover|21|399.6|0|-7.9|low
+cover|22|395.6|0|-11.1|low
+cover|23|398.6|0|-11.1|low
+cover|24|404.9|0|-10.6|low
+cover|30|396.4|0|-6.1|low
+cover|31|399.6|0|-6.1|low
+cover|32|402.6|0|-4.7|low
+cover|33|398.6|0|-9.2|low
+
+hide|vault_open
+music|calm
+objective|Rejoins la banque avant l'ouverture
+wait|2
+say|Elias|m03_01|Huit heures moins cinq. La banque n'a pas encore ouvert, et il y a déjà trois chevaux devant.
+say|Elias|m03_02|Ça ne ressemble pas à des clients.
+travel|1
+say|Bandit|m03_03|Le marshal ! Il est là ! Prévenez les autres à l'intérieur !
+music|combat
+checkpoint
+objective|Dégage l'entrée de la banque
+enemy|Bandit|pistol|-6.4|-26|1
+enemy|Mort|pistol|3.4|-30|2
+enemy|Ike|pistol|-6|-40|3
+clear|1
+enemy|Sully|rifle|7.2|-25|7|3.77
+enemy|Trent|pistol|5.5|-44|4,5
+clear|0
+objective|Avance jusqu'à la banque
+travel|2
+checkpoint
+enemy|Vern|shotgun|-5.6|-45|3
+enemy|Clem|pistol|0.6|-52|5,4
+enemy|Abner|rifle|5.4|-46|4
+clear|0
+say|Elias|m03_04|Plus personne dehors. Reste à entrer sans frapper.
+checkpoint
+objective|Regarde la porte de la banque et entre avec la gâchette du haut
+use|-7.7|1.4|-26|-|Entrer dans la banque
+goto|10
+enemy|Ruth|npc|395.2|-4.6||0
+enemy|Hollis|npc|404.6|-12.6||0
+enemy|Royce|pistol|396.4|-11|20
+enemy|Dale|pistol|399.6|-11|21
+say|Hollis|m03_05|Ne tirez pas ! Je suis le directeur ! Ne tirez pas, je vous en prie !|async
+toast|Ne tire pas sur les otages
+clear|0
+enemy|Pike|shotgun|401|-12.8|24
+enemy|Lou|pistol|396|-13|22
+clear|0
+objective|Traverse la salle
+travel|11
+checkpoint
+enemy|Jed|pistol|396|-13|22,20
+enemy|Hoyt|pistol|400|-13|23,21
+enemy|Burl|shotgun|403|-13|24
+clear|0
+objective|Passe derrière le comptoir
+travel|12
+checkpoint
+music|calm
+enemy|Hollis|npc|403.2|-12.2||0
+say|Hollis|m03_06|Merci, monsieur... Trente ans de métier, et on ne m'avait encore jamais braqué deux fois la même semaine.
+say|Elias|m03_07|Le registre de Red Hollow. Moss l'a déposé chez vous.
+say|Hollis|m03_08|Un objet volé ? Dans ma banque ? Oh, Seigneur. Sept, douze, vingt-neuf. Le coffre est derrière moi.
+objective|Regarde la roue du coffre et ouvre-le avec la gâchette du haut
+use|400|1.15|-13.85|-|Ouvrir le coffre
+hide|vault_door
+show|vault_open
+wait|0.8
+objective|Prends le registre au fond du coffre
+goto|13
+say|Elias|m03_09|De l'or, des titres... et un vieux livre de mine. C'est donc pour ça qu'ils ont brûlé ma ville.
+use|400|1.4|-15.8|register|Ramasser le registre
+say|Hollis|m03_10|Marshal ! D'autres chevaux ! Ils entrent !
+music|combat
+checkpoint
+objective|Défends le coffre
+enemy|Milo|pistol|400|-1.4|31
+enemy|Tate|pistol|396.4|-1.2|30
+clear|0
+enemy|Gage|shotgun|402.2|-1.2|32
+enemy|Nash|rifle|397.4|-1.2|30
+enemy|Buck|pistol|400|-1.2|31
+clear|1
+enemy|Slade|shotgun|401|-1.2|31,30
+enemy|Reed|pistol|402.4|-1.2|32
+clear|0
+music|calm
+wait|1
+enemy|Hollis|npc|400|-12.6||0
+say|Hollis|m03_11|C'est... C'est fini ? Dites-moi que c'est fini.
+say|Elias|m03_12|Pour aujourd'hui. Regardez ça. Il manque la moitié des pages.
+say|Hollis|m03_13|Un filon d'or sous l'église de Red Hollow. Un filon énorme. Mais le plan est sur les pages arrachées.
+say|Elias|m03_14|Qui les a ?
+say|Hollis|m03_15|Clara Dunn, la fille du géomètre. Elle prend la diligence de midi, par le canyon. Et Silas le sait.
+say|Elias|m03_16|Alors je n'ai plus le temps de prendre un café.
+honor|1
+wait|1.5
+end

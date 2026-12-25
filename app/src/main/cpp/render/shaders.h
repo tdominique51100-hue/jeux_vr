@@ -133,9 +133,9 @@ static const char* FS_SKY = R"(
 in vec3 vDir; uniform sampler2D uAlbedo; out vec4 oColor;
 void main() {
     vec3 d = normalize(vDir);
-    vec2 uv = vec2(atan(d.x, -d.z)/6.2831853 + 0.5 + uMisc.z, acos(clamp(d.y,-1.0,1.0))/3.1415927);
-    vec3 x = textureLod(uAlbedo, uv, 0.0).rgb * uMisc.y * 0.8;
-    oColor = vec4(clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0), 1.0);
+    // Already exposed and tone-mapped; the image stops just below the horizon.
+    vec2 uv = vec2(atan(d.x, -d.z)/6.2831853 + 0.5 + uMisc.z, acos(clamp(d.y,-1.0,1.0))/3.1415927/0.54);
+    oColor = vec4(textureLod(uAlbedo, uv, 0.0).rgb, 1.0);
 }
 )";
 static const char* VS_FX = R"(

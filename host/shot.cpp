@@ -52,8 +52,9 @@ int main(int argc, char** argv) {
     const float dt = 1 / 60.f;
     if (what.rfind("at:", 0) == 0) {  // at:x,y,z,yaw,pitch – the set of the mission from any place
         float a[5] = {}; std::istringstream in(what.substr(3)); std::string v; for (int i = 0; i < 5 && std::getline(in, v, ','); i++) a[i] = atof(v.c_str());
-        app.startMission(number); app.frame(0.01f, head);
-        FrameInput f; f.items = app.scenery(); f.eye = {a[0], a[1], a[2]}; f.head = Quat::yaw(rad(a[3])) * Quat::pitch(rad(a[4])); f.shadowCentre = f.eye + f.head.forward() * 18;
+        app.startMission(number); for (int i = 0; i < 9; i++) app.frame(0.01f, head);
+        FrameInput f; f.eye = {a[0], a[1], a[2]}; f.head = Quat::yaw(rad(a[3])) * Quat::pitch(rad(a[4])); f.shadowCentre = f.eye + f.head.forward() * 18;
+        app.scene(f, 0.016f);
         app.renderer.draw(f);
     } else if (what.rfind("model:", 0) == 0) {  // model:<name>[,yaw,pitch,distance,height] – turntable view of one asset
         std::istringstream in(what.substr(6));

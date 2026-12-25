@@ -1,0 +1,127 @@
+# Mission 9. Mercy, midi : des tireurs sur les toits, puis le duel contre le Pasteur.
+title|Le duel de midi
+env|noon
+weather|dust
+cast|Clara|clara
+cast|Kane|kane
+cast|Hollis|hollis
+cast|Silas|silas
+
+# La ville de Mercy : façades à gauche -90, à droite 90
+prop|store|10.5|-9|90
+prop|hotel|-11.0|-10|-90
+prop|saloon|11.5|-25|90
+prop|bank|-10.8|-26|-90
+prop|sheriff|10.5|-41|90
+prop|house|-10.5|-41|-90
+prop|stable|-11.5|-56|-90
+prop|house|10.5|-56|90
+prop|clocktower|0|-74|180
+prop|gate_mercy|0|9|0
+prop|watertower|18.5|-60|0
+prop|lamp|-5.2|-3|0
+prop|lamp|5.2|-16|0
+prop|lamp|-5.2|-34|0
+prop|lamp|5.2|-49|0
+prop|barrel|-5.4|-17|20
+prop|barrel|5.5|-3.4|70
+prop|crate|5.6|-33.5|25
+prop|crate|-5.7|-47|10
+prop|hitch|5.3|-27|90
+prop|hitch|-5.4|-30|90
+prop|cactus|-15|16|0
+prop|cactus|14|20|50
+prop|rock|-18|10|0
+prop|deadtree|10|14|30
+
+prop|crates_cover|0.60|2.10|0|0
+node|0|0.6|3.0|0|1|0
+prop|trough|-2.60|-11.40|0|0
+node|1|-2.6|-10.4|0|0,2|0
+prop|barrels_cover|2.40|-21.90|0|0
+node|2|2.4|-21.0|0|1|0
+prop|crates_cover|-3.6|-22|180|0
+cover|1|-3.6|0|-22.9|low
+prop|barrels_cover|3.6|-31|180|0
+cover|2|3.6|0|-31.9|low
+prop|trough|-3.2|-37|180|0
+cover|3|-3.2|0|-37.9|low
+prop|crates_cover|1.0|-45|180|0
+cover|4|1.0|0|-45.9|low
+prop|hay|6.0|-36.5|80
+cover|10|-6.8|3.77|-10.0|low
+cover|11|7.6|3.77|-24.0|low
+cover|12|7.6|3.77|-27.6|low
+cover|13|0|8.62|-70.4|low
+cover|14|-7.3|0|-34.4|side|0.9
+cover|15|7.4|0|-34.6|side|-0.9
+powder|-5.0|0|-24.0
+powder|5.4|0|-32.4
+
+music|tension
+objective|Avance vers l'horloge
+enemy|Hollis|npc|-5.0|-5.6||0
+wait|2
+say|Hollis|m09_01|Marshal ! Rentrez chez vous ! Le Pasteur est en ville. Il a enterré six hommes, et il a dit la messe à chacun.
+say|Elias|m09_02|Il est midi moins dix, Hollis. Fermez vos volets.
+remove|Hollis
+travel|1
+say|Kane|m09_03|Mes bien chers frères... Nous voici réunis pour dire adieu à Elias Crowe.
+?drake|say|Elias|m09_04|Drake avait raison. Ça brille, là-haut, sur les toits.
+?!drake|say|Elias|m09_05|Un homme seul ne parle pas aussi fort. Il y a du monde là-haut.
+toast|Des tireurs sont cachés en hauteur : lève la tête
+checkpoint
+music|combat
+objective|Élimine les tireurs embusqués
+enemy|Amiel|rifle|-7.0|-13.5|10|3.77
+enemy|Basile|rifle|7.8|-21.4|11|3.77
+clear|1
+say|Kane|m09_06|Les voies du Seigneur sont impénétrables. Mes balles, beaucoup moins.|async
+enemy|Caleb|pistol|-6.4|-40|1,3
+enemy|Dorsey|pistol|6.4|-44|2
+clear|0
+objective|Rejoins les tonneaux près du saloon
+travel|2
+checkpoint
+enemy|Eben|rifle|1.4|-71.6|13|8.62
+enemy|Fergus|pistol|-7.6|-46|14,3
+enemy|Gideon|shotgun|7.6|-46|15,2
+clear|1
+enemy|Hiram|rifle|7.8|-30|12|3.77
+enemy|Isaac|pistol|0|-52|4
+clear|1
+enemy|Jonah|pistol|-3|-52|3,1
+enemy|Levi|shotgun|3|-52|2,4
+clear|0
+music|duel
+wait|1
+say|Kane|m09_07|Amen. Ils avaient la foi, mais pas le talent. Reste nous deux, marshal, et l'horloge.
+say|Elias|m09_08|Tu portes un col de pasteur, Kane. Ça ne fait pas de toi un homme de Dieu.
+say|Kane|m09_09|Non. Mais ça rassure les gens, juste avant.
+objective|Attends la cloche, puis tire sur Kane
+checkpoint
+duel|Kane|0.6|-33.0|1.12
+music|calm
+wait|1.2
+say|Kane|m09_10|Ah... Tiens. C'est donc ça que ça fait. Dis-moi quelques mots, marshal. J'en ai dit pour les autres.
+objective|Décide du sort du Pasteur
+choice|Gâchette du bas : l'épargner|Tirer sur lui : l'exécuter
+remember|kane
+wait|1
+?spared|say|Elias|m09_11|Tu les diras toi-même. Au juge.
+?executed|say|Elias|m09_12|Repose en paix. Si on veut bien de toi.
+music|tension
+wait|1
+enemy|Silas|npc|-6.8|-12.6||3.77
+enemy|Clara|npc|-6.8|-11.2||3.77
+say|Silas|m09_13|Joli tir, Elias. Dix ans, et la main ne tremble toujours pas.
+objective|Regarde le balcon de l'hôtel, derrière toi
+say|Clara|m09_14|Elias, ne l'écoutez pas ! Tirez !
+say|Silas|m09_15|Tire, oui. Et la petite Dunn tombe avant moi. Ou bien pose ton arme, et elle rentre chez elle.
+say|Elias|m09_16|Laisse-la partir, Silas. C'est moi que tu veux.
+objective|Pose ton arme : regarde le repère devant toi, gâchette du haut
+use|2.2|0.95|-22.4|-|Poser ton arme
+disarm
+say|Silas|m09_17|Voilà. Tu vois, tout le monde peut devenir raisonnable. Emmenez-le à Fort Vane. On le pendra à l'aube.
+wait|1.5
+end

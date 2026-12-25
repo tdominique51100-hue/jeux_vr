@@ -1,0 +1,226 @@
+# Mission 11. Fort Vane, au matin : l'assaut, de l'extérieur (z > -30) vers le fond de la cour.
+title|L'assaut de Fort Vane
+env|morning
+cast|Clara|clara
+cast|Ruiz|ruiz
+cast|Tom|tom
+cast|Jonas|bandit_a
+cast|Silas|silas
+
+prop|palisade|-6|-30|180
+prop|palisade|-12|-30|180
+prop|palisade|-18|-30|180
+prop|palisade|6|-30|180
+prop|palisade|12|-30|180
+prop|palisade|18|-30|180
+prop|palisade|-21|-33|90
+prop|palisade|-21|-39|90
+prop|palisade|-21|-45|90
+prop|palisade|-21|-51|90
+prop|palisade|-21|-57|90
+prop|palisade|-21|-63|90
+prop|palisade|-21|-69|90
+prop|palisade|-21|-75|90
+prop|palisade|-21|-81|90
+prop|palisade|21|-33|-90
+prop|palisade|21|-39|-90
+prop|palisade|21|-45|-90
+prop|palisade|21|-51|-90
+prop|palisade|21|-57|-90
+prop|palisade|21|-63|-90
+prop|palisade|21|-69|-90
+prop|palisade|21|-75|-90
+prop|palisade|21|-81|-90
+prop|palisade|-18|-84|0
+prop|palisade|-12|-84|0
+prop|palisade|-6|-84|0
+prop|palisade|0|-84|0
+prop|palisade|6|-84|0
+prop|palisade|12|-84|0
+prop|palisade|18|-84|0
+prop|tower|-18.6|-33.4|0
+prop|tower|18.6|-33.4|0
+prop|barracks|-14.2|-60|-90
+prop|barracks|14.2|-60|90
+prop|watertower|15.2|-45.5|0
+prop|cabin|-15.4|-43.5|-90
+prop|flag|-3.4|-52|0
+prop|lamp|-8.6|-50|0
+prop|lamp|8.6|-68|0
+prop|lamp|4.4|-34|0
+prop|lamp|-8.6|-69.5|0
+prop|wagon|9.6|-75|30
+prop|hay|7.6|-37.5|70
+prop|barrel|-9.4|-37|0
+prop|barrel|-9.9|-38|40
+prop|crate|9.2|-52.6|30
+prop|gallows|3.6|-70.5|180
+prop|fortgate|0|-30|180
+prop|fortgate_broken|0|-30|180
+prop|sheriff|0|-79|180
+prop|burning|2.0|-31|0|0|0.6
+prop|burning|-1.8|-32|0|0|0.5
+prop|deadtree|-13|2|0
+prop|deadtree|16|-9|80
+prop|rock|-11|-14|30
+prop|rock|12|3|100
+prop|cactus|-16|-6|0
+prop|cactus|10|-18|40
+prop|tuft|4|-2|0|0|1.5
+prop|tuft|-7|-10|90|0|1.5
+prop|tuft|7|-20|40|0|1.5
+prop|coach|-9.5|12|40
+
+prop|wagon|0.4|4.9|90|0
+node|0|0.4|6|0|1,2|0
+prop|crates_cover|-5.40|-7.30|0|0
+node|1|-5.4|-6.4|0|0,2|0
+prop|barrels_cover|4.80|-13.90|0|0
+node|2|4.8|-13.0|0|0,1,3|0
+prop|barrels_cover|-1.20|-34.70|0|0
+node|3|-1.2|-33.8|0|2,4,5|0
+prop|crates_cover|-6.20|-47.30|0|0
+node|4|-6.2|-46.4|0|3,5|0
+prop|barrels_cover|6.00|-56.50|0|0
+node|5|6.0|-55.6|0|3,4|0
+prop|barrels_cover|-6.2|-25.5|180|0
+cover|1|-6.2|0|-26.4|low
+prop|crates_cover|6.4|-24.0|180|0
+cover|2|6.4|0|-24.9|low
+prop|trough|-1.0|-20.5|180|0
+cover|3|-1.0|0|-21.4|low
+prop|crates_cover|-3.8|-41.0|180|0
+cover|10|-3.8|0|-41.9|low
+prop|barrels_cover|4.6|-44.5|180|0
+cover|11|4.6|0|-45.4|low
+prop|barrels_cover|-6.0|-56.5|180|0
+cover|12|-6.0|0|-57.4|low
+prop|trough|2.0|-53.0|180|0
+cover|13|2.0|0|-53.9|low
+prop|crates_cover|-3.6|-65.5|180|0
+cover|14|-3.6|0|-66.4|low
+prop|crates_cover|8.2|-65.0|180|0
+cover|15|8.2|0|-65.9|low
+prop|gatling|0|-62.0|180
+cover|20|0|0|-63.2|low
+cover|21|-12|2.43|-31.0|low
+cover|22|12|2.43|-31.0|low
+cover|23|-18.6|5.4|-32.8|low
+cover|24|18.6|5.4|-32.8|low
+cover|25|-5.8|2.43|-31.0|low
+prop|crates_cover|3.6|2.6|0
+cover|30|3.6|0|3.5|low
+prop|crates_cover|-3.4|2.2|0
+cover|31|-3.4|0|3.1|low
+cover|32|3.0|0|-34.6|low
+prop|crates_cover|3.0|-35.5|0
+cover|33|9.0|0|-47.2|low
+prop|barrels_cover|9.0|-48.1|0
+powder|-5.0|0|-42.4
+powder|3.6|0|-65.0
+powder|-7.6|0|-57.8
+
+hide|fortgate_broken
+hide|burning
+give|carbine
+give|shotgun
+music|tension
+objective|Prépare l'assaut
+enemy|Clara|npc|3.6|3.5||0
+enemy|Ruiz|npc|-3.4|3.1||0
+wait|2
+say|Clara|m11_01|Deux tours, une mitrailleuse, une trentaine d'hommes. Et nous, on est quatre.
+say|Tom|m11_02|Trois et demi. Je compte pour une moitié.
+say|Ruiz|m11_03|J'ai laissé des barils devant leur porte cette nuit. Il suffit d'une balle bien placée.
+?jonas|say|Jonas|m11_04|Marshal ! C'est moi, Jonas ! J'ai mouillé la poudre de la tour de gauche. Ils ne tireront pas !
+?jonas|say|Elias|m11_05|Le gamin du canyon. Bien joué, petit.
+music|combat
+checkpoint
+enemy|Clara|ally|3.6|3.5|30
+enemy|Ruiz|ally|-3.4|3.1|31
+objective|Élimine les défenseurs des remparts
+enemy|Bandit|rifle|-14|-31|21|2.43
+enemy|Alton|rifle|14|-31|22|2.43
+clear|1
+enemy|Bram|pistol|-9|-26.5|1
+enemy|Clive|pistol|9|-25.5|2
+clear|0
+objective|Approche de la palissade
+travel|1|2
+checkpoint
+enemy|Clara|ally|3.6|3.5|30
+enemy|Ruiz|ally|-3.4|3.1|31
+?!jonas|enemy|Dorn|rifle|-17.8|-34|23|5.4
+enemy|Edgar|rifle|17.8|-34|24|5.4
+enemy|Felix|pistol|-3|-27|3
+clear|0
+objective|Rejoins les tonneaux face à la porte
+travel|2
+checkpoint
+enemy|Clara|ally|3.6|3.5|30
+enemy|Ruiz|ally|-3.4|3.1|31
+enemy|Grant|rifle|-8|-31|25|2.43
+enemy|Homer|shotgun|-8|-26.5|1,3
+clear|0
+checkpoint
+objective|Fais sauter la porte : tire sur les barils de poudre
+target|1.0|0|-28.6|powder
+target|-0.9|0|-28.8|powder
+waittargets
+blast|0|1.4|-30|3
+hide|fortgate
+show|fortgate_broken
+show|burning
+say|Ruiz|m11_06|Ha ! Ça, c'est ce que j'appelle frapper avant d'entrer !
+checkpoint
+objective|Entre dans le fort
+travel|3
+checkpoint
+enemy|Ruiz|ally|3.0|-34.6|32
+say|Silas|m11_07|Vingt dollars en or à celui qui me rapporte son chapeau ! Avec la tête dedans !|async
+enemy|Bandit|pistol|-9|-49|10
+enemy|Ismael|pistol|9|-53|11
+clear|1
+enemy|Judd|shotgun|0|-58|13,10
+enemy|Knox|rifle|-9|-66|12
+clear|0
+objective|Avance vers la caserne
+travel|4
+checkpoint
+enemy|Ruiz|ally|3.0|-34.6|32
+say|Tom|m11_08|La mitrailleuse ! Baissez-vous !|async
+enemy|Lazare|gatling|0|-66|20||1.8
+enemy|Morgan|pistol|8.5|-54|13,11
+clear|1
+enemy|Newt|pistol|-8|-70|14,12
+enemy|Opal|rifle|9|-71|15
+clear|0
+objective|Prends position près de l'échafaud
+travel|5
+checkpoint
+enemy|Ruiz|ally|9.0|-47.2|33
+enemy|Pierce|shotgun|-3|-72|14
+enemy|Quincy|pistol|5|-72|15
+enemy|Rory|pistol|-8|-70|12,14
+clear|1
+enemy|Simon|rifle|7|-74|15
+enemy|Thad|shotgun|0|-73|13,14
+enemy|Ulric|pistol|-2|-73|20
+clear|0
+music|tension
+wait|1
+enemy|Silas|npc|-1.0|-74.2||0
+say|Silas|m11_09|Tu as pris mon train, ma mine et mon fort. Il ne me reste qu'une chose à toi, Elias. Ton village.
+say|Elias|m11_10|C'est fini, Silas. Descends de là.
+say|Silas|m11_11|Mes hommes ont ramené les tiens dans l'église de Red Hollow. J'y serai avant le coucher du soleil. Viens seul, ou j'allume.
+blast|0|0.5|-71.5|3
+remove|Silas
+wait|1
+enemy|Clara|npc|3.4|-52.0||0
+say|Clara|m11_12|Il a filé par derrière ! Il avait un cheval tout prêt !
+say|Elias|m11_13|Il sait que je le suivrai. Il l'a toujours su.
+say|Clara|m11_14|Pourquoi vous, Elias ? Pourquoi toute cette haine ?
+say|Elias|m11_15|Parce qu'il y a dix ans, il portait l'étoile avec moi. Et que c'est moi qui la lui ai arrachée.
+honor|1
+wait|1.5
+end

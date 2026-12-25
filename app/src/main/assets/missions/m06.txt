@@ -1,0 +1,163 @@
+# Mission 6. Le ranch Dunn, au crépuscule : on défend la cour contre trois assauts venus du nord.
+title|Le ranch assiégé
+env|dusk
+cast|Clara|clara
+cast|Tom|tom
+cast|Ruiz|ruiz
+
+prop|house|1.5|11.5|0
+prop|stable|-16|2|-90
+prop|windmill|14|5|20
+prop|well|9.2|-2.6|15
+prop|hay|-10.2|-6.5|80
+prop|hay|-11.0|6.0|10
+prop|hay|12.6|-8.0|30
+prop|burning|-12.2|1.5|0|0.4|1.3
+prop|burning|-13.4|4.4|0|3.4|1.0
+prop|burning|-12.0|-0.8|0|2.6|0.8
+prop|fence|-12.5|-11|0
+prop|fence|-8.8|-11|0
+prop|fence|-5.1|-11|0
+prop|fence|5.6|-11|0
+prop|fence|9.3|-11|0
+prop|fence|13.0|-11|0
+prop|gate_ranch|0|-11|0
+prop|fence|15.5|-7|90
+prop|fence|15.5|-3|90
+prop|trough|11.6|1.2|80
+prop|lantern|3.6|7.0|0|1.0
+prop|barrel|3.6|7.0|0
+prop|crate|-3.2|7.4|15
+prop|watertower|-20|-14|0
+prop|deadtree|19|-17|30
+prop|deadtree|-22|-34|120
+prop|cactus|16|-24|0
+prop|cactus|-15|-26|60
+prop|cactus|21|-41|30
+prop|rock|-19|-22|40
+prop|rock|19|-33|140
+prop|rock|-9|-47|10
+prop|grave|7.5|14.5|0
+
+prop|wagon|0.2|0.2|90|0
+node|0|0.2|1.4|0|1,2|0
+prop|crates_cover|-7.20|-0.30|0|0
+node|1|-7.2|0.6|0|0|0
+prop|hay|7.00|0.40|0|0
+node|2|7.0|1.2|0|0|0
+prop|barrels_cover|-4.6|-20|180|0
+cover|1|-4.6|0|-20.9|low
+prop|crates_cover|4.4|-22|180|0
+cover|2|4.4|0|-22.9|low
+prop|trough|-0.4|-27|180|0
+cover|3|-0.4|0|-27.9|low
+prop|crates_cover|-9.0|-25|180|0
+cover|4|-9.0|0|-25.9|low
+prop|barrels_cover|9.6|-27|180|0
+cover|5|9.6|0|-27.9|low
+prop|barrels_cover|3.0|-34|180|0
+cover|6|3.0|0|-34.9|low
+prop|wagon|-6.0|-35|90|0
+cover|7|-6.0|0|-35.9|low
+prop|trough|-12.8|-17|180|0
+cover|8|-12.8|0|-17.9|low
+prop|crates_cover|13.4|-18|180|0
+cover|9|13.4|0|-18.9|low
+cover|10|-3.6|0|2.2|low
+cover|11|3.8|0|2.4|low
+prop|barrels_cover|-3.6|1.3|0
+prop|crates_cover|3.8|1.5|0
+powder|-3.0|0|-20.6
+powder|6.4|0|-23.2
+powder|-7.4|0|-26.0
+powder|8.0|0|-28.4
+powder|1.0|0|-35.2
+
+hide|burning
+music|calm
+objective|Prépare la défense du ranch avec Clara
+enemy|Clara|npc|2.6|3.6||0
+enemy|Tom|npc|-2.4|3.4||0
+wait|2
+say|Clara|m06_01|Mon père a bâti cette maison planche après planche. Je ne la laisserai pas brûler.
+say|Elias|m06_02|Tom ? Tu devrais être au lit, avec ton trou dans le flanc.
+say|Tom|m06_03|Le lit, c'est pour les vieux. J'ai posé des barils de poudre dans le pré. Vise-les quand ils passeront à côté.
+say|Clara|m06_04|De la poussière, au nord. Ils arrivent.
+give|carbine
+toast|Carabine prête. Bouton B : changer d'arme
+music|combat
+checkpoint
+enemy|Clara|ally|2.6|3.6|11
+enemy|Tom|ally|-2.4|3.4|10
+objective|Repousse le premier assaut
+enemy|Bandit|pistol|-6|-42|1
+enemy|Alvy|pistol|5|-42|2
+enemy|Brock|pistol|0|-44|3
+clear|1
+enemy|Chet|rifle|10|-42|5
+enemy|Dolph|pistol|-9|-42|4,1
+clear|0
+say|Tom|m06_05|Et d'un ! Ils se regroupent près du chariot.
+objective|Tiens le flanc gauche, près de l'écurie
+travel|1|2
+checkpoint
+enemy|Clara|ally|2.6|3.6|11
+enemy|Tom|ally|-2.4|3.4|10
+enemy|Bandit|shotgun|-15|-38|8
+enemy|Ezer|pistol|-8|-42|4
+enemy|Ford|rifle|-5|-44|7
+clear|1
+say|Bandit|m06_06|Mettez le feu à l'écurie ! Faites-les sortir !|async
+show|burning
+enemy|Gil|pistol|-4|-42|1,4
+enemy|Hank|shotgun|-14|-38|8,4
+clear|0
+say|Clara|m06_07|L'écurie ! Les chevaux sont dehors, mais tout le foin est dedans !
+say|Elias|m06_08|Laissez brûler. À droite, vite !
+objective|Rejoins les bottes de foin, à droite de la maison
+travel|2|0
+checkpoint
+show|burning
+enemy|Clara|ally|2.6|3.6|11
+enemy|Tom|ally|-2.4|3.4|10
+enemy|Irv|pistol|14|-40|9
+enemy|Joss|rifle|9|-44|5
+enemy|Kit|pistol|3|-44|2,6
+clear|1
+enemy|Lew|shotgun|14|-40|9,5
+enemy|Mitch|pistol|4|-44|6,2
+enemy|Ness|pistol|-1|-44|3
+clear|0
+objective|Reviens au chariot pour le dernier assaut
+travel|0
+checkpoint
+show|burning
+enemy|Clara|ally|2.6|3.6|11
+enemy|Tom|ally|-2.4|3.4|10
+say|Tom|m06_09|Je n'ai plus que trois cartouches, Elias. Et ils sont encore une douzaine.|async
+enemy|Oz|rifle|-6|-46|7
+enemy|Pat|pistol|0|-46|3,1
+enemy|Quill|pistol|5|-46|2
+enemy|Ray|shotgun|10|-44|5,9
+clear|2
+enemy|Seth|pistol|-9|-44|4,8
+enemy|Tuck|rifle|3|-48|6
+clear|1
+enemy|Ruiz|ally|1.0|-54|
+say|Ruiz|m06_10|Derrière vous, amigos ! Bonjour de la part des mineurs de Santa Rita !|async
+blast|-6|0.4|-37|6
+wait|0.7
+blast|4|0.4|-36|6
+clear|0
+music|calm
+wait|1
+enemy|Ruiz|npc|1.2|-3.4||0
+enemy|Clara|npc|2.6|3.6||0
+enemy|Tom|npc|-2.4|3.4||0
+say|Elias|m06_11|Et vous, vous êtes ?
+say|Ruiz|m06_12|Mateo Ruiz. Je creusais pour Silas, avec une chaîne au pied. J'ai cassé la chaîne, et je suis parti avec la dynamite.
+say|Ruiz|m06_13|Vos amis sont encore en bas, à Santa Rita. Je connais la galerie du nord. Personne ne la garde.
+say|Clara|m06_14|Avec les deux moitiés du plan, on voit tout. La mine descend droit vers l'église de Red Hollow.
+say|Elias|m06_15|Alors on va leur fermer la porte.
+wait|1.5
+end

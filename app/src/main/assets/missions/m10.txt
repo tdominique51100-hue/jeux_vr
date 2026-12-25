@@ -1,0 +1,196 @@
+# Mission 10. Fort Vane, la nuit, sous la pluie : la prison (posée à x = 400), puis la cour, du fond vers la porte.
+title|L'évasion
+env|night
+weather|rain
+ambience|rain
+cast|Brandt|brandt
+cast|Ruiz|ruiz
+cast|Clara|clara
+
+prop|palisade|-6|-30|180
+prop|palisade|-12|-30|180
+prop|palisade|-18|-30|180
+prop|palisade|6|-30|180
+prop|palisade|12|-30|180
+prop|palisade|18|-30|180
+prop|palisade|-21|-33|90
+prop|palisade|-21|-39|90
+prop|palisade|-21|-45|90
+prop|palisade|-21|-51|90
+prop|palisade|-21|-57|90
+prop|palisade|-21|-63|90
+prop|palisade|-21|-69|90
+prop|palisade|-21|-75|90
+prop|palisade|-21|-81|90
+prop|palisade|21|-33|-90
+prop|palisade|21|-39|-90
+prop|palisade|21|-45|-90
+prop|palisade|21|-51|-90
+prop|palisade|21|-57|-90
+prop|palisade|21|-63|-90
+prop|palisade|21|-69|-90
+prop|palisade|21|-75|-90
+prop|palisade|21|-81|-90
+prop|palisade|-18|-84|0
+prop|palisade|-12|-84|0
+prop|palisade|-6|-84|0
+prop|palisade|0|-84|0
+prop|palisade|6|-84|0
+prop|palisade|12|-84|0
+prop|palisade|18|-84|0
+prop|tower|-18.6|-33.4|0
+prop|tower|18.6|-33.4|0
+prop|barracks|-14.2|-60|-90
+prop|barracks|14.2|-60|90
+prop|watertower|15.2|-45.5|0
+prop|cabin|-15.4|-43.5|-90
+prop|flag|-3.4|-52|0
+prop|lamp|-8.6|-50|0
+prop|lamp|8.6|-68|0
+prop|lamp|4.4|-34|0
+prop|lamp|-8.6|-69.5|0
+prop|wagon|9.6|-75|30
+prop|hay|7.6|-37.5|70
+prop|barrel|-9.4|-37|0
+prop|barrel|-9.9|-38|40
+prop|crate|9.2|-52.6|30
+prop|gallows|2.6|-57|180
+prop|lamp|-4.4|-57.2|0
+prop|lamp|2.2|-49.0|0
+prop|lamp|-5.6|-38.4|0
+prop|fortgate|0|-30|180
+prop|sheriff|0|-79|180
+prop|jail_in|400|0|0
+prop|celldoor|401.3|-2.05|0
+prop|gun_table|399.35|-0.55|0
+prop|crate|400.1|-3.1|0|0|1.35
+prop|table_cover|400|-8.0|180
+prop|barrels_cover|400|-11.0|180
+prop|walllamp|400.0|-0.05|0|2.2
+prop|walllamp|402.68|-3.23|0|2.2
+prop|lantern|399.2|-6.4|0|2.3
+prop|lantern|400.8|-10.2|0|2.3
+light|402.6|2.3|-1.6|5|5,3.4,1.8
+
+node|0|402.5|-2.05|90|
+node|1|400.1|-2.1|0|
+prop|crates_cover|-0.00|-70.30|180|0
+node|10|0|-71.2|180|11|0
+prop|barrels_cover|-5.40|-61.70|180|0
+node|11|-5.4|-62.6|180|10,12|0
+prop|crates_cover|5.00|-51.70|180|0
+node|12|5.0|-52.6|180|11,13|0
+prop|barrels_cover|-3.20|-41.10|180|0
+node|13|-3.2|-42.0|180|12,14|0
+node|14|0|-35.0|180|13|0
+prop|barrels_cover|3.2|-64.5|0
+cover|20|3.2|0|-63.6|low
+prop|crates_cover|-3.4|-55.6|0
+cover|21|-3.4|0|-54.7|low
+prop|trough|2.4|-46.6|0
+cover|22|2.4|0|-45.7|low
+prop|crates_cover|-6.6|-49.5|0
+cover|23|-6.6|0|-48.6|low
+prop|barrels_cover|6.0|-42.6|0
+cover|24|6.0|0|-41.7|low
+prop|crates_cover|-1.4|-37.0|0
+cover|25|-1.4|0|-36.1|low
+cover|1|399.7|0|-8.9|low
+cover|2|400.4|0|-8.9|low
+cover|3|399.7|0|-11.9|low
+cover|4|400.5|0|-11.9|low
+cover|30|-17.6|5.4|-34.5|low
+cover|31|17.6|5.4|-34.5|low
+cover|32|8.7|0|-49.6|side|0.9
+powder|5.2|0|-63.8
+powder|-0.8|0|-45.4
+powder|4.0|0|-41.4
+
+disarm
+music|tension
+objective|Trouve un moyen de sortir de ta cellule
+wait|3
+say|Elias|m10_01|Fort Vane. De la pluie, des rats, et un échafaud tout neuf dans la cour.
+say|Bandit|m10_02|Dors, marshal. Demain, tu auras tout le temps de te reposer.
+wait|1.5
+?brandt|enemy|Brandt|npc|400.5|-2.05||0
+?!brandt|enemy|Ruiz|npc|400.5|-2.05||0
+?brandt|say|Brandt|m10_03|Debout, Crowe.
+?brandt|say|Elias|m10_04|Brandt ? Tu viens m'achever ?
+?brandt|say|Brandt|m10_05|Tu pouvais me tuer à Red Hollow. Tu ne l'as pas fait. Je paie mes dettes, c'est tout. Tiens, la clé.
+?!brandt|say|Ruiz|m10_06|Psst ! Amigo ! Je suis passé par l'égout. Ne respire pas trop fort.
+?!brandt|say|Elias|m10_07|Ruiz. Tu sens le cheval mort.
+?!brandt|say|Ruiz|m10_08|Et toi, tu sens la corde. J'ai volé la clé au gardien. Tiens.
+objective|Prends la clé et ouvre la cellule
+?brandt|remove|Brandt
+?!brandt|remove|Ruiz
+use|401.35|1.15|-2.05|key|Ouvrir la cellule
+hide|celldoor
+goto|1
+objective|Ramasse ton revolver sur la table
+use|399.35|0.86|-0.55|revolver|Prendre ton revolver
+give|revolver
+say|Elias|m10_09|Vous m'avez manqué, ma vieille.
+say|Bandit|m10_10|Hé ! La cellule est ouverte ! Alerte !|async
+music|combat
+checkpoint
+objective|Traverse le couloir de la prison
+enemy|Bandit|pistol|399.7|-12.2|1
+enemy|Marlon|pistol|400.5|-12.2|4
+clear|0
+enemy|Niles|shotgun|400.4|-12.2|2
+enemy|Oren|pistol|399.6|-12.2|3
+clear|0
+checkpoint
+objective|Sors dans la cour
+use|400|1.4|-12.5|-|Ouvrir la porte de la cour
+goto|10
+say|Elias|m10_11|La porte du fort est au bout. Rien que cent mètres, et toute une garnison.
+checkpoint
+objective|Traverse la cour jusqu'à la porte
+enemy|Bandit|pistol|6|-50|20
+enemy|Porter|pistol|-6|-46|21
+clear|1
+enemy|Reuben|rifle|-17.6|-32.6|30|5.4
+clear|0
+travel|11
+checkpoint
+enemy|Saul|shotgun|8|-46|20,21
+enemy|Titus|pistol|-7|-40|23
+enemy|Uriah|rifle|17.6|-32.6|31|5.4
+clear|1
+enemy|Vance|pistol|3|-38|22
+clear|0
+give|carbine
+toast|Carabine récupérée. Bouton B : changer d'arme
+travel|12
+checkpoint
+say|Bandit|m10_12|Fermez la porte ! Réveillez tout le monde !|async
+enemy|Wyatt|pistol|7|-34|24
+enemy|Yates|rifle|-2|-33|25
+enemy|Zane|shotgun|-7|-36|23,22
+clear|1
+enemy|Amos|pistol|2|-33|22,24
+enemy|Boyd|pistol|0|-33|25
+clear|0
+travel|13
+checkpoint
+enemy|Cyrus|rifle|-17.6|-32.6|30|5.4
+enemy|Duke|shotgun|5|-33|24,25
+enemy|Earl|pistol|-1|-33|25
+clear|0
+objective|Rejoins la grande porte
+travel|14
+use|0|1.4|-30.5|-|Ouvrir la grande porte
+music|calm
+hide|fortgate
+wait|0.6
+enemy|Clara|npc|1.6|-25.6||0
+enemy|Ruiz|npc|-1.8|-25.0||0
+say|Clara|m10_13|Vous en avez mis, du temps ! Les chevaux vont prendre racine.
+say|Elias|m10_14|J'ai eu un contretemps. Une histoire de corde.
+?brandt|say|Ruiz|m10_15|Et Brandt ? Il est parti seul, sous la pluie. Sans un mot.
+say|Clara|m10_16|Silas a signé un contrat avec le chemin de fer. Si on ne l'arrête pas demain, Red Hollow lui appartient. Légalement.
+say|Elias|m10_17|Alors on revient demain. Par la grande porte.
+wait|1.5
+end

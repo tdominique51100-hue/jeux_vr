@@ -65,6 +65,7 @@ void World::load(Mission m, const Settings& s, unsigned seed, int number) {
         auto it = colliders.find(p.model);
         if (it != colliders.end()) for (auto& b : it->second) solids_.push_back({b, p.pos, p.yaw, p.scale, &p.model});
     }
+    scrollSpeed = scrollWanted = mission.scroll;
     nodeId = mission.startNode;
     openNodes = {nodeId};
     resetPowder();
@@ -93,11 +94,11 @@ int World::hostiles() const { int n = 0; for (auto& e : enemies) n += e.hostile(
 int World::shooters() const { int n = 0; for (auto& e : enemies) n += e.hostile() && (e.state == EnemyState::Rise || e.state == EnemyState::Aim); return n; }
 std::vector<Event> World::takeEvents() { return std::exchange(events_, {}); }
 
-void World::checkpoint() { save_ = {script_, nodeId, ammo, owned, openNodes, honor, outcome, music, objective, hidden, flags}; }
+void World::checkpoint() { save_ = {script_, nodeId, ammo, owned, openNodes, honor, outcome, music, objective, hidden, flags, scrollWanted}; }
 
 void World::restore() {
     script_ = save_.script; nodeId = save_.node; ammo = save_.ammo; owned = save_.owned; openNodes = save_.open;
-    honor = save_.honor; outcome = save_.outcome; objective = save_.objective; hidden = save_.hidden; flags = save_.flags;
+    honor = save_.honor; outcome = save_.outcome; objective = save_.objective; hidden = save_.hidden; flags = save_.flags; scrollWanted = save_.scroll;
     for (int i = 0; i < 3; i++) if (owned[i]) ammo[i] = SPECS[i].capacity;
     if (!owned[int(weapon)]) weapon = Weapon::Revolver;
     started_ = false;
@@ -186,6 +187,8 @@ void World::step(float dt, const Controls& c, Quat head) {
     }
 
     float wdt = dt * timeScale();
+    scrollSpeed += clampf(scrollWanted - scrollSpeed, -4 * dt, 4 * dt);
+    scrolled = std::fmod(scrolled + scrollSpeed * wdt, mission.period);
     if (subtitleLeft > 0 && (subtitleLeft -= dt) <= 0) subtitle.clear();
     for (size_t i = 0; i < enemies.size(); i++) stepEnemy(enemies[i], wdt);
     for (auto& t : tracers) t.age += wdt;
@@ -647,6 +650,7 @@ bool World::runStep(const Step& s, float dt) {
         case Cmd::Remember: if (outcome == "spared") flags.insert(s.args[0]); else flags.erase(s.args[0]); return true;
         case Cmd::Remove: enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [&](auto& e) { return e.name == s.args[0]; }), enemies.end()); return true;
         case Cmd::Honor: honor += int(num(0)); return true;
+        case Cmd::Speed: scrollWanted = num(0); return true;
         case Cmd::End: finished = true; return true;
     }
     return true;

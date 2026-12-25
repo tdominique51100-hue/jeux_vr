@@ -1,0 +1,168 @@
+# Mission 5. Le train de nuit. Le train reste sur place le long de -Z, c'est le paysage qui défile (passing).
+title|Le train de 21 h 10
+env|night
+weather|train
+ambience|train
+scene|
+scroll|17|120
+cast|Abel|hollis
+cast|Marthe|clara
+cast|Joseph|tom
+cast|Drake|bandit_d
+
+passing|railway|0|0|0
+passing|pole|-4.6|20|0
+passing|pole|-4.6|-20|0
+passing|cactus|-13|5|40|-0.3
+passing|cactus|15|-31|0|-0.3
+passing|cactus|-22|-44|90|0
+passing|rock|19|14|20|-0.4
+passing|rock|-16|-26|70|-0.4
+passing|deadtree|11|44|0|-0.4
+passing|tuft|6|8|0|-0.42|1.4
+passing|tuft|-7|33|70|-0.42|1.4
+passing|tuft|8|-47|120|-0.42|1.4
+passing|tuft|-9|-9|200|-0.42|1.4
+
+prop|flatcar|0|0|0
+prop|boxcar|0|-13.5|0
+prop|passenger|0|-29|0
+prop|flatcar|0|-44.3|0
+prop|tender|0|-54|0
+prop|loco|0|-62.8|0
+
+prop|crates_cover|0|3.2|0|1.2
+prop|barrels_cover|0.3|-2.4|180|1.2
+prop|lantern|-1.1|-5.4|0|1.2
+prop|crates_cover|0|-10.6|0|4.22
+prop|lantern|1.1|-18.6|0|4.12
+prop|crate|0.4|-16.2|20|4.22|1.2
+prop|barrels_cover|0|-25.4|180|4.38
+prop|crates_cover|0|-31.6|180|4.38
+prop|crate|0|-23.2|0|1.2|1.35
+prop|lantern|0.9|-22.6|0|2.4
+prop|lantern|-1.0|-28.4|0|3.0
+prop|lantern|1.0|-33.4|0|3.0
+prop|crates_cover|0|-40.4|0|1.2
+prop|barrels_cover|-0.5|-44.2|180|1.2
+prop|crates_cover|0.4|-46.6|180|1.2
+prop|gatling|0|-48.4|180|1.2
+prop|lantern|1.2|-39.2|0|1.2
+prop|lantern|-1.2|-46.0|0|1.2
+prop|lantern|-1.0|-58.2|0|2.7
+light|0|3.4|-26|9|9,6,2.6
+light|0|3.4|-32|9|9,6,2.6
+light|0|2.2|-59.4|5|12,5,1.5
+light|5.5|2.6|-15|10|9,5,2
+prop|lantern|5.2|-15.2|0|-0.4
+
+node|0|0|4.2|0||1.2
+node|2|0|-9.5|0||4.22
+node|3|0|-22.2|0||1.2
+node|4|0|-39.4|0||1.2
+node|6|0.2|-58.7|0||1.2
+node|7|4.6|-13.5|90||-0.4
+
+cover|1|0.3|1.2|-3.4|low
+cover|2|0.9|1.2|-5.2|low
+cover|3|0|4.22|-11.7|low
+cover|4|0.4|4.22|-16.9|low
+cover|5|0|4.38|-26.3|low
+cover|6|0|4.38|-32.6|low
+cover|7|-0.5|4.38|-34.4|low
+cover|10|0.95|1.2|-32.87|low
+cover|11|-0.95|1.2|-31.55|low
+cover|12|0.95|1.2|-28.91|low
+cover|13|-0.95|1.2|-27.59|low
+cover|14|0.95|1.2|-24.95|low
+cover|15|-0.95|1.2|-23.63|low
+cover|20|-0.5|1.2|-45.1|low
+cover|21|0.4|1.2|-47.5|low
+cover|22|0|1.2|-49.6|low
+
+music|calm
+objective|Remonte le train jusqu'à la locomotive
+wait|2
+say|Elias|m05_01|Vingt et une heures dix. À l'heure, pour une fois.
+say|Elias|m05_02|Le wagon Santa Rita est juste devant. J'entends des voix à l'intérieur.
+say|Marthe|m05_03|Il y a quelqu'un ? On étouffe, là-dedans ! Il y a des enfants !
+say|Elias|m05_04|Marthe ? C'est Elias. Tenez bon. Il faut d'abord que j'arrête ce train.
+say|Bandit|m05_05|Y'a un type sur le plateau ! Balancez-le !|async
+music|combat
+checkpoint
+objective|Nettoie le plateau et le toit
+enemy|Bandit|pistol|-1.0|-6.0|1|1.2
+enemy|Rusk|pistol|0|-18.6|3|4.22
+clear|1
+enemy|Hob|rifle|0.6|-19|4,3|4.22
+enemy|Sid|pistol|1.0|-6.0|2,1|1.2
+clear|0
+checkpoint
+objective|Regarde l'échelle du wagon et monte avec la gâchette du haut
+use|0.95|2.6|-7.3|-|Monter sur le toit
+goto|2
+say|Elias|m05_06|Surtout, ne pas regarder en bas.|async
+checkpoint
+objective|Avance par les toits
+enemy|Cole|pistol|0|-22|5|4.38
+enemy|Dix|rifle|0|-36|6|4.38
+clear|1
+enemy|Emmet|pistol|0|-36.4|7,6|4.38
+enemy|Finn|shotgun|0|-35|5|4.38
+clear|0
+checkpoint
+objective|Descends dans la voiture des voyageurs
+use|0|4.5|-19.2|-|Descendre dans la voiture
+enemy|Garth|pistol|-0.18|-31.55|11|1.2
+enemy|Ives|pistol|0.18|-28.91|12|1.2
+goto|3
+objective|Traverse la voiture
+clear|0
+enemy|Kemp|shotgun|0.18|-32.87|10|1.2
+enemy|Lon|pistol|-0.18|-27.59|13|1.2
+enemy|Merle|pistol|0.18|-24.95|14|1.2
+clear|0
+checkpoint
+objective|Sors par l'avant de la voiture
+use|0|2.6|-36.4|-|Passer sur le plateau suivant
+goto|4
+say|Drake|m05_07|Personne n'approche de la locomotive ! Faites chanter la mitrailleuse !|async
+toast|Mitrailleuse : reste à couvert pendant la rafale, tire quand elle se tait
+checkpoint
+objective|Fais taire la mitrailleuse
+enemy|Nolan|gatling|0|-50|22|1.2|1.6
+enemy|Orrin|pistol|-0.8|-49|20|1.2
+clear|1
+enemy|Pratt|pistol|0.9|-49|21,20|1.2
+clear|0
+checkpoint
+objective|Monte dans la locomotive
+use|0|2.6|-50.8|-|Grimper vers la locomotive
+goto|6
+enemy|Abel|npc|-0.9|-59.4||1.2
+music|calm
+say|Abel|m05_08|Pitié ! Moi, je conduis, c'est tout ! Ils ont dit qu'ils me jetteraient dans la chaudière !
+say|Elias|m05_09|Personne ne finira dans la chaudière. Lequel de ces leviers est le frein ?
+say|Abel|m05_10|Celui à la poignée de laiton. Allez-y doucement, elle n'aime pas qu'on la brusque.
+objective|Tire le levier du frein
+use|0.55|2.5|-60.0|lever|Freiner
+speed|0
+wait|4.5
+say|Abel|m05_11|Et voilà. Elle s'est arrêtée comme une dame.
+objective|Libère les prisonniers
+goto|7
+target|1.62|1.9|-13.5|lock
+toast|Tire sur le cadenas du wagon
+waittargets
+checkpoint
+enemy|Marthe|npc|3.0|-12.2||-0.4
+enemy|Joseph|npc|2.7|-15.2||-0.4
+wait|0.8
+say|Marthe|m05_12|Elias Crowe... Dix ans sans une lettre, et tu reviens par le toit d'un train.
+say|Elias|m05_13|Vous êtes combien, là-dedans ?
+say|Joseph|m05_14|Onze. Les hommes, eux, sont déjà partis. À la mine Santa Rita. Silas les fait creuser jour et nuit.
+say|Marthe|m05_15|Et il cherche la fille du géomètre. Il sait où est son ranch. Il y envoie toute sa bande.
+say|Elias|m05_16|Clara... Abel, emmenez-les à Mercy. Il me faut un cheval.
+honor|1
+wait|1.5
+end

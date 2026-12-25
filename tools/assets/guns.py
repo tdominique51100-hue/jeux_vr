@@ -25,9 +25,9 @@ def loft(g, mat, secs, n=20, power=2.4, uvscale=1.0):
     g.grid(mat, P, closed_u=True, flip=True, uv=lambda j, i: (L[j]*uvscale*3, i / n * 0.25 * uvscale*3))
 
 def tube(g, mat, path, r, n=8):
-    path = spline(path); P = []
+    path = spline(path); P = []; D = np.abs(np.gradient(path, axis=0)); D /= np.linalg.norm(D, axis=1, keepdims=True); k = 0 if D[:, 0].max() < .9 else int(D.max(0).argmin())   # reference axis never along the path
     for i, p in enumerate(path):
-        d = path[min(i+1, len(path)-1)] - path[max(i-1, 0)]; d /= np.linalg.norm(d); x = np.array([1., 0, 0]); y = np.cross(d, x); y /= np.linalg.norm(y); x = np.cross(y, d)
+        d = path[min(i+1, len(path)-1)] - path[max(i-1, 0)]; d /= np.linalg.norm(d); x = np.eye(3)[k]; y = np.cross(d, x); y /= np.linalg.norm(y); x = np.cross(y, d)
         th = np.arange(n)/n*2*np.pi; P.append(p + r*(np.cos(th)[:, None]*x + np.sin(th)[:, None]*y))
     P = [np.repeat(path[0][None], n, 0)] + P + [np.repeat(path[-1][None], n, 0)]
     g.grid(mat, np.array(P), closed_u=True, flip=True)

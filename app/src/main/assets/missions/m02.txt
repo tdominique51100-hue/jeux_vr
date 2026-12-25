@@ -1,0 +1,173 @@
+# Mission 2. Mercy, la nuit : la rue, puis l'intérieur du saloon (posé loin de la ville, à x = 400).
+title|Le saloon du Corbeau
+env|night
+cast|Nestor|bandit_c
+cast|Moss|bandit_e
+
+# La ville de Mercy : façades à gauche -90, à droite 90
+prop|store|10.5|-9|90
+prop|hotel|-11.0|-10|-90
+prop|saloon|11.5|-25|90
+prop|bank|-10.8|-26|-90
+prop|sheriff|10.5|-41|90
+prop|house|-10.5|-41|-90
+prop|stable|-11.5|-56|-90
+prop|house|10.5|-56|90
+prop|clocktower|0|-74|180
+prop|gate_mercy|0|9|0
+prop|watertower|18.5|-60|0
+prop|lamp|-5.2|-3|0
+prop|lamp|5.2|-16|0
+prop|lamp|-5.2|-34|0
+prop|lamp|5.2|-49|0
+prop|barrel|-5.4|-17|20
+prop|barrel|5.5|-3.4|70
+prop|crate|5.6|-33.5|25
+prop|crate|-5.7|-47|10
+prop|hitch|5.3|-27|90
+prop|hitch|-5.4|-30|90
+prop|cactus|-15|16|0
+prop|cactus|14|20|50
+prop|rock|-18|10|0
+prop|deadtree|10|14|30
+
+# Abris de la rue
+prop|crates_cover|0.4|2.1|0
+prop|wagon|-1.6|-12.0|90
+prop|barrels_cover|3.4|-20.4|0
+prop|crates_cover|-3.6|-20.5|180
+prop|barrels_cover|3.6|-30.5|180
+prop|trough|-1.2|-31.5|180
+prop|crates_cover|1.4|-40|180
+
+# Le saloon
+prop|corbeau_in|400|0|0
+prop|chandelier|400|-6.5|0|4.2
+prop|chandelier|400|-14|0|4.2
+prop|walllamp|392.05|-10.5|-90|2.2
+prop|walllamp|392.05|-15.5|-90|2.2
+prop|walllamp|407.95|-3.4|90|2.2
+prop|walllamp|398.3|-20.95|180|2.4
+prop|walllamp|401.7|-20.95|180|2.4
+light|405.6|2.6|-9.5|9|8,5,2
+prop|piano|393.3|-15.5|-90
+prop|table_cover|400|-3.2|0
+prop|table_cover|396.4|-8.3|0
+prop|table_cover|402.6|-11.3|0
+prop|table_cover|401.0|-14.6|180
+prop|table_cover|396.6|-13.2|180
+prop|table_cover|397.4|-18.4|180|0.5
+prop|table|402.6|-5.2|20
+prop|table|398.4|-10.8|60
+prop|table|394.6|-11.9|10
+prop|chair|403.4|-5.8|-40
+prop|chair|401.7|-4.8|100
+prop|chair|398.0|-11.7|15
+prop|chair|394.2|-12.8|10
+prop|chair|395.5|-12.0|-90
+
+node|0|0.4|3.0|0|1
+node|1|-1.6|-10.3|0|0,2
+node|2|3.4|-19.5|0|1
+node|10|400|-2.3|0|11,12
+node|11|396.4|-7.4|0|10,12
+node|12|402.6|-10.4|0|10,11
+
+cover|1|-3.6|0|-21.4|low
+cover|2|3.6|0|-31.4|low
+cover|3|-1.2|0|-32.4|low
+cover|4|1.4|0|-40.9|low
+cover|5|-7.0|0|-34.6|side|0.9
+cover|6|8.0|3.77|-25|low
+cover|20|405.9|0|-8.0|low
+cover|21|405.9|0|-11.8|low
+cover|22|393.8|3.3|-12.0|low
+cover|23|406.2|3.3|-15.0|low
+cover|24|398.4|3.3|-18.6|low
+cover|25|402.0|3.3|-18.6|low
+cover|26|397.4|0.5|-19.3|low
+cover|27|401.0|0|-15.5|low
+cover|28|396.6|0|-14.1|low
+
+music|calm
+objective|Remonte la rue de Mercy jusqu'au saloon
+wait|2
+say|Elias|m02_01|Mercy. Une ville qui dort d'un œil, et qui vend tout de l'autre.
+say|Elias|m02_02|Le Corbeau. C'est là que Silas écoule ce qu'il vole. Le registre est peut-être encore sur une table.
+travel|1
+say|Bandit|m02_03|Hé, toi ! Le saloon est fermé aux étrangers ce soir.
+say|Elias|m02_04|Je ne reste pas longtemps.
+say|Bandit|m02_05|Non... Tu ne resteras pas longtemps.
+music|saloon_fight
+checkpoint
+objective|Élimine les gardes du saloon
+enemy|Bandit|pistol|-6|-32|1
+enemy|Cass|pistol|6|-36|2
+enemy|Lem|pistol|0|-42|3,4
+clear|1
+enemy|Orson|rifle|7.4|-25|6|3.77
+enemy|Dub|pistol|-7|-44|5,4
+clear|0
+objective|Rejoins les tonneaux devant le saloon
+travel|2
+checkpoint
+objective|Regarde la porte du saloon et pousse-la avec la gâchette du haut
+use|8.2|1.4|-25|-|Entrer dans le saloon
+music|calm
+goto|10
+enemy|Nestor|npc|405.9|-6.4||0
+wait|0.6
+say|Nestor|m02_06|On ne sert plus. Fais demi-tour, l'ami, si tu tiens à tes bottes.
+say|Elias|m02_07|Je cherche un registre. Couverture de cuir, coins en laiton. Il vient de Red Hollow.
+say|Nestor|m02_08|Pas si fort ! Le Corbeau a des oreilles à chaque étage.
+say|Moss|m02_09|Et des fusils aussi, Nestor. Bonsoir, marshal. Brandt n'a donc pas su te tuer.
+toast|L'ennemi peut tirer du balcon : lève la tête
+music|saloon_fight
+checkpoint
+objective|Survis à l'embuscade du Corbeau
+enemy|Nestor|npc|405.9|-6.4||0
+enemy|Fitch|pistol|405.9|-13|20
+enemy|Gus|pistol|393.8|-17|22|3.3
+enemy|Roy|pistol|400|-17.2|27
+clear|1
+say|Elias|m02_10|Nestor, à terre !|async
+enemy|Earl|shotgun|405.9|-13.2|21
+enemy|Bo|rifle|403|-18.6|24|3.3
+enemy|Zeke|pistol|396|-17.2|28
+clear|0
+give|shotgun
+toast|Fusil à pompe récupéré. Bouton B : changer d'arme
+say|Elias|m02_11|Le fusil du barman. De près, il n'y a pas mieux.
+objective|Avance dans la salle
+travel|12|11
+checkpoint
+say|Moss|m02_12|Descendez-le ! Celui qui me rapporte son étoile boit gratis toute sa vie !|async
+enemy|Harlan|rifle|406.2|-18.4|23|3.3
+enemy|Wes|pistol|400.5|-19.3|26|0.5
+enemy|Colt|pistol|400|-17|27,28
+clear|1
+enemy|Shaw|rifle|397|-18.6|25|3.3
+enemy|Boone|shotgun|396.2|-17|28,27
+enemy|Rex|pistol|405.9|-13.4|21
+clear|0
+music|duel
+wait|0.8
+say|Moss|m02_13|Assez... Assez ! Tu m'as mis une balle dans le genou, sale bête.
+checkpoint
+enemy|Nestor|npc|405.9|-6.4||0
+enemy|Moss|wounded|400.2|-16.4||0
+objective|Fais parler le Corbeau, puis décide de son sort
+say|Elias|m02_14|Le registre, Moss. Où est-il ?
+say|Moss|m02_15|À la banque ! Dans le coffre de Hollis. Silas voulait un endroit propre pour un objet sale.
+say|Moss|m02_16|Laisse-moi filer. Tu n'entendras plus jamais parler de moi.
+choice|Gâchette du bas : l'épargner|Tirer sur lui : l'exécuter
+remember|moss
+music|calm
+wait|1
+?spared|say|Elias|m02_17|File. Et change de métier, Moss. Un corbeau, ça finit toujours sur une clôture.
+?spared|say|Moss|m02_18|Un conseil, pour ta peine. Silas envoie ses hommes à la banque, demain à l'ouverture. Sois-y avant eux.
+?executed|say|Elias|m02_19|Trop de gens n'ont plus entendu parler de toi, justement.
+?executed|say|Nestor|m02_20|Bon Dieu... Écoute. Ses hommes parlaient de la banque. Demain, à l'ouverture.
+say|Elias|m02_21|Alors je dormirai devant la porte.
+wait|1.5
+end

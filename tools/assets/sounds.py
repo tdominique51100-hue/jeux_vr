@@ -2,7 +2,7 @@
 import os, struct, sys
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
-from scipy.signal import butter, lfilter, sosfilt, fftconvolve
+from scipy.signal import butter, lfilter, sosfilt, fftconvolve, resample_poly
 from common import OUT
 
 SR = 48000
@@ -22,13 +22,13 @@ def adpcm(x):
         out[i >> 1] |= code << (4 * (i & 1))
     return bytes(out)
 
-def save(name, x, peak=0.9):
-    x = np.atleast_2d(np.asarray(x, float)); x = x - x.mean(1, keepdims=True)
+def save(name, x, peak=0.9, rate=SR):
+    x = np.atleast_2d(np.asarray(x, float)); x = x if rate == SR else resample_poly(x, rate // 1000, SR // 1000, axis=1); x = x - x.mean(1, keepdims=True)
     if peak: x = x * peak / max(np.abs(x).max(), 1e-9)
     os.makedirs(f"{OUT}/audio", exist_ok=True)
     with open(f"{OUT}/audio/{name}.adp", "wb") as f:
-        f.write(b"ADP1" + struct.pack("<3I", SR, len(x), x.shape[1])); [f.write(adpcm(c)) for c in x]
-    return f"{name} {x.shape[1]/SR:.2f}s"
+        f.write(b"ADP1" + struct.pack("<3I", rate, len(x), x.shape[1])); [f.write(adpcm(c)) for c in x]
+    return f"{name} {x.shape[1]/rate:.2f}s"
 
 R = np.random.default_rng(1873)
 T = lambda s: np.arange(int(s * SR)) / SR
@@ -90,6 +90,14 @@ def fx():
     x = np.zeros(int(.6*SR)); [put(x, np.sin(2*np.pi*(46*T(.2) + 1.4*(1-np.exp(-T(.2)/.02)))) * env(.2, .006, .045), a, g) for a, g in ((0, 1), (.19, .7))]; yield "heart", x
     yield "ui_move", click(3000, .004, .06, 800); x = np.zeros(int(.3*SR)); put(x, click(2200, .008, .1, 520), 0); put(x, click(2900, .008, .1, 700), .09); yield "ui_ok", x
 
+    # Missions 2 to 12
+    t = T(3.2); x = 3.4 * lp(np.exp(-t/.012)*(1 - t/.02), 3000) + 2.2 * np.sin(2*np.pi*(31*t + 95*.06*(1-np.exp(-t/.06)))) * env(3.2, .003, .38) + 1.5 * lp(noise(3.2), 900) * env(3.2, .004, .30) + .9 * lp(noise(3.2), 260) * env(3.2, .05, .8); x = np.tanh(1.8*x)
+    for _ in range(60): put(x, impact(300, 3500, .012, None, .12), .25 + R.exponential(.6), R.uniform(.03, .16))   # falling debris
+    yield "explosion", x * np.minimum(1, (3.2 - t)/.5)
+    t = T(1.3); f = 230 + 90*np.sin(2*np.pi*1.1*t) + 60*lp(noise(1.3), 5)*8; g = (np.cumsum(f*.11)/SR*9 % 1 < .3)*1.0; yield "creak", bp(lp(g, 3000)*(.4 + .6*np.sin(np.pi*t/1.3)), 250, 3200) * np.sin(np.pi*t/1.3)**.5 + .5*np.pad(impact(80, 700, .04, None, .3), (int(1.0*SR), 0))[:len(t)]
+    x = np.zeros(int(.45*SR)); put(x, lp(impact(200, 2600, .03), 2600), 0, .7); put(x, click(2600, .01, .12, 520), .13, .8); yield "pickup", x
+    t = T(6.5); x = lp(noise(6.5), 170) * (env(6.5, .25, 1.5) + .7*np.interp(t, [0, 1.2, 1.7, 3, 6.5], [0, 0, 1, .2, 0])) + .25 * bp(noise(6.5), 200, 1200) * env(6.5, .02, .35); yield "thunder", x * np.minimum(1, (6.5-t)/1.2)
+
 def loop(x, f=1.0): n = int(f*SR); w = np.linspace(0, 1, n); y = x[:-n].copy(); y[:n] = x[:n]*np.sqrt(w) + x[-n:]*np.sqrt(1-w); return y
 def ambience():
     s = 13; n = s*SR; out = []
@@ -100,6 +108,28 @@ def ambience():
     x = .25 * lp(noise(8), 380) * (1 + .4 * lp(noise(8), 6) * 40)
     for _ in range(170): put(x, bp(noise(.05), R.uniform(700, 2500), R.uniform(3500, 11000)) * env(.05, .0003, R.uniform(.002, .009)), R.uniform(0, 7.9), R.uniform(.05, .8)**2*1.6)
     yield "fire", loop(x, .5), .7
+    s = 9; out = []
+    for c in range(2):
+        x = .5*bp(noise(s), 900, 7000) + .5*lp(noise(s), 500)
+        for _ in range(420): put(x, ring([R.uniform(900, 3800)], [R.uniform(.004, .014)], .05), R.uniform(0, s - .1), R.uniform(.1, 1)**2*1.5)
+        out.append(loop(x, 1))
+    yield "rain", np.array(out), .5, 32000
+    # Train: rail joints two by two, chuffing locomotive ahead, rolling rumble
+    s = 9.6; beat = .8; out = []
+    for c in range(2):
+        x = 1.1*lp(noise(s + .5), 130) + .16*bp(noise(s + .5), 300, 1400)
+        for k in range(int(s/beat) + 1):
+            for a, g in ((0, 1), (.16, .85), (.46, .5), (.60, .42)): put(x, impact(90, 900, .03, ([130, 410, 1240], [.06, .04, .03])), k*beat + a, g*.75*(1 if c else .9))
+        for k in range(int((s + .5)/.2)): put(x, bp(noise(.2), 250, 1700)*env(.2, .02, .05), k*.2, .22 if k % 4 else .42)
+        out.append(loop(x, .5))
+    yield "train", np.array(out), .6, 32000
+    s = 14; out = []
+    for c in range(2):
+        x = .8*lp(noise(s), 95) + .05*bp(noise(s), 300, 600)
+        for _ in range(9): f = R.uniform(900, 2100); d = ring([f, f*1.5], [.05, .03], .3); at = R.uniform(0, s - 2); [put(x, d, at + e, g) for e, g in ((0, .5), (.17, .2), (.36, .12), (.55, .06))]
+        for _ in range(3): put(x, lp(impact(60, 500, .12, None, .8), 400), R.uniform(0, s - 2), .8)
+        out.append(loop(x, 1.5))
+    yield "mine", np.array(out), .45, 32000
 
 # ---- Music: plucked strings, whistle, harmonica-like reed, frame drum; written for this game
 def pluck(f, s, bright=.5, pos=.18):
@@ -156,14 +186,30 @@ def song(name):
             for i in range(4): tr.append((drum(50, .25), b*bar + i*bar/4, .32 if i else .6, 0))
             for i, m in enumerate([88, 84, 81, 84]): tr.append((ring([midi(m), midi(m)*2.76, midi(m)*5.4], [1.0, .3, .12], 1.6, [1, .3, .15]), b*bar + i*bar/4, .075, .45))  # pocket watch chime
         tune([(None,2),(69,5),(68,1),(69,4),(None,2),(72,3),(71,3),(None,4)], bar/4, reed, .10)
+    elif name == "saloon_fight":   # galloping ragtime on a battered piano
+        def piano(f, d): n = int(d*SR); t = np.arange(n)/SR; return sum(np.sin(2*np.pi*f*k*np.sqrt(1 + 4e-4*k*k)*dt*t)*np.exp(-t*(2.2 + k*1.3))/k**1.15 for k in range(1, 9) for dt in (1, 1.0035))*np.minimum(1, t/.002)*np.minimum(1, (d-t)/.04)
+        bar = 1.72; q = bar/8; s = 16*bar
+        for b in range(16):
+            ch = [Am, Am, Dm, Am, F, Am, E, Am][b % 8]
+            for i in (0, 4): tr.append((piano(midi(ch[0] - (12 if i == 0 else 5)), .5), b*bar + i*q, .55, -.35))
+            for i in (2, 6): [tr.append((piano(midi(m), .3), b*bar + i*q, .20, -.1)) for m in ch[1:4]]
+            for i in range(0, 8, 2): tr.append((drum(60 if i % 4 == 0 else 95, .13), b*bar + i*q, .55, .1))
+            for i in range(8): tr.append((shaker(.08), b*bar + i*q, .07 if i % 2 else .13, .5))
+        tune([(None,16),(69,1),(72,1),(76,2),(75,1),(76,1),(72,2),(74,1),(77,1),(81,2),(77,2),(76,2),(72,1),(74,1),(76,2),(81,1),(80,1),(81,2),(77,1),(76,1),(74,1),(72,1),(71,1),(74,1),(72,2),(76,1),(80,1),(83,1),(80,1),(76,1),(74,1),(71,2),(69,4),(None,4),(None,8)], q, lambda f, d: piano(f, max(d, .25)), .34, .3)
+    elif name == "tension":
+        bar = 5.2; s = 6*bar
+        for b in range(6):
+            tr.append((reed(midi([33, 33, 32, 33, 29, 28][b]), bar*.98), b*bar, .20, 0)); tr.append((pluck(midi([45, 46, 44, 45, 41, 40][b]), 3.5, .25), b*bar + .4, .45, -.3)); tr.append((pluck(midi([52, 53, 52, 57, 48, 47][b]), 3, .25), b*bar + 2.4, .3, .3))
+            for a, g in ((0, .7), (.42, .4)): tr.append((drum(44, .28), b*bar + a, g, 0)); tr.append((drum(44, .28), b*bar + bar/2 + a, g*.8, 0))
+        tune([(None,3),(76,2),(75,3),(None,4),(72,2),(71,4),(None,3),(69,2),(68,4),(None,3)], bar/5, lambda f, d: whistle(f, d, 4.6), .09)
     else:  # victory
         s = 13; bar = 2.4; arp([Am, F, C, G, Am], bar, [0, 1, 2, 3, 4, 3, 2, 1], .5); tune([(69,1),(72,1),(76,2),(77,1),(76,1),(72,2),(74,2),(71,2),(69,5)], .62, lambda f, d: whistle(f, d, slide=-.05), .34)
         [tr.append((drum(52, .3), b*bar, .7, 0)) for b in range(5)]
-    x = mix(tr, s, .32); return f"music_{name}", x, .75
+    x = mix(tr, s, .32); return f"music_{name}", x, .75, SR if name in ("menu", "calm", "combat", "duel", "victory") else 32000
 
 def job(a): return save(*a)
 def songjob(n): return save(*song(n))
 if __name__ == "__main__":
     with ProcessPoolExecutor(4) as ex:
-        a = [ex.submit(songjob, n) for n in ("menu", "calm", "combat", "duel", "victory")] + [ex.submit(job, j) for j in list(fx()) + list(ambience())]
+        a = [ex.submit(songjob, n) for n in ("menu", "calm", "combat", "duel", "victory", "saloon_fight", "tension")] + [ex.submit(job, j) for j in list(fx()) + list(ambience())]
         for r in a: print(r.result())

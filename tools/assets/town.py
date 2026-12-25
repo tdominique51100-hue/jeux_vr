@@ -267,9 +267,9 @@ def watertower():
     for k in range(16):
         p = lambda q, r, y: [r*np.sin(np.radians(q)), y, r*np.cos(np.radians(q))]; a, b = 22.5*k, 22.5*(k+1); g.tris("shingle", [[p(a, 1.9, 7.6), p(b, 1.9, 7.6), (0, 8.9, 0)]])
     tube(g, "iron", [(0, 4.7, -.4), (0, 3.6, -.9), (0, 2.6, -1.9)], .07, 10); return g
-def gate():
+def gate(name="RED HOLLOW"):
     g = Geo(); [g.cyl("trim", (s*4.4, 0, 0), (s*4.35, 5.6, 0), .17, 12, .14) for s in (-1, 1)]; g.cyl("trim", (-5.2, 5.2, 0), (5.2, 5.25, 0), .13, 12); g.box("signboard", (0, 4.5, 0), (4.6, .85, .06)); [g.cyl("iron", (s*1.9, 4.9, 0), (s*1.9, 5.2, 0), .012, 6) for s in (-1, 1)]
-    text(g, "sign_paint", "RED HOLLOW", np.array([0, 4.5, .04]), 4.0, Y(180), height=.46); text(g, "sign_paint", "RED HOLLOW", np.array([0, 4.5, -.04]), 4.0, height=.46); loft(g, "bone", [((0, 5.58, -.05), .10, .06, 0), ((0, 5.55, -.12), .13, .10, 10), ((0, 5.45, -.2), .08, .09, 20), ((0, 5.33, -.28), .05, .05, 30)], 14, 2)
+    text(g, "sign_paint", name, np.array([0, 4.5, .04]), 4.0, Y(180), height=.46); text(g, "sign_paint", name, np.array([0, 4.5, -.04]), 4.0, height=.46); loft(g, "bone", [((0, 5.58, -.05), .10, .06, 0), ((0, 5.55, -.12), .13, .10, 10), ((0, 5.45, -.2), .08, .09, 20), ((0, 5.33, -.28), .05, .05, 30)], 14, 2)
     for s in (-1, 1): tube(g, "bone", [(s*.1, 5.6, -.06), (s*.35, 5.62, -.06), (s*.55, 5.75, -.08), (s*.62, 5.95, -.1)], .025, 8)
     return g
 

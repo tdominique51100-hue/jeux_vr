@@ -1,0 +1,182 @@
+# Mission 12. Red Hollow, au crépuscule : la rue, l'église, le dernier duel et les deux fins.
+title|Face à Silas
+env|dusk
+weather|dust
+cast|Silas|silas
+cast|Clara|clara
+cast|Ruiz|ruiz
+cast|Tom|tom
+cast|Marthe|clara
+cast|Joe|tom
+cast|Brandt|brandt
+
+prop|store|-10.5|-8|-90
+prop|sheriff|-10.5|-21|-90
+prop|saloon|-11.5|-36|-90
+prop|house_burned|-10.5|-51|-90
+prop|house|-10.5|-64|-90
+prop|house_burned|10.5|-6|90
+prop|bank|10.8|-20|90
+prop|stable|11.5|-35|90
+prop|house|10.5|-50|90
+prop|store|10.5|-63|90
+prop|church|0|-84|180
+prop|watertower|17.5|-13|0
+prop|gate|0|9|0
+prop|fence|-4.6|4|90
+prop|fence|4.8|4|90
+prop|lamp|-5.2|-14.5|0
+prop|lamp|5.2|-27.5|0
+prop|lamp|-5.2|-43|0
+prop|lamp|5.2|-56|0
+prop|barrel|-5.6|-3|20
+prop|barrel|5.7|-13.4|70
+prop|crate|5.5|-41.5|25
+prop|hitch|-5.3|-24.5|90
+prop|hitch|5.3|-17|90
+prop|cactus|-15|16|0
+prop|cactus|13|19|50
+prop|rock|-18|10|0
+prop|deadtree|9|13|30
+prop|grave|-13|-78|10
+prop|grave|-11.2|-78.6|-5
+prop|grave|-9.6|-77.8|4
+prop|grave|-12.2|-81.4|0
+
+prop|crates_cover|-0.60|2.10|0|0
+node|0|-0.6|3.0|0|1|0
+prop|barrels_cover|2.60|-10.30|0|0
+node|1|2.6|-9.4|0|0,2|0
+prop|crates_cover|-2.80|-22.50|0|0
+node|2|-2.8|-21.6|0|1,3|0
+prop|trough|3.20|-34.60|0|0
+node|3|3.2|-33.6|0|2,4|0
+prop|crates_cover|-1.60|-46.90|0|0
+node|4|-1.6|-46.0|0|3,5|0
+prop|barrels_cover|1.20|-59.50|0|0
+node|5|1.2|-58.6|0|4|0
+prop|crates_cover|-3.8|-18|180|0
+cover|1|-3.8|0|-18.9|low
+prop|barrels_cover|4.4|-21.5|180|0
+cover|2|4.4|0|-22.4|low
+prop|barrels_cover|0.4|-29|180|0
+cover|3|0.4|0|-29.9|low
+prop|trough|-4.2|-33|180|0
+cover|4|-4.2|0|-33.9|low
+prop|crates_cover|4.6|-42.5|180|0
+cover|5|4.6|0|-43.4|low
+prop|barrels_cover|-0.6|-41|180|0
+cover|6|-0.6|0|-41.9|low
+prop|barrels_cover|-4.6|-52|180|0
+cover|7|-4.6|0|-52.9|low
+prop|crates_cover|4.4|-55|180|0
+cover|8|4.4|0|-55.9|low
+prop|crates_cover|-3.0|-66|180|0
+cover|9|-3.0|0|-66.9|low
+prop|barrels_cover|3.8|-67.5|180|0
+cover|10|3.8|0|-68.4|low
+cover|11|-7.0|3.77|-36|low
+cover|12|-7.2|0|-44.3|side|0.9
+cover|13|6.9|0|-26.6|side|-0.9
+cover|14|7.4|0|-42.4|side|-0.9
+powder|-5.4|0|-30.6
+powder|2.2|0|-43.0
+powder|-6.4|0|-53.4
+powder|5.8|0|-67.0
+
+give|carbine
+give|shotgun
+music|calm
+objective|Remonte la rue de Red Hollow
+wait|2
+say|Elias|m12_01|Red Hollow. C'est ici que ça a commencé.
+say|Silas|m12_02|Tu es en retard, Elias ! Tes amis prient depuis une heure. Je leur ai dit que ça ne servait à rien.
+?brandt|say|Brandt|m12_03|Crowe. Il a mis six hommes à gauche et quatre au saloon. Maintenant, on est quittes.
+say|Elias|m12_04|Encore une rue à remonter. Ce sera la dernière.
+music|combat
+checkpoint
+objective|Élimine les derniers hommes de Silas
+enemy|Bandit|pistol|-6.2|-27|1
+enemy|Ansel|pistol|6.4|-30|2
+clear|0
+travel|1
+checkpoint
+enemy|Blaise|rifle|-7.0|-39|11|3.77
+enemy|Cassius|pistol|1|-40|3
+?!brandt|enemy|Denver|pistol|7.4|-33|13
+clear|1
+enemy|Elroy|shotgun|-6|-40|4,1
+clear|0
+travel|2
+checkpoint
+say|Silas|m12_05|Tu te souviens, Elias ? Deux marshals, une seule loi. Et c'est toi qui m'as vendu !|async
+enemy|Foster|pistol|6|-50|5
+enemy|Garrett|pistol|-1|-50|6
+?!brandt|enemy|Hector|rifle|-7.0|-39|11|3.77
+clear|1
+enemy|Irwin|shotgun|7.6|-50|14,5
+enemy|Jasper|pistol|-6|-46|4,6
+clear|0
+say|Elias|m12_06|Tu avais pendu un innocent, Silas. Pour une prime de cent dollars.|async
+travel|3
+checkpoint
+enemy|Keller|rifle|5|-66|8
+enemy|Logan|pistol|-5.6|-62|7,12
+enemy|Marcus|pistol|-1|-54|6
+clear|1
+enemy|Nolan|shotgun|-7.4|-54|12,7
+enemy|Orville|pistol|3|-62|5,8
+clear|0
+travel|4
+checkpoint
+say|Silas|m12_07|Tenez-le loin de l'église ! Je veux qu'il voie la fumée !|async
+enemy|Percy|rifle|-5|-74|9
+enemy|Quentin|rifle|6|-74|10
+enemy|Roland|pistol|-5.5|-60|7
+clear|1
+enemy|Sterling|shotgun|6|-70|8,10
+enemy|Thorne|shotgun|-6|-72|7,9
+clear|0
+objective|Rejoins la place de l'église
+travel|5
+checkpoint
+enemy|Usher|pistol|-6|-76|9
+enemy|Victor|pistol|6|-76|10
+clear|0
+music|tension
+wait|1
+say|Marthe|m12_08|Elias ! La porte est clouée ! Il y a de la paille partout !
+say|Ruiz|m12_09|On passe par derrière, avec Clara ! Occupe-toi de lui !
+enemy|Silas|npc|0.2|-70.4||0
+say|Silas|m12_10|Alors voilà. Plus de fort, plus d'or, plus d'hommes. Rien que toi et moi, comme au début.
+say|Elias|m12_11|Au début, on était du même côté.
+say|Silas|m12_12|Il n'y a jamais eu de côtés, Elias. Il n'y a que celui qui dégaine, et celui qui tombe.
+music|duel
+objective|Attends la cloche, puis tire sur Silas
+checkpoint
+duel|Silas|0.2|-70.4|1.0
+music|calm
+wait|1.4
+say|Silas|m12_13|Toujours... une fraction de seconde plus rapide. Allez. Finis ce que tu as commencé il y a dix ans.
+objective|Décide du sort de Silas Vane
+choice|Gâchette du bas : le livrer à la justice|Tirer sur lui : l'exécuter
+wait|1
+?spared|say|Elias|m12_14|Non. Il y a dix ans, je t'ai laissé partir. Cette fois, tu auras un procès. Un vrai.
+?spared|say|Silas|m12_15|La loi... Tu y crois encore. C'est bien ça, le pire.
+?executed|say|Elias|m12_16|Pour Red Hollow.
+music|victory
+enemy|Clara|npc|3.4|-64.4||0
+enemy|Tom|npc|-1.8|-64.6||0
+enemy|Marthe|npc|1.4|-66.6||0
+say|Marthe|m12_17|Ils sont tous sortis. Tous. Merci, Elias.
+say|Clara|m12_18|Et l'or, sous l'église ? Qu'est-ce qu'on en fait ?
+?law|say|Elias|m12_19|On reconstruit. Une école, d'abord. Et on ne vend rien au chemin de fer.
+?law|say|Tom|m12_20|Il manque un marshal à cette ville. Un vrai. La place est libre, tu sais.
+?law|say|Elias|m12_21|Alors il va falloir repeindre l'enseigne.
+?law|card|La loi|Silas Vane et ses hommes furent jugés à Mercy, au grand jour. Red Hollow fut rebâtie en un an. Elias Crowe garda son étoile jusqu'à la fin de sa vie, et ne tira plus jamais une balle.
+?!law|say|Elias|m12_22|Faites-en ce que vous voulez. Moi, je m'en vais.
+?!law|say|Tom|m12_23|Tu leur ressembles, maintenant. Tu le sais, ça ?
+?!law|say|Elias|m12_24|Oui, Tom. Je le sais.
+?!law|card|La corde|Red Hollow fut rebâtie, mais personne ne prononça plus le nom d'Elias Crowe. On dit qu'un cavalier passe parfois sur la crête, le soir. On dit aussi que sa tête est mise à prix.
+card|Red Hollow|Merci d'avoir joué. Rejoue les missions pour changer tes choix : la fin dépend de ton honneur.
+end

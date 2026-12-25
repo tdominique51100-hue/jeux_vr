@@ -54,6 +54,7 @@ public:
     void setEnvironment(const std::string& name);
     const Mesh* mesh(const std::string& name);  // loads on first use; nullptr when missing
     void draw(const FrameInput&);
+    bool idle = false;                  // test tool: run the game without drawing
     void setRenderScale(float s) { scale_ = clampf(s, 0.55f, 1); }
     int triangles() const { return triangles_; }
     int drawCalls() const { return calls_; }

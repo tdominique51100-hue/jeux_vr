@@ -75,8 +75,7 @@ int main(int argc, char** argv) {
         app.startMission(1);
         std::string stop = what.size() > 5 ? what.substr(5) : "";
         float left = secs;
-        ScreenInfo tiny = si; tiny.widthPx = 64; tiny.heightPx = 32;
-        app.glResized(tiny);
+        app.renderer.idle = true;
         bool reached = false;
         for (int i = 0; i < 60 * 600; i++) {
             World& w = app.world;
@@ -112,7 +111,7 @@ int main(int argc, char** argv) {
             if (cover) { app.input.rawKey(SRC_KEY, 102, true); app.input.rawKey(SRC_KEY, 102, false); }
             app.frame(dt, head);
         }
-        app.glResized(si);
+        app.renderer.idle = false;
         app.renderer.setRenderScale(1);
         app.frame(0.001f, head);
         printf("objectif « %s », abri %d, vie %.2f\n", app.world.objective.c_str(), app.world.nodeId, app.world.health);

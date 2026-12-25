@@ -424,6 +424,7 @@ void Renderer::streamQuads(const std::vector<QuadVertex>& v) {
 
 void Renderer::draw(const FrameInput& in) {
     triangles_ = calls_ = 0;
+    if (idle) return;
     static Environment blank;
     const Environment& env = envNow_ ? *envNow_ : blank;
     FrameUbo u{};

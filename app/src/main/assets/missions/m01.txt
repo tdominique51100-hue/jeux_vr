@@ -13,7 +13,7 @@ prop|bank|10.8|-20|90
 prop|stable|11.5|-35|90
 prop|house|10.5|-50|90
 prop|store|10.5|-63|90
-prop|church|0|-86|0
+prop|church|0|-84|180
 prop|watertower|17.5|-13|0
 prop|gate|0|9|0
 
@@ -144,7 +144,7 @@ say|Brandt|m01_14|Assez ! Rangez vos armes, ce qu'il en reste. Lui, il est à mo
 say|Brandt|m01_15|À l'ancienne, marshal. Quand la cloche sonne.
 objective|Attends la cloche, puis tire sur Brandt
 checkpoint
-duel|Brandt|1.0|-57|1.25
+duel|Brandt|0.9|-54.2|1.25
 music|calm
 wait|1.2
 say|Brandt|m01_16|Ma main... Bon sang... Finis-en, Crowe. Vane n'aurait pas hésité.

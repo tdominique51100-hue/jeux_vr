@@ -259,7 +259,7 @@ void App::menuFrame(FrameInput& f, float dt) {
     panel(f, c, q, w, h, PANEL);
     float top = h / 2;
     renderer.text(f.ui, title_, c + Vec3{0, top - 0.24f, 0}, q, screen_ == Screen::Menu ? 0.15f : 0.10f, GOLD, 1);
-    if (screen_ == Screen::Fit) renderer.text(f.ui, "Croix nette et unique, cercles ronds : c'est bon", c + Vec3{0, top - 0.36f, 0}, q, 0.036f, DIM);
+    if (screen_ == Screen::Fit) renderer.text(f.ui, "Croix nette et unique, cercles ronds : c'est bon", c + Vec3{0, top - 0.36f, 0}, q, 0.050f, CREAM);
     // Gaze selection on the panel plane
     Vec3 d = head_.forward(), n = q.forward();
     float t = dot(d, n) > 0.1f ? dot(c - f.eye, n) / dot(d, n) : 0;
@@ -285,7 +285,7 @@ void App::menuFrame(FrameInput& f, float dt) {
     noticeLeft_ -= dt;
     if (noticeLeft_ > 0) renderer.text(f.ui, notice_, c - Vec3{0, h / 2 + 0.1f, 0}, q, 0.045f, RED);
     if (screen_ == Screen::Menu) {
-        renderer.text(f.ui, "Regarde un choix et tire pour valider", c - Vec3{0, h / 2 + 0.10f, 0}, q, 0.038f, DIM);
+        renderer.text(f.ui, "Regarde un choix et tire pour valider", c - Vec3{0, h / 2 + 0.11f, 0}, q, 0.055f, CREAM);
         if (!renderer.lastError().empty()) renderer.text(f.ui, renderer.lastError().substr(0, 70), c - Vec3{0, h / 2 + 0.2f, 0}, q, 0.034f, RED);
         else if (!diagnostics.empty()) renderer.text(f.ui, diagnostics, c - Vec3{0, h / 2 + 0.2f, 0}, q, 0.030f, DIM);
     }
@@ -473,7 +473,7 @@ void App::hud(FrameInput& f, float dt) {
                 bool full = i < w.ammo[int(w.weapon)];
                 Renderer::quad(f.ui, base + r * ((i - (cap - 1) / 2.f) * 0.032f), r * 0.009f, u * 0.020f, full ? Color{0.95f, 0.70f, 0.28f, 0.95f} : Color{0.25f, 0.2f, 0.15f, 0.6f}, 1);
             }
-            if (!w.ammo[int(w.weapon)] && !w.reloading) renderer.text(f.ui, "RECHARGE", base + u * 0.05f, head_, 0.03f, RED);
+            if (!w.ammo[int(w.weapon)] && !w.reloading) renderer.text(f.ui, "RECHARGE", base + u * 0.05f, head_, 0.042f, RED);
         }
         // Œil de faucon gauge
         Vec3 g = f.eye + d * 1.6f - u * 0.46f;
@@ -500,7 +500,7 @@ void App::hud(FrameInput& f, float dt) {
         panel(f, p, q, 2.05f, 0.10f + lines.size() * 0.10f, {0.35f, 0.18f, 0.04f, 0.65f * a});
         float y = (lines.size() - 1) * 0.05f - 0.022f;
         for (auto& l : lines) { renderer.text(f.ui, l, p + Vec3{0, y, 0}, q, 0.055f, {1, 0.95f, 0.85f, a}); y -= 0.10f; }
-    } else if (!w.objective.empty() && card_ <= 0 && w.duel == DuelPhase::None) renderer.text(f.ui, w.objective, c + Vec3{0, 0.92f, 0}, q, 0.042f, {DIM.r, DIM.g, DIM.b, 0.8f});
+    } else if (!w.objective.empty() && card_ <= 0 && w.duel == DuelPhase::None) renderer.text(f.ui, w.objective, c + Vec3{0, 0.80f, 0}, q, 0.068f, {CREAM.r, CREAM.g, CREAM.b, 0.85f});
     if (w.choosing) {
         Vec3 p = c + Vec3{0, 0.62f, 0};
         panel(f, p, q, 1.9f, 0.34f, PANEL);

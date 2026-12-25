@@ -253,7 +253,7 @@ def write_mesh(name, geo, skin=None):
     # Lighter versions for the distance and the shadows: same vertices, fewer triangles
     import meshoptimizer as mo
     pos = np.ascontiguousarray(V[:, :12]).view("<f4").reshape(-1, 3); size = float(np.linalg.norm(hi - lo)); lods, extra = [], []; at = len(I)
-    for ratio, err in ((.30, .012), (.08, .05)):
+    for ratio, err in ((.30, min(.012, .03 / size)), (.08, min(.05, .11 / size))):  # never thicker than a wall board
         ranges = []
         for m, a, c in subs:
             src = np.ascontiguousarray(I[a:a+c], np.uint32); used, loc = np.unique(src, return_inverse=True); loc = loc.astype(np.uint32); p = np.ascontiguousarray(pos[used]); dst = np.zeros(c, np.uint32); tgt = max(12, int(c * ratio) // 3 * 3)

@@ -2,7 +2,7 @@
 #include <vector>
 #include "settings.h"
 
-struct ScreenInfo { float widthM = 0.1496f, heightM = 0.0690f; int widthPx = 3120, heightPx = 1440; };
+struct ScreenInfo { float widthM = 0.1568f, heightM = 0.0724f; int widthPx = 3120, heightPx = 1440; };
 
 // Tangents of the field of view of one eye (l and b are negative).
 struct EyeFov { float l, r, b, t; };

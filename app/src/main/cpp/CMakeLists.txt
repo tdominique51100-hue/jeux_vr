@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(redhollow CXX)
+set(CMAKE_CXX_STANDARD 17)
+file(GLOB SRC CONFIGURE_DEPENDS core/*.cpp game/*.cpp render/*.cpp audio/*.cpp app/*.cpp)
+add_library(redhollow SHARED jni.cpp ${SRC})
+target_compile_options(redhollow PRIVATE -Wall -Wextra -O2)
+target_link_options(redhollow PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(redhollow GLESv3 EGL aaudio android log)

@@ -74,7 +74,7 @@ cover|7|-4.4|0|-60.8|low
 cover|8|5.0|0|-59|low
 cover|9|-7.3|0|-28.6|side|0.9
 cover|10|7.4|0|-42.4|side|-0.9
-cover|11|-7.0|4.0|-36|low
+cover|11|-7.0|3.77|-36|low
 cover|12|-7.2|0|-44.3|side|0.9
 cover|13|6.9|0|-26.6|side|-0.9
 
@@ -112,7 +112,7 @@ objective|Avance dans la rue
 travel|2
 checkpoint
 enemy|Hank|pistol|-6.5|-46|3
-enemy|Jeb|rifle|-7.0|-36|11|4.0
+enemy|Jeb|rifle|-7.0|-36|11|3.77
 enemy|Walt|pistol|7.2|-46|10,4
 clear|1
 say|Elias|m01_11|Un tireur au balcon. Ils ont appris deux ou trois choses.|async

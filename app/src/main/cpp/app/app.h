@@ -13,6 +13,7 @@ enum class Screen { Learn, Fit, Menu, Missions, Options, Game, Pause, Result };
 // Glue between the rules, the picture, the sound and the platform. Everything here runs on the GL thread.
 class App {
 public:
+    const std::vector<DrawItem>& scenery() const { return props_; }
     Input input;
     Settings settings;
     World world;

@@ -12,7 +12,7 @@
 #include "../game/pose.h"
 
 struct Submesh { std::string material; GLuint first, count; };
-struct Mesh { GLuint vao = 0, vbo = 0, ibo = 0; bool skinned = false; Vec3 centre; float radius = 0; std::vector<Submesh> subs; };
+struct Mesh { GLuint vao = 0, vbo = 0, ibo = 0; bool skinned = false; Vec3 centre; float radius = 0; std::vector<Submesh> subs, lods[2]; };
 struct Material {
     std::string albedo, normal, arm;
     float tint[4] = {1, 1, 1, 0}, surface[4] = {1, 1, 0, 1};
@@ -69,7 +69,7 @@ private:
     Program build(const char* vs, const char* fs, const std::string& defines);
     GLuint texture(const std::string& name);
     Material& material(const std::string& name);
-    void drawItems(const FrameInput&, bool shadow, const Mat4& cull);
+    void drawItems(const FrameInput&, const std::vector<int>& order, bool shadow, const Mat4& cull);
     void bind(Program&, const Material&, bool shadow);
     void streamQuads(const std::vector<QuadVertex>& v);
     void makeTargets();

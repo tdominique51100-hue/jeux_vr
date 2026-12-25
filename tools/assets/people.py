@@ -59,7 +59,7 @@ class Base:
 
 BASE = Base()
 
-def curl_fingers(V, side, curls, thumb=(25, 20, 25), spread=0):
+def curl_fingers(V, side, curls, thumb=(25, 20, 25), swing=0):
     """Forward kinematics on the fine rig; curls: degrees per joint for the four fingers."""
     V0, V = V, V.copy(); sg = 1 if side == "R" else -1
     wrist, mid, idx, lit = (BASE.head(V0, f"{b}.{side}") for b in ("wrist", "finger3-1", "finger2-1", "finger5-1"))
@@ -73,7 +73,7 @@ def curl_fingers(V, side, curls, thumb=(25, 20, 25), spread=0):
             b = f"finger{f}-{k}.{side}"; o = BASE.head(V0, b)
             if f == 1: ax = np.cross(BASE.tail(V0, f"finger1-3.{side}") - BASE.head(V0, f"finger1-1.{side}"), across); ax /= np.linalg.norm(ax); d = thumb[k-1] * sg
             else: d = curls[f-2][k-1] * sg; ax = across
-            prev = prev @ spin(o, ax, d); M[b] = prev
+            prev = prev @ (spin(o, np.cross(across, fwd), swing) if f == 1 and k == 1 else np.eye(4)) @ spin(o, ax, d); M[b] = prev
     H = np.concatenate([V0, np.ones((len(V0), 1))], 1); acc = np.zeros_like(H); tot = np.zeros(len(V0))
     for b, l in BASE.fine.items():
         a = np.array(l)
@@ -90,7 +90,9 @@ class Dress:
         F = np.asarray(F)
         if not len(F): return
         C = np.ones((len(F), 3, 4)); C[..., :3] = tint if np.ndim(tint) == 1 else np.asarray(tint)[F]
-        self.g.tris(mat, V[F], UV, None, C); self.w.setdefault(mat, []).append(W[F])
+        self.g.tris(mat, V[F], UV, None, C); m, P_, N_, U_, C_ = self.g.parts[-1]
+        if UV is None: self.g.parts[-1] = (m, P_, N_, U_ * (15 if mat.startswith("hair") else 3), C_)
+        self.w.setdefault(mat, []).append(W[F])
     def solid(self, geo, weights):
         w = np.zeros(16); [w.__setitem__(B[k], v) for k, v in weights.items()]
         for m, P, N, UV, C in geo.parts: self.g.parts.append((m, P, N, UV, C)); self.w.setdefault(m, []).append(np.tile(w, (len(P), 3, 1)))
@@ -120,16 +122,24 @@ def relax(V, F, n=2, k=.5, lock=None):
     return V
 def compact(V, F, W): u, i = np.unique(F, return_inverse=True); return V[u], i.reshape(F.shape), W[u]
 
+def smooth_border(V, F, n=10):
+    E = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1); u, c = np.unique(E, axis=0, return_counts=True); u = u[c == 1]
+    for _ in range(n):
+        S = np.zeros_like(V); k = np.zeros(len(V)); [(np.add.at(S, u[:, a], V[u[:, b]]), np.add.at(k, u[:, a], 1)) for a, b in ((0, 1), (1, 0))]; m = k == 2; V = V.copy(); V[m] = V[m]*.4 + S[m]/2*.6
+    return V
+
 def noise3(P, scale, seed=0):
     from mathutils import noise, Vector
     return np.array([noise.noise(Vector(p * scale + seed * 13.7)) for p in P])
 
-def garment(V, F, W, off, fold=.006, scale=(9, 5, 9), seed=0, smooth_n=3, sub=1):
+def garment(V, F, W, off, fold=.006, scale=(9, 5, 9), seed=0, smooth_n=3, sub=1, under=None):
     """Cloth: smoothed body envelope pushed outwards, with soft folds."""
     V, F, W = compact(V, F, W); V = relax(V, F, smooth_n)
     for _ in range(sub): V, F, W = subdivide(V, F, W)
-    N = normals(V, F); n = noise3(V * np.asarray(scale), 1.0, seed); m = noise3(V * np.asarray(scale) * 2.3, 1.0, seed + 5)
-    return V + N * (off + fold * (1 - np.abs(n)*2.4) + fold * .4 * m)[:, None], F, W
+    V = smooth_border(V, F); N = normals(V, F); n = noise3(V * np.asarray(scale), 1.0, seed); m = noise3(V * np.asarray(scale) * 2.3, 1.0, seed + 5)
+    d = off + fold * (1 - np.abs(n)*2.4) + fold * .4 * m
+    if under is not None: k = under(V, W); d = d * (1 - k) + k * .006   # flat below another garment
+    return V + N * d[:, None], F, W
 
 def ring_radius(P, y, h=.025, n=48):
     """Outline of a point set around height y, as radius per heading."""
@@ -151,7 +161,7 @@ def paint_skin(name, V, tone, age, stubble, dirt):
     eyeL, eyeR = BASE.head(V, "eye.L"), BASE.head(V, "eye.R"); e = (eyeL + eyeR)/2; ed = abs(eyeL[0] - eyeR[0]); mouth = (BASE.head(V, "oris01") + BASE.head(V, "oris05"))/2
     hd = V[np.unique(F)]; hd = hd[hd[:, 1] > mouth[1]]; nose = hd[hd[:, 2].argmin()]
     blob = lambda c, r: np.exp(-(((P - c)/r)**2).sum(2)); front = np.clip((e[2] + .07 - P[..., 2])/.06, 0, 1)
-    c = np.ones((S, S, 3)) * tone; c *= (1 + .05*fbm(24) + .035*fbm(5) + .03*fbm(1.2))[..., None]
+    c = np.ones((S, S, 3)) * tone; c *= (1 + .035*fbm(24) + .02*fbm(5) + .025*fbm(1.2))[..., None]
     red = .55*blob(nose, (.02, .022, .03)) + sum(.38*blob([s*.045, nose[1]+.004, nose[2]+.035], (.028, .024, .04)) for s in (-1, 1)) + sum(.4*blob([s*.078, e[1]-.02, e[2]+.09], (.02, .04, .03)) for s in (-1, 1))
     c *= 1 - red[..., None]*np.array([.03, .28, .30])
     lips = np.exp(-((P[..., 0]/.024)**4)) * np.exp(-(((P[..., 1]-mouth[1])/.0085)**2)) * front; c *= 1 - lips[..., None]*np.array([.18, .42, .38])
@@ -178,17 +188,17 @@ def head_parts(d, V, spec, uvmat):
         for mat, a, b in (("eye_white", 0, 8), ("eye_iris", 8, 10), ("eye_pupil", 10, 12)): g.lathe(mat, [(-x*r, max(y*r, 1e-5)) for x, y in pr[a:b+(1 if b < 12 else 0)]], "z", c, 20)
         d.solid(g, {"HEAD": 1})
 
-def fur(d, V, sel, colour, layers=4, step=.0028, off=.0015):
+def fur(d, V, sel, colour, layers=4, step=.0028, off=.0015, sub=False):
     F = tri(BASE.groups["body"]); C = V[F].mean(1); F = F[sel(C)]
     if not len(F): return
-    v, f, w = compact(V, F, BASE.W); v, f, w = subdivide(v, f, w); N = normals(v, f); edge = np.zeros(len(v)); E = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); u, n = np.unique(E, axis=0, return_counts=True); edge[np.unique(u[n == 1])] = 1
+    v, f, w = compact(V, F, BASE.W); N = normals(v, f); edge = np.zeros(len(v)); E = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); u, n = np.unique(E, axis=0, return_counts=True); edge[np.unique(u[n == 1])] = 1
     for k in range(layers):
         p = v + (N*(1 - .6*edge[:, None]) + [0, -.45*k/layers, 0]) * (off + step*k)
         d.mesh(f"hair{min(k, 3)}", p, f, w, tint=np.array(colour)*(.65 + .35*k/max(layers-1, 1)))
 
 def hat(d, V, colour, crown=.125, brim=.092, curl=.030, band=(.15, .10, .06), tilt=6):
     """Felt hat: creased crown and a brim rolled at the sides."""
-    F = tri(BASE.groups["body"]); top = V[np.unique(F), 1].max(); q = V[np.unique(F)]; q = q[(q[:, 1] > top - .115) & (q[:, 1] < top - .085)]; c = (q.max(0)+q.min(0))/2; rx, rz = np.ptp(q[:, 0])/2 + .010, np.ptp(q[:, 2])/2 + .010
+    F = tri(BASE.groups["body"]); top = V[np.unique(F), 1].max(); q = V[np.unique(F)]; q = q[(q[:, 1] > top - .115) & (q[:, 1] < top - .085)]; c = (q.max(0)+q.min(0))/2; rx, rz = np.ptp(q[:, 0])/2 + .004, np.ptp(q[:, 2])/2 + .006
     n = 48; th = np.arange(n)/n*2*np.pi; sx, sz = np.sin(th), -np.cos(th); P = []
     def ring(kx, y, f=lambda t: 0): P.append(np.stack([sx*rx*kx, y + np.array([f(t) for t in th]), sz*rz*kx], 1))
     dent = lambda a: (lambda t: -a*np.exp(-(np.sin(t)/.45)**2))
@@ -210,16 +220,16 @@ SPEC = {
 }
 
 def person(name):
-    s = SPEC[name]; V = BASE.body(s["mix"], s.get("height", 1.80)); paint_skin(s["tex"], V, np.array(s["tone"]), .8, .75 if "beard" in s else .3, .45)
+    s = SPEC[name]; V = BASE.body(s["mix"], s.get("height", 1.80)); paint_skin(s["tex"], V, np.array(s["tone"]), .45, .75 if "beard" in s else .3, .20)
     # All characters share one skeleton: bring the joints of this body onto it.
-    grip = [(62, 78, 45), (66, 82, 50), (70, 84, 50), (72, 86, 50)]; V = curl_fingers(V, "R", [(20, 45, 25)] + grip[1:], (18, 22, 30)); V = curl_fingers(V, "L", [(38, 50, 30)]*4, (10, 15, 20))
+    grip = [(62, 78, 45), (66, 82, 50), (70, 84, 50), (72, 86, 50)]; V = curl_fingers(V, "R", [(20, 45, 25)] + grip[1:], (34, 28, 35), 48); V = curl_fingers(V, "L", [(38, 50, 30)]*4, (10, 15, 20))
     d = Dress(); head_parts(d, V, s, f"skin_{s['tex']}"); W = BASE.W; F = tri(BASE.groups["helper-tights"]); C = V[F].mean(1); hipL, neck = BASE.head(V, "upperleg01.L"), BASE.head(V, "neck01"); belt = hipL[1] + .075; wf = W[F].mean(1); arm = wf[:, [4, 5, 6, 7, 8, 9]].sum(1); foot = wf[:, [12, 15]].sum(1); wristy = max(BASE.head(V, "wrist.L")[1], 0)
     notHand = wf[:, [6, 9]].sum(1) < .5; sd = len(name)
-    v, f, w = garment(V, F[(C[:, 1] < belt + .025) & (arm < .3) & (foot < .5)], W, .013, .0075, (11, 5, 11), sd); bot = v[:, 1] < .16; d.mesh("denim", v, f, w, tint=s["pants"]); hips = v
-    sv, sf, sw = garment(V, F[(C[:, 1] > belt - .03) & notHand & (C[:, 1] < neck[1] + .012)], W, .011, .0075, (10, 9, 10), sd + 1); up = d.mesh("cotton", sv, sf, sw, tint=s["shirt"])
+    v, f, w = garment(V, F[(C[:, 1] < belt + .025) & (arm < .3) & (foot < .5)], W, .018, .011, (11, 6, 11), sd); bot = v[:, 1] < .16; d.mesh("denim", v, f, w, tint=s["pants"]); hips = v
+    sv, sf, sw = garment(V, F[(C[:, 1] > belt - .03) & notHand & (C[:, 1] < neck[1] + .012)], W, .015, .011, (10, 9, 10), sd + 1, under=(lambda P, w: np.clip((.42 - w[:, 4:10].sum(1))*4, 0, 1)*(np.abs(P[:, 0]) < .19)) if 'vest' in s else None); up = d.mesh("cotton", sv, sf, sw, tint=s["shirt"])
     # Boots: tall shaft over the trousers, sole and heel
     for side, x in (("L", -1), ("R", 1)):
-        m = (C[:, 1] < .33) & (C[:, 0]*x > 0) & (arm < .3); bv, bf, bw = garment(V, F[m], W, .019, .003, (14, 14, 14), sd + 2, 5, 1); q = bv[:, 1] < .035; bv[q, 1] = np.maximum(bv[q, 1], .026); d.mesh("boot", bv, bf, bw, tint=(.42, .36, .32))
+        m = (C[:, 1] < .33) & (C[:, 0]*x > 0) & (arm < .3); bv, bf, bw = garment(V, F[m], W, .019, .003, (14, 14, 14), sd + 2, 5, 1); q = bv[:, 1] < .035; bv[q, 1] = np.maximum(bv[q, 1], .026); d.mesh("boot", bv, bf, bw, tint=(.30, .27, .26))
         ft = bv[bv[:, 1] < .06]; zf, zb = ft[:, 2].min(), ft[:, 2].max(); cx = lambda z: np.array([ft[np.abs(ft[:, 2]-z) < .02][:, 0].min(), ft[np.abs(ft[:, 2]-z) < .02][:, 0].max()]); g = Geo(); zs = np.linspace(zf + .004, zb - .004, 14); L = [cx(z) for z in zs]
         out = [(l[0]+.001, z) for z, l in zip(zs, L)] + [(l[1]-.001, z) for z, l in list(zip(zs, L))[::-1]]; out = np.array(out); top, bt = np.c_[out[:, 0], np.full(len(out), .034), out[:, 1]], np.c_[out[:, 0], np.full(len(out), .016), out[:, 1]]; n = len(out)
         for i in range(n): k = (i+1) % n; g.tris("sole", [[top[i], bt[k], bt[i]], [top[i], top[k], bt[k]]]); g.tris("sole", [[bt[i], bt[k], bt.mean(0)]])
@@ -227,7 +237,7 @@ def person(name):
         h = cx(zb - .035); g2.box("sole", (h.mean(), .013, zb - .037), (np.ptp(h)*.92, .026, .062)); d.solid(g2, {"FT" + side: 1})
     torso = arm < .22
     if "vest" in s:
-        front = (C[:, 2] < BASE.head(V, "spine02")[2]) ; vee = front & (np.abs(C[:, 0]) < np.clip((C[:, 1] - (neck[1] - .24))*.42, 0, 1)); v, f, w = garment(V, F[(C[:, 1] > belt - .055) & torso & ~vee & (C[:, 1] < neck[1] - .035)], W, .021, .004, (8, 6, 8), sd + 3); d.mesh("wool", v, f, w, tint=s["vest"])
+        front = (C[:, 2] < BASE.head(V, "spine02")[2]) ; vee = front & (np.abs(C[:, 0]) < np.clip((C[:, 1] - (neck[1] - .25))*.30, 0, .075)); v, f, w = garment(V, F[(C[:, 1] > belt - .055) & (arm < .42) & (np.abs(C[:, 0]) < .178) & ~vee & (C[:, 1] < neck[1] + .004)], W, .020, .004, (8, 6, 8), sd + 3, 1); d.mesh("wool", v, f, w, tint=s["vest"])
         g = Geo(); T_ = v[(np.abs(v[:, 0]) < .012)]
         for y in np.linspace(belt - .02, neck[1] - .27, 5): q = T_[np.abs(T_[:, 1] - y) < .02]; z = q[:, 2].min() if len(q) else -.13; g.lathe("gun_brass", [(-.004, .0001), (-.003, .006), (.002, .0065)], "z", (0, y, z), 10)
         if s.get("star"):
@@ -236,14 +246,14 @@ def person(name):
             g.parts = [(m_, P_ if N_[0, 0, 2] < 0 else P_[:, ::-1], N_ if N_[0, 0, 2] < 0 else -N_, U_, C_) for m_, P_, N_, U_, C_ in g.parts[:-10]] + [(m_, P_ if N_[0, 0, 2] < 0 else P_[:, ::-1], N_ if N_[0, 0, 2] < 0 else -N_, U_, C_) for m_, P_, N_, U_, C_ in g.parts[-10:]]
         d.solid(g, {"CHEST": .6, "SPINE": .4})
     if "coat" in s:
-        open_ = (C[:, 2] < BASE.head(V, "spine02")[2]) & (np.abs(C[:, 0]) < .055 + np.clip((C[:, 1] - neck[1] + .22)*.18, 0, .05)); v, f, w = garment(V, F[(C[:, 1] > belt - .02) & notHand & ~open_ & (C[:, 1] < neck[1] + .02)], W, .031, .008, (8, 7, 8), sd + 4); d.mesh("wool", v, f, w, tint=s["coat"])
+        open_ = (C[:, 2] < BASE.head(V, "spine02")[2]) & (np.abs(C[:, 0]) < .055 + np.clip((C[:, 1] - neck[1] + .22)*.18, 0, .05)); v, f, w = garment(V, F[(C[:, 1] > belt - .02) & notHand & ~open_ & (C[:, 1] < neck[1] + .02)], W, .034, .011, (8, 7, 8), sd + 4); d.mesh("wool", v, f, w, tint=s["coat"])
         # Tails: a cone from the waist to the calves, split in front and behind, following the thighs
-        c, th, r = ring_radius(v, belt + .01); n = 64; T_ = np.linspace(np.radians(26), np.radians(334), n); y1, rows = .36, 14; P, Wt = [], []
+        c, th, r = ring_radius(v[w[:, 4:10].sum(1) < .3], belt + .03); n = 64; T_ = np.linspace(np.radians(26), np.radians(334), n); y1, rows = .36, 14; P, Wt = [], []
         for j in range(rows):
             u = j/(rows-1); rr = np.interp(T_, th, r, period=2*np.pi) + .006 + u*.085 + .016*u*np.sin(T_*9 + 1.3); y = belt + .02 - u*(belt + .02 - y1); P.append(np.stack([c[0] + np.sin(T_)*rr, np.full(n, y) + .02*u*np.sin(T_*3), c[2] - np.cos(T_)*rr], 1)); wt = np.zeros((n, 16)); rt = np.clip(np.sin(T_)*2.2 + .5, 0, 1); leg = .72*min(1, u*2.2); wt[:, B["PELVIS"]] = 1 - leg; wt[:, B["THR"]] = leg*rt; wt[:, B["THL"]] = leg*(1-rt); Wt.append(wt)
         P, Wt = np.array(P), np.array(Wt); idx = np.arange(rows*n).reshape(rows, n); ff = np.concatenate([np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:]], 2).reshape(-1, 3), np.stack([idx[:-1, :-1], idx[1:, 1:], idx[:-1, 1:]], 2).reshape(-1, 3)]); PV = P.reshape(-1, 3); t = PV[ff[0]]; fn = np.cross(t[1]-t[0], t[2]-t[0]); ff = ff if np.dot(fn, t.mean(0) - c) > 0 else ff[:, ::-1]; d.mesh("wool", PV, ff, Wt.reshape(-1, 16), tint=s["coat"])
         # Collar
-        g = Geo(); cc, tt, rr = ring_radius(v, neck[1] - .005, .02); K = np.linspace(np.radians(38), np.radians(322), 40); R0 = np.interp(K, tt, rr, period=2*np.pi); X = np.array([[cc[0] + np.sin(a)*(q + e), neck[1] + h, cc[2] - np.cos(a)*(q + e)] for e, h in ((-.010, -.01), (-.004, .045), (.012, .048), (.034, -.012)) for a, q in zip(K, R0)]).reshape(4, 40, 3); CC = np.ones((4, 40, 4)); CC[..., :3] = np.array(s["coat"])*.85; g.grid("wool", X, C=CC); d.solid(g, {"CHEST": .8, "HEAD": .2})
+        g = Geo(); nk = V[np.unique(F)]; cc, tt, rr = ring_radius(nk[np.abs(nk[:, 0]) < .085], neck[1] + .035, .02); rr = rr + .016; K = np.linspace(np.radians(38), np.radians(322), 40); R0 = np.interp(K, tt, rr, period=2*np.pi); X = np.array([[cc[0] + np.sin(a)*(q + e), neck[1] + h, cc[2] - np.cos(a)*(q + e)] for e, h in ((-.002, -.03), (.000, .040), (.010, .043), (.030, -.004), (.042, -.034)) for a, q in zip(K, R0)]).reshape(5, 40, 3); CC = np.ones((5, 40, 4)); CC[..., :3] = np.array(s["coat"])*.85; g.grid("wool", X, C=CC); d.solid(g, {"CHEST": .8, "HEAD": .2})
     if "suspenders" in s:
         for x in (-1, 1):
             g = Geo(); P = []
@@ -287,7 +297,32 @@ def skeleton(V):
     for s in "LR": J += [BASE.head(V, f"{b}.{s}") for b in ("upperleg01", "lowerleg01", "foot", "toe2-1")]
     J = np.array(J); J[:5, 0] = 0; return J
 
+def held(name, grips):
+    """Bare hands and coat sleeves around a weapon; grips: (side, centre, forward, up, finger curls, thumb, wrist bend)."""
+    base = BASE.body(SPEC["brandt"]["mix"], 1.86); W = BASE.W; d = Dress(); unit = lambda x: np.asarray(x, float)/np.linalg.norm(x)
+    for side, centre, fw, up, curls, thumb, swing, bend in grips:
+        V = curl_fingers(base, side, curls, thumb, swing); J = lambda b, t=False: (BASE.tail if t else BASE.head)(V, f"{b}.{side}"); J0 = lambda b: BASE.head(base, f"{b}.{side}")
+        wrist = J0("wrist"); u = J0("finger2-1") - J0("finger5-1"); f = unit((J0("finger3-1") + J0("finger4-1"))/2 - wrist); u = unit(u - f*(u @ f)); n = np.cross(u, f)
+        hv = np.unique(tri(BASE.groups["body"])); tips = hv[W[hv, B["H" + side]] > .9]; q = V[tips]; rel = (q - J0("finger3-1")) @ n; n = n if abs(rel.max()) > abs(rel.min()) else -n; flip = np.sign(np.cross(u, f) @ n)
+        P = [J0("finger3-1"), J0("finger4-1")]; c = np.mean(P, 0) + n*.030 + f*.004   # inside the curled fingers
+        F_ = unit(fw); U_ = unit(np.asarray(up) - F_*(np.asarray(up) @ F_)); R = np.stack([U_, F_, np.cross(U_, F_)*flip], 1) @ np.stack([u, f, n], 1).T
+        X = (V - c) @ R.T + centre; w0 = (wrist - c) @ R.T + centre; fa = W[:, B["FA" + side]] + W[:, B["UA" + side]]; Q = (X - w0) @ rot(*bend).T + w0; X = X*(1 - fa[:, None]) + Q*fa[:, None]
+        T = tri(BASE.groups["body"]); TU = tri(BASE.groups["body"], True); k = (W[T][:, :, B["H" + side]].mean(1) > .02) & (W[T][:, :, B["H" + side]].mean(1) + W[T][:, :, B["FA" + side]].mean(1) > .9)
+        d.g.tris("skin_b", X[T[k]], BASE.VT[TU[k]]*[1, -1] + [0, 1]); d.w.setdefault("skin_b", []).append(W[T[k]])
+        T = tri(BASE.groups["helper-tights"]); a = W[T].mean(1); el = BASE.head(base, f"lowerarm01.{side}"); ax = unit(wrist - el); s = (base[T].mean(1) - wrist) @ ax; k = (a[:, B["FA" + side]] + a[:, B["UA" + side]] + a[:, B["H" + side]] > .8) & (s < -.012)
+        for mat, off, fold, col, cut in (("cotton", .010, .004, (.50, .45, .36), -.004), ("wool", .019, .009, (.17, .125, .085), -.045)):
+            m = k & (s < cut); v, ff, w = garment(X, T[m], W, off, fold, (13, 11, 13), 2, 3, 1); d.mesh(mat, v, ff, w, tint=col); N = normals(v, ff); d.mesh(mat, v - N*.003, ff[:, ::-1], w, tint=np.array(col)*.35)
+    d.g.smooth(70); d.g.bake_ao(24, .09, False, .8, .35); write_mesh(name, d.g)
+
+def hands():
+    G = [(20, 48, 30), (58, 76, 45), (62, 78, 45), (66, 80, 45)]; by = .058; T = (38, 28, 35)
+    held("hand_revolver", [("R", np.array([0, .052 - .070, .020]), (0, -.30, -.95), (0, 1, -.3), G, T, 52, ("x", 24))])
+    left = ("L", np.array([0, by - .030, -.255]), (.93, .30, -.22), (.1, 0, -1), [(38, 62, 40)]*4, (12, 15, 20), 0, ("y", 0))
+    for n, z in (("hand_carbine", .078), ("hand_shotgun", .085)): held(n, [("R", np.array([0, by - .036, z]), (-.05, -.38, -.92), (0, 1, -.35), G, T, 52, ("x", 26)), (left if n == "hand_carbine" else (left[0], left[1] + [0, -.006, -.08], *left[2:]))])
+
 if __name__ == "__main__":
     J = skeleton(BASE.body(SPEC["bandit_a"]["mix"])); open(f"{OUT}/skeleton.txt", "w").write("\n".join("%.5f %.5f %.5f" % tuple(p) for p in J) + "\n"); print(np.round(J, 3).tolist())
     names = sys.argv[1:] or list(SPEC)
-    with ProcessPoolExecutor(4) as ex: list(ex.map(person, names))
+    if names == ['hands']: hands()
+    else:
+        with ProcessPoolExecutor(4) as ex: list(ex.map(person, names)); hands()

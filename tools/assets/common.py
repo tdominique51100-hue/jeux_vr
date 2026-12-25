@@ -250,11 +250,25 @@ def write_mesh(name, geo, skin=None):
         lo = np.minimum(lo, P.reshape(-1, 3).min(0)); hi = np.maximum(hi, P.reshape(-1, 3).max(0))
     V, I = np.concatenate(verts), np.concatenate(idx)
     os.makedirs(f"{OUT}/models", exist_ok=True)
+    # Lighter versions for the distance and the shadows: same vertices, fewer triangles
+    import meshoptimizer as mo
+    pos = np.ascontiguousarray(V[:, :12]).view("<f4").reshape(-1, 3); size = float(np.linalg.norm(hi - lo)); lods, extra = [], []; at = len(I)
+    for ratio, err in ((.30, .012), (.08, .05)):
+        ranges = []
+        for m, a, c in subs:
+            src = np.ascontiguousarray(I[a:a+c], np.uint32); used, loc = np.unique(src, return_inverse=True); loc = loc.astype(np.uint32); p = np.ascontiguousarray(pos[used]); dst = np.zeros(c, np.uint32); tgt = max(12, int(c * ratio) // 3 * 3)
+            k = mo.simplify(dst, loc, p, target_index_count=tgt, target_error=err * size, options=mo.SIMPLIFY_ERROR_ABSOLUTE | mo.SIMPLIFY_PRUNE)
+            extra.append(used[dst[:k]].astype("<u4")); ranges.append((at, k)); at += k
+        lods.append(ranges)
     with open(f"{OUT}/models/{name}.msh", "wb") as f:
         f.write(b"MSH1" + struct.pack("<4I6f", 1 if skin else 0, len(V), len(I), len(subs), *lo, *hi))
         for m, a, c in subs: f.write(m.encode().ljust(32, b"\0") + struct.pack("<2I", a, c))
         f.write(V.tobytes()); f.write(I.astype("<u4").tobytes())
-    print(f"{name:16s} {len(I)//3:7d} triangles {len(V):7d} sommets  {len(subs)} matériaux")
+        ex = np.concatenate(extra); f.write(b"LOD1" + struct.pack("<2I", len(lods), len(ex)))
+        for r in lods:
+            for a, k in r: f.write(struct.pack("<2I", a, k))
+        f.write(ex.tobytes())
+    print(f"{name:16s} {len(I)//3:7d} triangles {len(V):7d} sommets  {len(subs)} matériaux, allégé {[sum(k for _, k in r)//3 for r in lods]}")
 
 
 def write_texture(name, img, srgb=False, block=6, mips=True, normal=False):

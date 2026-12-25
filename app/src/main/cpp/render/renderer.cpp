@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "renderer.h"
 #include <cstring>
 #include <sstream>
@@ -312,12 +313,25 @@ const Mesh* Renderer::mesh(const std::string& name) {
     }
     size_t stride = m.skinned ? 40 : 32;
     if (r.at + nv * stride + size_t(ni) * 4 > b.size()) { LOGE("modèle tronqué : %s", name.c_str()); return nullptr; }
+    size_t vertexAt = r.at;
+    std::vector<uint8_t> indices(&b[r.at + nv * stride], &b[r.at + nv * stride] + size_t(ni) * 4);
+    r.at += nv * stride + size_t(ni) * 4;
+    if (r.at + 12 <= b.size() && !memcmp(&b[r.at], "LOD1", 4)) {  // lighter index lists on the same vertices
+        r.at += 4;
+        uint32_t nl = r.get<uint32_t>(), extra = r.get<uint32_t>();
+        for (uint32_t l = 0; l < nl; l++) for (uint32_t i = 0; i < ns; i++) {
+            Submesh s = m.subs[i]; s.first = r.get<uint32_t>(); s.count = r.get<uint32_t>();
+            if (l < 2 && r.ok()) m.lods[l].push_back(s);
+        }
+        if (r.at + size_t(extra) * 4 <= b.size()) indices.insert(indices.end(), &b[r.at], &b[r.at] + size_t(extra) * 4);
+        else m.lods[0].clear(), m.lods[1].clear();
+    }
     glGenVertexArrays(1, &m.vao); glGenBuffers(1, &m.vbo); glGenBuffers(1, &m.ibo);
     glBindVertexArray(m.vao);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
-    glBufferData(GL_ARRAY_BUFFER, nv * stride, &b[r.at], GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, nv * stride, &b[vertexAt], GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * 4, &b[r.at + nv * stride], GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size(), indices.data(), GL_STATIC_DRAW);
     glVertexAttribPointer(0, 3, GL_FLOAT, 0, stride, (void*)0);
     glVertexAttribPointer(1, 4, GL_BYTE, 1, stride, (void*)12);
     glVertexAttribPointer(2, 4, GL_BYTE, 1, stride, (void*)16);
@@ -366,17 +380,26 @@ void Renderer::bind(Program& p, const Material& m, bool shadow) {
     glUniform4fv(p["uSurface"], 1, m.surface);
 }
 
-void Renderer::drawItems(const FrameInput& in, bool shadow, const Mat4& cull) {
+void Renderer::drawItems(const FrameInput& in, const std::vector<int>& order, bool shadow, const Mat4& cull) {
     GLuint current = 0;
-    for (auto& it : in.items) {
+    for (int index : order) {
+        const DrawItem& it = in.items[index];
         if (!it.mesh || (shadow && it.viewModel)) continue;
         if (!it.viewModel) {
             Vec3 c = it.bones ? it.model.point({0, 1, 0}) : it.model.point(it.mesh->centre);
             float s = len({it.model.m[0], it.model.m[1], it.model.m[2]});
             if (!sphereVisible(cull, c, it.bones ? 1.6f : it.mesh->radius * s)) continue;
         }
+        // Level of detail: by distance to the surface; shadows are content with the lighter one.
+        const std::vector<Submesh>* subs = &it.mesh->subs;
+        if (!it.viewModel && !it.mesh->lods[1].empty()) {
+            float d = len(it.model.point(it.bones ? Vec3{0, 1, 0} : it.mesh->centre) - in.eye) - (it.bones ? 0 : it.mesh->radius);
+            float near = it.bones ? 7 : it.mesh->radius > 3 ? 14 : 9, far = it.bones ? 26 : it.mesh->radius > 3 ? 45 : 28;
+            if (d > far) subs = &it.mesh->lods[1]; else if (d > near || shadow) subs = &it.mesh->lods[0];
+        }
         glBindVertexArray(it.mesh->vao);
-        for (auto& sub : it.mesh->subs) {
+        for (auto& sub : *subs) {
+            if (!sub.count) continue;
             Material& m = material(sub.material);
             if (shadow && m.terrain) continue;
             Program& p = shadow ? shadow_[it.mesh->skinned] : mesh_[m.terrain ? 4 : (it.mesh->skinned ? 1 : 0) | (m.surface[2] > 0 ? 2 : 0)];
@@ -427,13 +450,22 @@ void Renderer::draw(const FrameInput& in) {
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE); glDepthFunc(GL_LEQUAL); glDisable(GL_BLEND); glFrontFace(GL_CCW); glCullFace(GL_BACK);
 
+    // Nearest first: hidden surfaces are then rejected before shading.
+    std::vector<int> order(in.items.size());
+    std::vector<float> dist(order.size());
+    for (size_t i = 0; i < order.size(); i++) {
+        auto& it = in.items[i]; order[i] = int(i);
+        dist[i] = !it.mesh ? 1e9f : it.viewModel ? -100 : len(it.model.point(it.bones ? Vec3{0, 1, 0} : it.mesh->centre) - in.eye) - it.mesh->radius * (it.mesh->radius > 40 ? -1 : 1);
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return dist[a] < dist[b]; });
+
     if (!in.plainScreen) {
         glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
         glViewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
         glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(2.0f, 3.0f);
-        drawItems(in, true, shadow);
+        drawItems(in, order, true, shadow);
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
     int w = int(eyeW_ * scale_), h = int(eyeH_ * scale_);
@@ -457,7 +489,7 @@ void Renderer::draw(const FrameInput& in) {
             glActiveTexture(GL_TEXTURE0 + U_ENV); glBindTexture(GL_TEXTURE_2D, env.env);
             glActiveTexture(GL_TEXTURE0 + U_SHADOW); glBindTexture(GL_TEXTURE_2D, shadowTex_);
             glActiveTexture(GL_TEXTURE0 + U_NOISE); glBindTexture(GL_TEXTURE_2D, noise_);
-            drawItems(in, false, vp);
+            drawItems(in, order, false, vp);
             // Sky last: only where nothing was drawn
             glUseProgram(sky_.id);
             glDepthMask(GL_FALSE); glDisable(GL_CULL_FACE);

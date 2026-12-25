@@ -66,7 +66,7 @@ void App::glCreated() {
     glReady_ = true;
     renderer.setEnvironment(world.mission.env);
     props_.clear();
-    for (auto* g : {"ground", "hills"}) props_.push_back({renderer.mesh(g), {}});
+    for (auto* g : {"ground", "hills", "brush0", "brush1", "brush2", "brush3", "brush4", "brush5", "brush6", "brush7"}) props_.push_back({renderer.mesh(g), {}});
     for (auto& p : world.mission.props) props_.push_back({renderer.mesh(p.model), Mat4::trs(p.pos, Quat::yaw(p.yaw))});
     for (auto* g : {"revolver", "carbine", "shotgun", "hand_revolver", "hand_carbine", "hand_shotgun", "bottle", "bandit_a", "bandit_b", "bandit_c", "brandt", "tom"}) renderer.mesh(g);
 }

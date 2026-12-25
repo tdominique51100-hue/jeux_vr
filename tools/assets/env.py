@@ -17,7 +17,7 @@ def dirs(h, w):
     v, u = np.meshgrid((np.arange(h) + .5) / h * np.pi, ((np.arange(w) + .5) / w - .5) * 2 * np.pi, indexing="ij")
     return np.stack([np.sin(v) * np.sin(u), np.cos(v), -np.sin(v) * np.cos(u)], 2), np.sin(v) * (np.pi / h) * (2 * np.pi / w)
 
-def build(name, hdr, sky_w=4096, exposure=None, fog=.010, fog_tint=(1, 1, 1), sun_heading=None, sun_scale=1.0, ground=(.20, .15, .10)):
+def build(name, hdr, sky_w=4096, exposure=None, fog=.010, fog_tint=(1, 1, 1), sun_heading=None, sun_scale=1.0, elevation=None, ground=(.20, .15, .10)):
     small = shrink(hdr, 512); D, W = dirs(*small.shape[:2]); lum = small @ [.2126, .7152, .0722]
     sky = D[..., 1] > 0.0; peak = np.where(sky, lum, 0); i = np.unravel_index(peak.argmax(), peak.shape); s = D[i]
     near = (D @ s > np.cos(np.radians(9))) & sky; ring = (D @ s > np.cos(np.radians(16))) & ~near & sky
@@ -36,6 +36,8 @@ def build(name, hdr, sky_w=4096, exposure=None, fog=.010, fog_tint=(1, 1, 1), su
     x, y, z = D[..., 0], D[..., 1], D[..., 2]
     B = [.282095*np.ones_like(x), .488603*y, .488603*z, .488603*x, 1.092548*x*y, 1.092548*y*z, .315392*(3*z*z-1), 1.092548*x*z, .546274*(x*x-y*y)]
     A = [1, 2/3, 2/3, 2/3, .25, .25, .25, .25, .25]; sh = [a * b0 * (amb * (b * W)[..., None]).sum((0, 1)) for a, b, b0 in zip(A, B, [.282095] + [.488603]*3 + [1.092548, 1.092548, .315392, 1.092548, .546274])]
+    sun = sun*.6 + sun @ [.2126, .7152, .0722] * np.array([1.12, .98, .72]) * .4   # raised a little, so less red
+    if elevation: h = np.hypot(s[0], s[2]); e = np.radians(elevation); s = np.array([s[0]/h*np.cos(e), np.sin(e), s[2]/h*np.cos(e)])  # shorter shadows than at true sunset
     # Reflections: each mip blurred with a wider lobe
     src = shrink(amb, 128); Ds, Ws = dirs(*src.shape[:2]); Ds, Ws, F = Ds.reshape(-1, 3), Ws.reshape(-1), src.reshape(-1, 3); levels = []
     for m in range(6):
@@ -53,10 +55,19 @@ def build(name, hdr, sky_w=4096, exposure=None, fog=.010, fog_tint=(1, 1, 1), su
         f.write(f"sun {s[0]:.5f} {s[1]:.5f} {s[2]:.5f}\nsuncolor {sun[0]:.4f} {sun[1]:.4f} {sun[2]:.4f}\nfog {fog_tint[0]} {fog_tint[1]} {fog_tint[2]} {fog}\nexposure {exposure:.4f}\nyaw {-yaw/(2*np.pi):.6f}\nsh " + " ".join(f"{v:.5f}" for c in sh for v in c) + "\n")
     print(name, "soleil", np.round(s, 2), "couleur", np.round(sun, 2), "ambiance", np.round(sh[0], 3), "exposition", round(exposure, 3))
 
-def synthetic():
-    D, _ = dirs(512, 1024); y = D[..., 1:2]; s = np.array([.75, .22, -.6]); s /= np.linalg.norm(s); c = (D @ s)[..., None]
-    t = np.clip(y, 0, 1)**.45; sky = (1 - t) * np.array([1.0, .52, .24]) + t * np.array([.12, .20, .42]); sky = sky * (.5 + .5 * np.clip(c * .5 + .5, 0, 1)) + np.array([1, .5, .2]) * np.clip(c, 0, 1)**24
-    return np.where(c > np.cos(np.radians(1.2)), np.array([1, .62, .3]) * 3000, sky)
+def load(p):
+    """Radiance RGBE, new-style run lengths."""
+    b = open(p, "rb").read(); i = b.index(b"\n\n") + 2; j = b.index(b"\n", i); _, h, _, w = b[i:j].split(); h, w = int(h), int(w); k = j + 1; o = np.zeros((h, 4, w), np.uint8)
+    for y in range(h):
+        k += 4
+        for c in range(4):
+            row = bytearray()
+            while len(row) < w:
+                n = b[k]
+                if n > 128: row += b[k+1:k+2] * (n - 128); k += 2
+                else: row += b[k+1:k+1+n]; k += 1 + n
+            o[y, c] = np.frombuffer(row, np.uint8)
+    e = o[:, 3].astype(int); return (o[:, :3].transpose(0, 2, 1) * np.where(e > 0, 2.0**(e - 136), 0)[..., None]).astype(np.float32)
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "synthetic": build("dusk", synthetic(), 1024, sun_heading=None)
+    build("dusk", load(f"{CACHE}/ph/hdri/qwantani_sunset.hdr"), 4096, sun_heading=163, elevation=15, fog=.006)

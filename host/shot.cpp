@@ -48,15 +48,23 @@ int main(int argc, char** argv) {
     if (what == "fit") app.open(Screen::Fit);
     if (what == "pause") { app.startMission(1); app.frame(0.01f, head); app.open(Screen::Pause); }
     const float dt = 1 / 60.f;
-    if (what.rfind("model:", 0) == 0) {  // model:<name>[,yaw,pitch,distance,height] – turntable view of one asset
+    if (what.rfind("at:", 0) == 0) {  // at:x,y,z,yaw,pitch – the set of mission 1 from any place
+        float a[5] = {}; std::istringstream in(what.substr(3)); std::string v; for (int i = 0; i < 5 && std::getline(in, v, ','); i++) a[i] = atof(v.c_str());
+        app.startMission(1); app.frame(0.01f, head);
+        FrameInput f; f.items = app.scenery(); f.eye = {a[0], a[1], a[2]}; f.head = Quat::yaw(rad(a[3])) * Quat::pitch(rad(a[4])); f.shadowCentre = f.eye + f.head.forward() * 18;
+        app.renderer.draw(f);
+    } else if (what.rfind("model:", 0) == 0) {  // model:<name>[,yaw,pitch,distance,height] – turntable view of one asset
         std::istringstream in(what.substr(6));
         std::string name, v; std::getline(in, name, ',');
         float a[4] = {30, -12, 0, 0}; for (int i = 0; i < 4 && std::getline(in, v, ','); i++) a[i] = atof(v.c_str());
+        std::string extra; if (size_t plus = name.find('+'); plus != name.npos) { extra = name.substr(plus + 1); name.resize(plus); }
         const Mesh* m = app.renderer.mesh(name);
         if (!m) return 1;
         FrameInput f;
         static std::array<Mat4, BONES> bones = skinMatrices(restPose());
+        for (auto& b : bones) b = Mat4::trs({}, Quat::yaw(PI)) * b;  // facing the sun
         f.items.push_back({m, {}, m->skinned ? &bones : nullptr});
+        if (!extra.empty()) f.items.push_back({app.renderer.mesh(extra), {}});
         f.head = Quat::yaw(rad(a[0])) * Quat::pitch(rad(a[1]));
         Vec3 c = m->centre + Vec3{0, a[3], 0};
         f.eye = c - f.head.forward() * (a[2] > 0 ? a[2] : m->radius * 1.7f);

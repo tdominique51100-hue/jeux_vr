@@ -260,16 +260,30 @@ def write_mesh(name, geo, skin=None):
             k = mo.simplify(dst, loc, p, target_index_count=tgt, target_error=err * size, options=mo.SIMPLIFY_ERROR_ABSOLUTE | mo.SIMPLIFY_PRUNE)
             extra.append(used[dst[:k]].astype("<u4")); ranges.append((at, k)); at += k
         lods.append(ranges)
-    with open(f"{OUT}/models/{name}.msh", "wb") as f:
-        f.write(b"MSH1" + struct.pack("<4I6f", 1 if skin else 0, len(V), len(I), len(subs), *lo, *hi))
-        for m, a, c in subs: f.write(m.encode().ljust(32, b"\0") + struct.pack("<2I", a, c))
-        f.write(V.tobytes()); f.write(I.astype("<u4").tobytes())
-        ex = np.concatenate(extra); f.write(b"LOD1" + struct.pack("<2I", len(lods), len(ex)))
-        for r in lods:
-            for a, k in r: f.write(struct.pack("<2I", a, k))
-        f.write(ex.tobytes())
+    write_packed(f"{OUT}/models/{name}.msh", bool(skin), V, I, subs, lods, np.concatenate(extra), lo, hi)
     print(f"{name:16s} {len(I)//3:7d} triangles {len(V):7d} sommets  {len(subs)} matériaux, allégé {[sum(k for _, k in r)//3 for r in lods]}")
 
+
+def planes(v):
+    """Whole numbers, column by column: difference with the previous one, then the four bytes apart. The APK's deflate does the rest."""
+    v = np.asarray(v, np.int64).astype(np.int32); d = np.diff(v, prepend=np.int32(0)); z = ((d << 1) ^ (d >> 31)).astype("<u4"); return z.view(np.uint8).reshape(-1, 4).T.tobytes()
+
+def write_packed(path, skinned, V, I, subs, lods, extra, lo, hi):
+    """MSH2: see Renderer::mesh. Triangles and vertices are first put in the order the graphics chip prefers."""
+    import meshoptimizer as mo
+    order = lambda x: (lambda d: (mo.optimize_vertex_cache(d, np.ascontiguousarray(x, np.uint32), len(x), len(V)), d)[1])(np.zeros(len(x), np.uint32)) if len(x) else x
+    I = np.concatenate([order(I[a:a+c]) for _, a, c in subs]); at = len(I); extra = np.concatenate([order(extra[a-at:a-at+k]) for r in lods for a, k in r]) if len(extra) else extra
+    seen, first = np.unique(I, return_index=True); seen = seen[np.argsort(first)]; new = np.zeros(len(V), np.uint32); new[seen] = np.arange(len(seen)); V, I, extra = V[seen], new[I], new[extra]
+    f32 = lambda a, b: np.ascontiguousarray(V[:, a:b]).view("<f4")
+    with open(path, "wb") as f:
+        f.write(b"MSH2" + struct.pack("<5I6f", int(skinned), len(V), len(I), len(subs), len(extra), *lo, *hi))
+        for m, a, c in subs: f.write(m.encode().ljust(32, b"\0") + struct.pack("<2I", a, c))
+        for r in lods:
+            for a, k in r: f.write(struct.pack("<2I", a, k))
+        for col in np.round(f32(0, 12).astype(float) * 16384).T: f.write(planes(col))
+        for col in np.round(f32(20, 28).astype(float) * 4096).T: f.write(planes(col))
+        for c in [*range(12, 20), *range(28, V.shape[1])]: f.write(np.diff(V[:, c], prepend=np.uint8(0)).tobytes())
+        f.write(planes(I)); f.write(planes(extra))
 
 def write_texture(name, img, srgb=False, block=6, mips=True, normal=False):
     """img: uint8 [h, w, 3 or 4]. Compressed to ASTC with mipmaps filtered in linear light."""

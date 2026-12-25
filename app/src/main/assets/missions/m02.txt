@@ -130,7 +130,7 @@ enemy|Fitch|pistol|405.9|-13|20
 enemy|Gus|pistol|393.8|-17|22|3.3
 enemy|Roy|pistol|400|-17.2|27
 clear|1
-say|Elias|m02_10|Nestor, à terre !|async
+say|Elias|m02_10|Couche-toi, Nestor ! Vite !|async
 enemy|Earl|shotgun|405.9|-13.2|21
 enemy|Bo|rifle|403|-18.6|24|3.3
 enemy|Zeke|pistol|396|-17.2|28

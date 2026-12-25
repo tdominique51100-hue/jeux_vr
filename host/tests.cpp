@@ -99,10 +99,12 @@ static void weapons() {
 }
 static void cover() {
     World w = arena("enemy|A|rifle|0|-14|1\nwait|999", 2);
+    w.covered = true; w.stand = 0;
     int shots = 0;
     for (int i = 0; i < 60 * 60; i++) { w.step(DT, {}, {}); for (auto& e : w.takeEvents()) shots += e.type == Ev::ShotEnemy; }
     CHECK(shots > 5 && w.health == 1 && !w.stats.deaths);
     World f = arena("enemy|A|rifle|9|0|2\nwait|999", 2);  // flanked: cover does not help
+    f.covered = true; f.stand = 0;
     bool hit = false;
     for (int i = 0; i < 60 * 90 && !hit; i++) { f.step(DT, {}, {}); hit = f.health < 1; }
     CHECK(hit);
@@ -167,7 +169,7 @@ static void parser() {
 static std::string file(int n) { char f[32]; snprintf(f, sizeof f, "missions/m%02d.txt", n); return f; }
 static Colliders boxes() { return parseColliders(slurp("colliders.txt") + "\n" + slurp("colliders_sets.txt")); }
 
-static World play(int number, Bot bot, int difficulty, std::set<std::string> flags = {}, int honor = 0, unsigned seed = 11) {
+static World play(int number, Bot bot, int difficulty, std::set<std::string> flags = {}, int honor = 0, unsigned seed = 11, float dieAfter = 0) {
     World w;
     w.colliders = boxes();
     std::istringstream v(slurp("voices.txt"));
@@ -176,8 +178,13 @@ static World play(int number, Bot bot, int difficulty, std::set<std::string> fla
     Settings s; s.difficulty = difficulty; s.flags = flags; s.honorBy[number == 1 ? 1 : 0] = honor;
     w.load(parsed(slurp(file(number))), s, seed + difficulty, number);
     int i = 0;
-    std::string lines;
-    for (; i < 60 * 60 * 20 && !w.finished; i++) { Controls c = bot.think(w, DT); w.step(DT, c, bot.head); w.takeEvents(); }
+    std::set<std::string> seen{""};
+    float since = 1e9f;
+    for (; i < 60 * 60 * 20 && !w.finished; i++) { Controls c = bot.think(w, DT); w.step(DT, c, bot.head); w.takeEvents();
+        // Once per objective, the player falls: the mission must start again from its checkpoint.
+        if (dieAfter > 0 && !w.dead && !w.finished && seen.insert(w.objective).second) since = 0;
+        if (dieAfter > 0 && (since += DT) > dieAfter && since < 1e6f) { since = 1e9f; w.dead = true; w.health = 0; }
+    }
     printf("  m%02d difficulté %d : %.0f s, %d tirs, %d touchés, %d têtes, %d morts, honneur %d, %s\n", number, difficulty, i * DT, w.stats.shots, w.stats.hits, w.stats.heads, w.stats.deaths, w.honor, w.outcome.c_str());
     if (!w.finished) {
         printf("  bloqué : objectif « %s », abri %d, vers %d, hostiles %d\n", w.objective.c_str(), w.nodeId, w.travelTo, w.hostiles());
@@ -198,6 +205,14 @@ static void campaign(int first, int last) {
     for (int n = first; n <= last; n++) {
         for (int d = 0; d < 3; d++) CHECK(play(n, bot(), d, {"brandt", "moss", "jonas", "drake", "kane"}, 6).finished);
         CHECK(play(n, bot(false), 1, {}, -6, 23).finished);
+    }
+}
+static void deaths() {
+    for (int n = 1; n <= 12; n++) {
+        World w = play(n, bot(), 1, {"brandt"}, 0, 31, 4.5f);
+        CHECK(w.finished && w.stats.deaths >= 5);
+        std::set<std::string> names;
+        for (auto& e : w.enemies) if (e.friendly()) CHECK(names.insert(e.name).second);  // nobody comes back twice
     }
 }
 static bool exists(const std::string& p) { return std::ifstream(std::string(ASSETS) + "/" + p).good(); }
@@ -239,6 +254,7 @@ static void content() {
 int main(int argc, char** argv) {
     struct { const char* n; void (*f)(); } T[] = {{"math", math}, {"lens", lens}, {"settings", settings}, {"input", input}, {"weapons", weapons}, {"cover", cover},
                                                 {"timing", timing}, {"ragdoll", ragdoll}, {"story", story}, {"parser", parser}, {"mission", mission}, {"content", content},
+                                                {"deaths", deaths},
                                                 {"chapter1", [] { campaign(2, 3); }}, {"chapter2", [] { campaign(4, 6); }}, {"chapter3", [] { campaign(7, 9); }}, {"chapter4", [] { campaign(10, 12); }}};
     if (argc > 2) { campaign(atoi(argv[2]), atoi(argv[2])); return fails != 0; }  // tests mission <n>
     for (auto& t : T) if (argc < 2 || !strcmp(argv[1], t.n)) { int b = fails; t.f(); printf("%s %s\n", fails == b ? "ok   " : "ÉCHEC", t.n); }

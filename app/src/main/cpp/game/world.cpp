@@ -70,6 +70,7 @@ void World::load(Mission m, const Settings& s, unsigned seed, int number) {
     openNodes = {nodeId};
     resetPowder();
     checkpoint();
+    covered = false; stand = 1;  // every story opens standing, with a view of the place
 }
 
 void World::resetPowder() { targets.clear(); for (auto& p : mission.powder) targets.push_back({p, "powder", false}); }
@@ -212,7 +213,7 @@ void World::playerMove(float dt, const Controls& c, Quat head) {
         travelTimer_ += dt;
         if (travelNode_ >= 0) {
             fade = clampf(travelTimer_ / 0.2f, 0, 1);
-            if (fade >= 1) { nodeId = travelNode_; travelNode_ = -1; travelTimer_ = 0; covered = true; stand = 0; }
+            if (fade >= 1) { nodeId = travelNode_; travelNode_ = -1; travelTimer_ = 0; covered = mission.steps[script_].cmd != Cmd::Goto || hostiles(); stand = covered ? 0 : 1; }
         } else {
             fade = 1 - clampf((travelTimer_ - 0.1f) / 0.3f, 0, 1);
             if (fade <= 0) travelTimer_ = -1;

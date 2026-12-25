@@ -293,45 +293,51 @@ Material& Renderer::material(const std::string& n) {
     return it->second;
 }
 
-// Mesh container: "MSH1", u32 skinned, vertices, indices, submeshes; 6 floats bounds; submeshes {char[32], first, count}; vertices; u32 indices.
+// Mesh container: "MSH2", u32 skinned, vertices, indices, submeshes, lighter indices; 6 floats bounds; submeshes {char[32], first, count};
+// 2 lighter lists {first, count} per submesh; vertex columns (position / 16384, texture / 4096, then bytes); indices. Columns hold differences.
 const Mesh* Renderer::mesh(const std::string& name) {
     auto it = meshes_.find(name);
     if (it != meshes_.end()) return it->second.vao ? &it->second : nullptr;
     Mesh& m = meshes_[name];
     Bytes b = read_("models/" + name + ".msh");
-    if (b.size() < 44 || memcmp(b.data(), "MSH1", 4)) { LOGE("modèle absent : %s", name.c_str()); return nullptr; }
+    if (b.size() < 48 || memcmp(b.data(), "MSH2", 4)) { LOGE("modèle absent : %s", name.c_str()); return nullptr; }
     Reader r{b, 4};
     m.skinned = r.get<uint32_t>();
-    uint32_t nv = r.get<uint32_t>(), ni = r.get<uint32_t>(), ns = r.get<uint32_t>();
+    size_t nv = r.get<uint32_t>(), ni = r.get<uint32_t>(), ns = r.get<uint32_t>(), nx = r.get<uint32_t>();
     Vec3 lo = r.get<Vec3>(), hi = r.get<Vec3>();
     m.centre = (lo + hi) * 0.5f; m.radius = len(hi - lo) * 0.5f;
-    for (uint32_t i = 0; i < ns && r.ok(); i++) {
+    size_t stride = m.skinned ? 40 : 32;
+    if (b.size() != 48 + ns * 56 + nv * stride + (ni + nx) * 4) { LOGE("modèle tronqué : %s", name.c_str()); return nullptr; }
+    for (size_t i = 0; i < ns; i++) {
         char n[33] = {};
         for (int k = 0; k < 32; k++) n[k] = r.get<char>();
         Submesh s; s.material = n; s.first = r.get<uint32_t>(); s.count = r.get<uint32_t>();
         m.subs.push_back(s);
     }
-    size_t stride = m.skinned ? 40 : 32;
-    if (r.at + nv * stride + size_t(ni) * 4 > b.size()) { LOGE("modèle tronqué : %s", name.c_str()); return nullptr; }
-    size_t vertexAt = r.at;
-    std::vector<uint8_t> indices(&b[r.at + nv * stride], &b[r.at + nv * stride] + size_t(ni) * 4);
-    r.at += nv * stride + size_t(ni) * 4;
-    if (r.at + 12 <= b.size() && !memcmp(&b[r.at], "LOD1", 4)) {  // lighter index lists on the same vertices
-        r.at += 4;
-        uint32_t nl = r.get<uint32_t>(), extra = r.get<uint32_t>();
-        for (uint32_t l = 0; l < nl; l++) for (uint32_t i = 0; i < ns; i++) {
-            Submesh s = m.subs[i]; s.first = r.get<uint32_t>(); s.count = r.get<uint32_t>();
-            if (l < 2 && r.ok()) m.lods[l].push_back(s);
-        }
-        if (r.at + size_t(extra) * 4 <= b.size()) indices.insert(indices.end(), &b[r.at], &b[r.at] + size_t(extra) * 4);
-        else m.lods[0].clear(), m.lods[1].clear();
+    for (auto& lod : m.lods) for (size_t i = 0; i < ns; i++) { Submesh s = m.subs[i]; s.first = r.get<uint32_t>(); s.count = r.get<uint32_t>(); lod.push_back(s); }
+    const uint8_t* in = b.data() + r.at;
+    auto whole = [&](size_t n, auto put) {
+        int32_t v = 0;
+        for (size_t i = 0; i < n; i++) { uint32_t z = in[i] | in[n + i] << 8 | in[2 * n + i] << 16 | uint32_t(in[3 * n + i]) << 24; v += int32_t(z >> 1) ^ -int32_t(z & 1); put(i, v); }
+        in += n * 4;
+    };
+    std::vector<uint8_t> vertices(nv * stride);
+    for (int c = 0; c < 5; c++) whole(nv, [&](size_t i, int32_t v) { float f = v / (c < 3 ? 16384.f : 4096.f); memcpy(&vertices[i * stride + (c < 3 ? c * 4 : 8 + c * 4)], &f, 4); });
+    for (size_t c = 12; c < stride; c++) {
+        if (c == 20) c = 28;
+        uint8_t v = 0;
+        for (size_t i = 0; i < nv; i++) vertices[i * stride + c] = v += *in++;
     }
+    std::vector<uint32_t> indices(ni + nx);
+    whole(ni, [&](size_t i, int32_t v) { indices[i] = v; });
+    whole(nx, [&](size_t i, int32_t v) { indices[ni + i] = v; });
+    for (uint32_t i : indices) if (i >= nv) { LOGE("modèle abîmé : %s", name.c_str()); m.subs.clear(); return nullptr; }
     glGenVertexArrays(1, &m.vao); glGenBuffers(1, &m.vbo); glGenBuffers(1, &m.ibo);
     glBindVertexArray(m.vao);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
-    glBufferData(GL_ARRAY_BUFFER, nv * stride, &b[vertexAt], GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size(), vertices.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size(), indices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * 4, indices.data(), GL_STATIC_DRAW);
     glVertexAttribPointer(0, 3, GL_FLOAT, 0, stride, (void*)0);
     glVertexAttribPointer(1, 4, GL_BYTE, 1, stride, (void*)12);
     glVertexAttribPointer(2, 4, GL_BYTE, 1, stride, (void*)16);

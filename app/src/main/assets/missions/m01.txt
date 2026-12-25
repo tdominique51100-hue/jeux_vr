@@ -1,6 +1,8 @@
 # Mission 1. Axes : -Z = fond de la rue, X = côtés. Distances en mètres, angles en degrés.
 title|Retour à Red Hollow
 env|dusk
+cast|Tom|tom|lying
+cast|Brandt|brandt
 
 # Bâtiments : côté gauche (façade vers +X = -90), côté droit (façade vers -X = 90)
 prop|store|-10.5|-8|-90
@@ -150,6 +152,7 @@ wait|1.2
 say|Brandt|m01_16|Ma main... Bon sang... Finis-en, Crowe. Vane n'aurait pas hésité.
 objective|Décide du sort de Brandt
 choice|Gâchette du bas : l'épargner|Tirer sur lui : l'exécuter
+remember|brandt
 wait|1
 say|Elias|m01_17|Je ne suis pas Vane. Tu vas parler, et la loi décidera.|spared
 say|Brandt|m01_18|Le saloon du Corbeau, à Mercy... C'est là que Silas vend le registre.|spared

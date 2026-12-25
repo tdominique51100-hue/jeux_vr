@@ -50,7 +50,7 @@ Controls controlsFrom(const Input& in) {
     return c;
 }
 
-void World::load(Mission m, const Settings& s, unsigned seed) {
+void World::load(Mission m, const Settings& s, unsigned seed, int number) {
     Colliders col = std::move(colliders);
     auto vs = std::move(voiceSeconds);
     *this = World();
@@ -58,35 +58,54 @@ void World::load(Mission m, const Settings& s, unsigned seed) {
     voiceSeconds = std::move(vs);
     mission = std::move(m);
     settings = s;
-    honor = s.honor;
+    honor = s.honorWithout(number);
+    flags = s.flags;
     rng_.s = seed * 2654435761u | 1;
     for (auto& p : mission.props) {
         auto it = colliders.find(p.model);
-        if (it != colliders.end()) for (auto& b : it->second) solids_.push_back({b, p.pos, p.yaw});
+        if (it != colliders.end()) for (auto& b : it->second) solids_.push_back({b, p.pos, p.yaw, p.scale, &p.model});
     }
     nodeId = mission.startNode;
     openNodes = {nodeId};
+    resetPowder();
     checkpoint();
+}
+
+void World::resetPowder() { targets.clear(); for (auto& p : mission.powder) targets.push_back({p, "powder", false}); }
+
+bool World::holds(const std::string& c) const {
+    if (c.empty()) return true;
+    if (c[0] == '!') return !holds(c.substr(1));
+    if (c == "law") return honor >= 0;
+    return c == outcome || flags.count(c);
+}
+
+bool World::gazeOnUsable(Quat head) const {
+    if (!usable.active) return false;
+    Vec3 to = usable.pos - eye();
+    float along = dot(to, head.forward());
+    return along > 0 && len(to - head.forward() * along) < 0.16f + along * 0.10f;
 }
 
 Vec3 World::eye() const { return mission.node(nodeId)->pos + Vec3{0, lerpf(0.92f, 1.62f, smooth(stand)), 0}; }
 float World::coverHeading() const { return mission.node(nodeId)->yaw; }
 int World::hostiles() const { int n = 0; for (auto& e : enemies) n += e.hostile(); return n; }
-int World::shooters() const { int n = 0; for (auto& e : enemies) n += e.state == EnemyState::Rise || e.state == EnemyState::Aim; return n; }
+int World::shooters() const { int n = 0; for (auto& e : enemies) n += e.hostile() && (e.state == EnemyState::Rise || e.state == EnemyState::Aim); return n; }
 std::vector<Event> World::takeEvents() { return std::exchange(events_, {}); }
 
-void World::checkpoint() { save_ = {script_, nodeId, ammo, owned, openNodes, honor, outcome, music, objective}; }
+void World::checkpoint() { save_ = {script_, nodeId, ammo, owned, openNodes, honor, outcome, music, objective, hidden, flags}; }
 
 void World::restore() {
     script_ = save_.script; nodeId = save_.node; ammo = save_.ammo; owned = save_.owned; openNodes = save_.open;
-    honor = save_.honor; outcome = save_.outcome; objective = save_.objective;
+    honor = save_.honor; outcome = save_.outcome; objective = save_.objective; hidden = save_.hidden; flags = save_.flags;
     for (int i = 0; i < 3; i++) if (owned[i]) ammo[i] = SPECS[i].capacity;
     if (!owned[int(weapon)]) weapon = Weapon::Revolver;
     started_ = false;
     std::vector<Enemy> keep;
-    for (auto& e : enemies) if (e.kind == "npc") keep.push_back(e);
+    for (auto& e : enemies) if (e.friendly()) keep.push_back(e);
     enemies = keep;
-    targets.clear(); tracers.clear();
+    resetPowder(); tracers.clear();
+    usable = {}; countdown = cardLeft = 0;
     health = focusMeter = 1; stand = 0; covered = true; focus = dead = reloading = holstered = choosing = false;
     duel = DuelPhase::None; travelTo = -1; travelNode_ = -1; travelTimer_ = -1; hurtFlash = 0; subtitleLeft = 0; subtitle.clear();
     fade = 1;
@@ -96,24 +115,25 @@ void World::restore() {
 
 World::Hit World::raycast(Vec3 o, Vec3 d, float assist, bool hitEnemies) const {
     Hit h;
-    if (d.y < -1e-4f) { h.t = -o.y / d.y; h.material = 'd'; }
+    if (d.y < -1e-4f) { h.t = (mission.floor - o.y) / d.y; h.material = 'd'; }
     for (auto& s : solids_) {
-        Quat inv = Quat::yaw(-s.yaw);
+        if (!hidden.empty() && hidden.count(*s.model)) continue;
+        Quat inv = Quat::yaw(-s.yaw - s.box.yaw);
         float t;
-        if (rayBox(inv.rot(o - s.pos), inv.rot(d), s.box.centre, s.box.half, t) && t > 0.01f && t < h.t) { h.t = t; h.material = s.box.material; }
+        if (rayBox(inv.rot(o - s.pos - Quat::yaw(s.yaw).rot(s.box.centre * s.scale)), inv.rot(d), {}, s.box.half * s.scale, t) && t > 0.01f && t < h.t) { h.t = t; h.material = s.box.material; }
     }
     if (!hitEnemies) return h;
     for (size_t i = 0; i < targets.size(); i++) {
         if (targets[i].broken) continue;
-        float t, dist = raySegment(o, d, targets[i].pos, targets[i].pos + Vec3{0, 0.24f, 0}, t);
-        if (dist < 0.05f + assist * t && t < h.t) { h = {}; h.t = t; h.target = int(i); h.material = 'g'; }
+        float t, dist = raySegment(o, d, targets[i].pos, targets[i].pos + Vec3{0, targets[i].height(), 0}, t);
+        if (dist < targets[i].radius() + assist * t && t < h.t) { h = {}; h.t = t; h.target = int(i); h.material = 'g'; }
     }
     // Exact hits win over assisted ones, so aiming at the head still gives the head.
     for (float extra : {0.f, assist}) {
         Hit best = h;
         for (size_t i = 0; i < enemies.size(); i++) {
             auto& e = enemies[i];
-            if (!e.alive() || e.kind == "npc") continue;
+            if (!e.alive() || e.friendly()) continue;
             for (auto& z : ZONES) {
                 float t, dist = raySegment(o, d, e.pose.p[z.a], e.pose.p[z.b], t);
                 if (dist < z.r + extra * t && t - z.r < best.t) {
@@ -151,9 +171,19 @@ void World::step(float dt, const Controls& c, Quat head) {
         if (focusMeter <= 0) { focusMeter = 0; focus = false; emit(Ev::FocusOff); }
     } else focusMeter = std::fmin(1.f, focusMeter + dt / 45);
 
+    if (countdown > 0 && (countdown -= dt) <= 0) {
+        countdown = 0;
+        emit(Ev::Blast, eye() + head.forward() * 3.f, {}, 9);
+        hurt(9, eye() + head.forward());
+        return;
+    }
     playerMove(dt, c, head);
     if (duel != DuelPhase::None || choosing) stepDuel(dt, c, head);
-    else playerWeapons(dt, c, head);
+    else {
+        Controls k = c;
+        if (c.fire && travelTimer_ < 0 && gazeOnUsable(head)) { emit(Ev::Use, usable.pos); usable.active = false; k.fire = false; }
+        playerWeapons(dt, k, head);
+    }
 
     float wdt = dt * timeScale();
     if (subtitleLeft > 0 && (subtitleLeft -= dt) <= 0) subtitle.clear();
@@ -206,7 +236,7 @@ void World::playerWeapons(float dt, const Controls& c, Quat head) {
     recoil = damp(recoil, 0, 7, dt);
     swapPose = std::fmax(0.f, swapPose - dt / 0.45f);
     reloadPose = damp(reloadPose, reloading ? 1.f : 0.f, 10, dt);
-    if (travelTimer_ >= 0) return;
+    if (travelTimer_ >= 0 || !armed()) return;
     if (c.weapon) {
         int w = int(weapon);
         do w = (w + 1) % 3; while (!owned[w]);
@@ -255,10 +285,39 @@ void World::shoot(Quat head) {
             any = any || e.alive();
             if (e.alive()) hurtEnemy(e, h, d, s.damage);
             emit(Ev::ImpactBody, at, d);
-        } else if (h.target >= 0) { targets[h.target].broken = true; any = true; emit(Ev::Glass, targets[h.target].pos, d); }
+        } else if (h.target >= 0) { any = true; breakTarget(size_t(h.target), d); }
         else if (h.t < 200) emit(h.material == 'w' ? Ev::ImpactWood : h.material == 'm' ? Ev::ImpactMetal : h.material == 's' ? Ev::ImpactStone : Ev::ImpactDirt, at, -d);
     }
     stats.hits += any;
+}
+
+void World::breakTarget(size_t i, Vec3 dir) {
+    if (targets[i].broken) return;
+    targets[i].broken = true;
+    const std::string kind = targets[i].kind;
+    Vec3 at = targets[i].pos;
+    if (kind == "powder") explode(at + Vec3{0, 0.4f, 0}, 5.5f);
+    else emit(kind == "rope" ? Ev::Rope : kind == "lock" ? Ev::ImpactMetal : Ev::Glass, at, dir);
+}
+
+void World::kill(Enemy& e, Joint hit, Vec3 impulse) {
+    Vec3 vel = Quat::yaw(e.yaw).forward() * e.speed;
+    e.health = 0;
+    e.state = EnemyState::Dead;
+    e.doll.start(e.pose, vel, hit, impulse);
+    emit(Ev::EnemyDown, e.pose.p[J_HEAD], impulse, hit == J_HEAD);
+}
+
+void World::explode(Vec3 at, float radius) {
+    emit(Ev::Blast, at, {}, int(radius));
+    for (auto& e : enemies) {
+        if (!e.alive() || e.friendly() || e.state == EnemyState::Duel || e.state == EnemyState::Wounded) continue;
+        Vec3 d = e.pose.p[J_CHEST] - at;
+        if (len(d) < radius) kill(e, J_PELVIS, norm(d) * 4.5f + Vec3{0, 3.5f, 0});
+    }
+    for (size_t i = 0; i < targets.size(); i++) if (targets[i].kind == "powder" && !targets[i].broken && len(targets[i].pos - at) < radius * 0.8f) breakTarget(i, {});
+    float d = len(eye() - at);
+    if (d < radius && !covered) hurt(0.6f * (1 - d / radius) + 0.1f, at);
 }
 
 void World::hurtEnemy(Enemy& e, const Hit& h, Vec3 dir, float dmg) {
@@ -267,12 +326,9 @@ void World::hurtEnemy(Enemy& e, const Hit& h, Vec3 dir, float dmg) {
     e.health -= dmg * k;
     e.flinch = 1;
     if (e.health <= 0) {
-        Vec3 vel = Quat::yaw(e.yaw).forward() * e.speed;
-        e.state = EnemyState::Dead;
-        e.doll.start(e.pose, vel, h.joint, dir * (weapon == Weapon::Shotgun ? 3.6f : 2.4f) + Vec3{0, 0.5f, 0});
+        kill(e, h.joint, dir * (weapon == Weapon::Shotgun ? 3.6f : 2.4f) + Vec3{0, 0.5f, 0});
         stats.heads += h.head;
         focusMeter = std::fmin(1.f, focusMeter + (h.head ? 0.35f : 0.2f));
-        emit(Ev::EnemyDown, e.pose.p[J_HEAD], dir, h.head);
     } else if (e.state != EnemyState::Run) { e.state = EnemyState::Stagger; e.timer = 0.7f; }
 }
 
@@ -287,15 +343,16 @@ void World::hurt(float dmg, Vec3 from) {
 
 void World::enemyShoot(Enemy& e) {
     const Difficulty& D = DIFF[settings.difficulty];
-    Vec3 muzzle = e.pose.p[J_HAR] + norm(e.pose.p[J_HAR] - e.pose.p[J_WRR]) * (e.longGun() ? 0.7f : 0.2f), me = eye();
+    Vec3 muzzle = e.pose.p[J_HAR] + norm(e.pose.p[J_HAR] - e.pose.p[J_WRR]) * (e.longGun() || e.kind == "gatling" ? 0.7f : 0.2f), me = eye();
     float dist = len(me - muzzle);
     e.recoil = 1;
     e.shotsFired++;
     emit(Ev::ShotEnemy, muzzle, norm(me - muzzle), e.kind == "rifle" ? 1 : e.kind == "shotgun" ? 2 : 0);
     // Cover only protects from the front: an enemy who flanks the player can still hit.
     bool front = std::fabs(wrap(headingTo(me, e.pos) - coverHeading())) < rad(70);
-    bool safe = covered && stand < 0.5f && front && e.pos.y < 2.5f + dist * 0.15f;
+    bool safe = covered && stand < 0.5f && front && e.pos.y - mission.node(nodeId)->pos.y < 2.5f + dist * 0.15f;
     float chance = D.hitChance * clampf(1.25f - dist / (e.kind == "rifle" ? 70.f : 40.f), 0.15f, 1.f);
+    if (e.kind == "gatling") chance *= 0.45f;
     if (e.kind == "shotgun") chance *= dist < 14 ? 1.5f : 0.4f;
     if (covered) chance *= 0.6f;
     if (e.shotsFired == 1) chance = 0;  // the first shot always warns
@@ -313,11 +370,30 @@ void World::enemyShoot(Enemy& e) {
     }
 }
 
+void World::allyShoot(Enemy& e) {
+    Enemy* foe = nullptr;
+    for (auto& o : enemies) if (o.id == e.foe && o.hostile()) foe = &o;
+    if (!foe) return;
+    Vec3 muzzle = e.pose.p[J_HAR] + norm(e.pose.p[J_HAR] - e.pose.p[J_WRR]) * 0.7f, to = foe->pose.p[J_CHEST] - muzzle;
+    e.recoil = 1;
+    emit(Ev::ShotEnemy, muzzle, norm(to), 1);
+    bool hit = foe->expose > 0.4f || foe->state == EnemyState::Run;
+    hit = hit && rng_.unit() < 0.4f;
+    tracers.push_back({muzzle, muzzle + norm(to + Vec3{0, hit ? 0 : 0.5f, 0}) * len(to), 0, true});
+    if (!hit) return;
+    // Friends weaken the enemy, but the last word belongs to the player.
+    emit(Ev::ImpactWood, foe->pose.p[J_CHEST], norm(to));
+    foe->flinch = 1;
+    if (foe->health > 0.5f) foe->health -= 0.4f;
+    else kill(*foe, J_CHEST, norm(to) * 2.4f);
+}
+
 Pose World::poseOf(const Enemy& e) const {
     PoseInput p;
     p.root = e.pos; p.yaw = e.yaw; p.longGun = e.longGun(); p.recoil = e.recoil; p.flinch = e.flinch; p.breath = e.breath;
     p.walkPhase = e.walk; p.speed = e.speed; p.aimAt = eye() - Vec3{0, 0.1f, 0}; p.aim = e.aim;
-    if (e.kind == "npc") { p.lying = e.name == "Tom"; return animate(p); }
+    if (e.kind == "ally") for (auto& o : enemies) if (o.id == e.foe) p.aimAt = o.pose.p[J_CHEST];
+    if (e.kind == "npc") { p.lying = e.stance == "lying"; p.kneel = e.stance == "kneel"; return animate(p); }
     if (e.state == EnemyState::Duel) { p.duel = true; p.draw = e.draw; return animate(p); }
     if (e.state == EnemyState::Wounded) { p.kneel = true; return animate(p); }
     const Cover* c = mission.cover(e.cover);
@@ -330,13 +406,19 @@ Pose World::poseOf(const Enemy& e) const {
 
 void World::stepEnemy(Enemy& e, float dt) {
     const Difficulty& D = DIFF[settings.difficulty];
-    if (e.state == EnemyState::Dead) { e.doll.step(dt, e.pos.y); e.pose = e.doll.pose(); return; }
+    if (e.state == EnemyState::Dead) { e.doll.step(dt, e.ground); e.pose = e.doll.pose(); return; }
     e.breath += dt * 2.2f;
     e.recoil = damp(e.recoil, 0, 9, dt);
     e.flinch = damp(e.flinch, 0, 5, dt);
     e.timer -= dt;
     float wantYaw = headingTo(e.pos, eye()), wantExpose = 0, wantAim = 0;
     float speed = 0;
+    if (e.kind == "ally") {
+        const Enemy* foe = nullptr;
+        for (auto& o : enemies) if (o.hostile() && (!foe || len(o.pos - e.pos) < len(foe->pos - e.pos))) foe = &o;
+        e.foe = foe ? foe->id : -1;
+        if (foe) wantYaw = headingTo(e.pos, foe->pos);
+    }
     switch (e.state) {
         case EnemyState::Run: {
             Vec3 d = e.target - e.pos;
@@ -358,22 +440,26 @@ void World::stepEnemy(Enemy& e, float dt) {
                 for (auto& o : enemies) taken = taken || (&o != &e && o.alive() && o.cover == k);
                 if (k != e.cover && !taken) { e.cover = k; e.target = mission.cover(k)->pos; e.state = EnemyState::Run; break; }
             }
-            if (shooters() < D.shooters) { e.state = EnemyState::Rise; e.timer = 0.45f; }
+            if (e.kind == "ally") { if (e.foe >= 0) { e.state = EnemyState::Rise; e.timer = 0.45f; } else e.timer = 0.6f; }
+            else if (shooters() < D.shooters) { e.state = EnemyState::Rise; e.timer = 0.45f; }
             else e.timer = rng_.range(0.3f, 0.9f);
             break;
         case EnemyState::Rise:
             wantExpose = 1; wantAim = 0.6f;
-            if (e.timer <= 0) { e.state = EnemyState::Aim; e.timer = D.aimTime * rng_.range(0.7f, 1.3f); e.shotsLeft = e.kind == "pistol" || e.kind == "boss" ? 2 + int(rng_.unit() * 2) : 1; }
+            if (e.timer <= 0) { e.state = EnemyState::Aim; e.timer = D.aimTime * rng_.range(0.7f, 1.3f); e.shotsLeft = e.kind == "pistol" || e.kind == "boss" ? 2 + int(rng_.unit() * 2) : e.kind == "gatling" ? 14 : 1; }
             break;
         case EnemyState::Aim:
             wantExpose = wantAim = 1;
             if (e.timer <= 0 && !dead) {
-                if (e.shotsLeft-- > 0) { enemyShoot(e); e.timer = rng_.range(0.45f, 0.8f); }
+                if (e.shotsLeft-- > 0) {
+                    if (e.kind == "ally") allyShoot(e); else enemyShoot(e);
+                    e.timer = e.kind == "gatling" ? 0.13f : rng_.range(0.45f, 0.8f);
+                }
                 else { e.state = EnemyState::Lower; e.timer = 0.4f; }
             }
             break;
         case EnemyState::Lower:
-            if (e.timer <= 0) { e.state = EnemyState::Hidden; e.timer = rng_.range(1.0f, 2.8f); }
+            if (e.timer <= 0) { e.state = EnemyState::Hidden; e.timer = e.kind == "gatling" ? rng_.range(3.2f, 4.5f) : rng_.range(1.0f, 2.8f); }
             break;
         case EnemyState::Stagger:
             wantExpose = 0.7f;
@@ -404,7 +490,7 @@ void World::stepDuel(float dt, const Controls& c, Quat head) {
             kill = h.enemy >= 0 && &enemies[h.enemy] == foe;
             foe->health = kill ? 0.01f : 1;
             shoot(head);  // a shot elsewhere is only a warning
-            if (kill && foe->alive()) { foe->state = EnemyState::Dead; foe->doll.start(foe->pose, {}, J_CHEST, head.forward() * 2.f); }
+            if (kill && foe->alive()) World::kill(*foe, J_CHEST, head.forward() * 2.f);
         }
         if (kill || c.cover || choiceTimer_ > 20) {
             outcome = kill ? "executed" : "spared";
@@ -447,7 +533,7 @@ void World::runScript(float dt) {
     if (dead || travelTimer_ >= 0) return;
     scriptTimer_ += dt;
     for (int guard = 0; guard < 64 && script_ < mission.steps.size() && !finished; guard++) {
-        if (!runStep(mission.steps[script_], dt)) return;
+        if (holds(mission.steps[script_].cond) && !runStep(mission.steps[script_], dt)) return;
         // A checkpoint restarts from the step that follows it.
         bool save = mission.steps[script_].cmd == Cmd::Checkpoint;
         script_++;
@@ -457,7 +543,7 @@ void World::runScript(float dt) {
     }
 }
 
-bool World::runStep(const Step& s, float) {
+bool World::runStep(const Step& s, float dt) {
     auto num = [&](size_t i) { return i < s.args.size() ? std::strtof(s.args[i].c_str(), nullptr) : 0.f; };
     bool first = !started_;
     started_ = true;
@@ -481,6 +567,7 @@ bool World::runStep(const Step& s, float) {
         case Cmd::Toast: setToast(s.args[0], 6); return true;
         case Cmd::Music: music = s.args[0]; emit(Ev::Music, {}, {}, 0, music); return true;
         case Cmd::Give:
+            holstered = false;
             for (int i = 0; i < 3; i++) if ((i == 0 && s.args[0] == "revolver") || (i == 1 && s.args[0] == "carbine") || (i == 2 && s.args[0] == "shotgun")) { owned[i] = true; ammo[i] = SPECS[i].capacity; }
             return true;
         case Cmd::Enemy: {  // name | kind | x | z | covers | y
@@ -492,17 +579,24 @@ bool World::runStep(const Step& s, float) {
             for (std::string t; std::getline(in, t, ',');) e.covers.push_back(std::atoi(t.c_str()));
             if (!e.covers.empty()) { e.cover = e.covers[0]; e.target = mission.cover(e.cover)->pos; }
             e.health = e.kind == "shotgun" ? 1.5f : 1;
-            e.state = e.kind == "npc" ? EnemyState::Wait : EnemyState::Run;
+            if (s.args.size() > 6 && num(6) > 0) e.health = num(6);
+            e.ground = e.pos.y;
+            if (auto r = mission.cast.find(e.name); r != mission.cast.end()) { e.body = r->second.model; e.stance = r->second.pose; }
+            e.state = e.kind == "npc" ? EnemyState::Wait : e.kind == "wounded" ? EnemyState::Wounded : EnemyState::Run;
+            if (e.kind == "wounded") e.kind = "boss";
+            enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [&](auto& o) { return o.name == e.name && o.friendly(); }), enemies.end());
             e.yaw = headingTo(e.pos, eye());
             e.breath = rng_.range(0, 6);
             e.pose = poseOf(e);
+            // Only the latest bodies stay on the ground: each one costs as much as a living enemy.
+            for (auto it = enemies.begin(); it != enemies.end() && enemies.size() > 16;) it = it->alive() ? it + 1 : enemies.erase(it);
             enemies.push_back(e);
             return true;
         }
         case Cmd::WaitClear: return hostiles() <= int(num(0));
-        case Cmd::Target: targets.push_back({{num(0), num(1), num(2)}}); return true;
+        case Cmd::Target: targets.push_back({{num(0), num(1), num(2)}, s.args.size() > 3 ? s.args[3] : "bottle"}); return true;
         case Cmd::WaitTargets: {
-            for (auto& t : targets) if (!t.broken) return false;
+            for (auto& t : targets) if (t.needed && !t.broken) return false;
             return true;
         }
         case Cmd::Travel:
@@ -516,7 +610,8 @@ bool World::runStep(const Step& s, float) {
                 enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [&](auto& e) { return e.name == s.args[0]; }), enemies.end());
                 Enemy e;
                 e.id = nextId_++;
-                e.name = s.args[0]; e.kind = "boss"; e.pos = {num(1), 0, num(2)};
+                e.name = s.args[0]; e.kind = "boss"; e.pos = {num(1), num(4), num(2)}; e.ground = e.pos.y;
+                if (auto r = mission.cast.find(e.name); r != mission.cast.end()) e.body = r->second.model;
                 e.state = EnemyState::Duel; e.yaw = headingTo(e.pos, eye());
                 e.pose = poseOf(e);
                 enemies.push_back(e);
@@ -531,6 +626,27 @@ bool World::runStep(const Step& s, float) {
         case Cmd::Choice:
             if (first) { choosing = true; choiceTimer_ = 0; choiceSpare = s.args[0]; choiceKill = s.args[1]; }
             return !choosing;
+        case Cmd::Use:  // x | y | z | model | label
+            if (first) usable = {{num(0), num(1), num(2)}, s.args[3], s.args[4], true};
+            return !usable.active;
+        case Cmd::Goto:  // the story moves the player, behind a fade
+            if (first) { travelNode_ = int(num(0)); travelTimer_ = 0; openNodes = {travelNode_}; focus = false; return false; }
+            return true;
+        case Cmd::Hide: hidden.insert(s.args[0]); return true;
+        case Cmd::Show: hidden.erase(s.args[0]); return true;
+        case Cmd::Blast: explode({num(0), num(1), num(2)}, num(3)); return true;
+        case Cmd::Fall:  // the ground gives way under every enemy left
+            for (auto& e : enemies) if (e.hostile()) { e.ground = mission.floor; kill(e, J_CHEST, {0, -1, 0}); }
+            return true;
+        case Cmd::Countdown: countdown = num(0); return true;
+        case Cmd::Disarm: owned = {}; reloading = false; return true;
+        case Cmd::Card:
+            if (first) { cardTitle = s.args[0]; cardText = s.args[1]; cardLeft = 3.f + s.args[1].size() * 0.06f; }
+            cardLeft = std::fmax(0.f, cardLeft - dt);
+            return cardLeft <= 0;
+        case Cmd::Remember: if (outcome == "spared") flags.insert(s.args[0]); else flags.erase(s.args[0]); return true;
+        case Cmd::Remove: enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [&](auto& e) { return e.name == s.args[0]; }), enemies.end()); return true;
+        case Cmd::Honor: honor += int(num(0)); return true;
         case Cmd::End: finished = true; return true;
     }
     return true;

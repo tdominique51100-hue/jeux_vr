@@ -12,7 +12,7 @@ add_executable(tests tests.cpp)
 target_link_libraries(tests logic)
 target_compile_definitions(tests PRIVATE ASSETS="${CMAKE_SOURCE_DIR}/../app/src/main/assets")
 enable_testing()
-foreach(t math lens settings input weapons cover timing ragdoll parser mission)
+foreach(t math lens settings input weapons cover timing ragdoll story parser mission content chapter1 chapter2 chapter3 chapter4)
   add_test(NAME ${t} COMMAND tests ${t})
 endforeach()
 

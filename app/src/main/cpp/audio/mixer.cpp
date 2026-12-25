@@ -35,14 +35,18 @@ int Mixer::clip(const std::string& name) {
     int id = -1;
     if (clipCount_ < int(clips_.size())) {
         Clip c;
-        c.data = decode(read_("audio/" + name + ".adp"), c.channels);
+        Bytes b = read_("audio/" + name + ".adp");
+        c.data = decode(b, c.channels);
+        uint32_t rate = RATE;
+        if (b.size() > 8) memcpy(&rate, &b[4], 4);
+        c.step = clampf(float(rate) / RATE, 0.1f, 2);
         c.frames = int(c.data.size()) / c.channels;
         if (c.frames > 2) { id = clipCount_++; clips_[id] = std::move(c); }
         else LOGE("son absent : %s", name.c_str());
     }
     return index_[name] = id;
 }
-float Mixer::seconds(const std::string& name) { int c = clip(name); return c < 0 ? 0 : float(clips_[c].frames) / RATE; }
+float Mixer::seconds(const std::string& name) { int c = clip(name); return c < 0 ? 0 : float(clips_[c].frames) / (RATE * clips_[c].step); }
 
 void Mixer::play(const std::string& name, const Play& p) { int c = clip(name); if (c >= 0) push({Cmd::Start, c, p}); }
 
@@ -103,7 +107,8 @@ void Mixer::render(float* out, int frames) {
         }
         if (v.fresh) { v.gl = gl; v.gr = gr; v.fresh = false; }
         float sl = (gl - v.gl) / frames, sr = (gr - v.gr) / frames;
-        double rate = v.p.pitch * (v.p.music || v.p.voice ? 1.f : slow);
+        dl *= c.step; dr *= c.step;
+        double rate = c.step * v.p.pitch * (v.p.music || v.p.voice ? 1.f : slow);
         for (int i = 0; i < frames; i++) {
             v.fade = std::fmin(1.f, v.fade + v.fadeStep);
             if (v.fade < 0) { v.clip = nullptr; break; }

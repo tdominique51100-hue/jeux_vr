@@ -2,10 +2,11 @@
 #include <sstream>
 
 namespace {
-constexpr int MISSIONS = 12, PLAYABLE = 1;
+constexpr int MISSIONS = 12;
 const Color CREAM{0.96f, 0.88f, 0.72f, 1}, GOLD{0.95f, 0.68f, 0.25f, 1}, DIM{0.62f, 0.55f, 0.45f, 1}, RED{0.9f, 0.25f, 0.15f, 1}, PANEL{0.045f, 0.03f, 0.02f, 0.82f};
 const char* TITLES[MISSIONS] = {"Retour à Red Hollow", "Le saloon du Corbeau", "La banque de Mercy", "Embuscade au canyon", "Le train de 21 h 10", "Le ranch assiégé",
                                 "La mine Santa Rita", "Le pont de corde", "Le duel de midi", "L'évasion", "L'assaut de Fort Vane", "Face à Silas"};
+const char* CHAPTERS[] = {"Cendres", "La piste", "Sous la terre", "Le jugement"};
 const char* GUNS[] = {"revolver", "carbine", "shotgun"};
 std::string pct(float v) { return std::to_string(int(std::lround(v * 100))) + " %"; }
 std::string mm(float v) { char b[24]; snprintf(b, sizeof b, "%.1f mm", v); for (char& c : b) if (c == '.') c = ','; return b; }
@@ -31,7 +32,7 @@ void App::start(AssetReader r, const std::string& saved) {
     std::istringstream v(textOf(read_("voices.txt")));
     std::string id; float sec;
     while (v >> id >> sec) world.voiceSeconds[id] = sec;
-    world.colliders = parseColliders(textOf(read_("colliders.txt")));
+    world.colliders = parseColliders(textOf(read_("colliders.txt")) + "\n" + textOf(read_("colliders_sets.txt")));
     // Joint positions exported with the characters, so that meshes and animation share one skeleton
     std::istringstream sk(textOf(read_("skeleton.txt")));
     Pose rest = restPose();
@@ -50,13 +51,20 @@ void App::loadWorld(int number) {
     std::string err = Mission::parse(textOf(read_(f)), m);
     if (!err.empty()) { LOGE("%s : %s", f, err.c_str()); return; }
     mission_ = number;
-    world.load(m, settings, unsigned(time_ * 1000) + 17);
+    world.load(m, settings, unsigned(time_ * 1000) + 17, number);
     fx_.clear();
-    fires_.clear(); lamps_.clear();
+    fires_.clear(); lamps_.clear(); glows_.clear();
+    const Vec3 oil{9, 5.2f, 2.2f};
+    for (auto& l : world.mission.lamps) lamps_.push_back({l.pos, l.radius, l.color});
     for (auto& p : world.mission.props) {
         Quat q = Quat::yaw(p.yaw);
         if (p.model == "house_burned") { fires_.push_back({p.pos + q.rot({-1.8f, 0.1f, 0.2f}), 1.5f}); fires_.push_back({p.pos + q.rot({2.0f, 0.1f, 1.4f}), 1.1f}); }
-        if (p.model == "lamp") lamps_.push_back(p.pos + q.rot({0, 2.55f, -0.34f}));
+        // Models that carry their own light: height, reach, strength
+        static const struct { const char* model; Vec3 at; float radius, power; } LIT[] = {{"lamp", {0, 2.55f, -0.34f}, 9, 1}, {"lantern", {0, 0.16f, 0}, 7, 0.7f}, {"chandelier", {0, -0.05f, 0}, 12, 2.2f},
+                                                                                          {"mineframe_lamp", {0.55f, 2.15f, -0.1f}, 10, 1.3f}, {"walllamp", {0, 0.1f, -0.2f}, 8, 0.9f}};
+        for (auto& l : LIT) if (p.model == l.model) { Vec3 at = p.pos + q.rot(l.at); lamps_.push_back({at, l.radius, oil * l.power}); glows_.push_back(at); }
+        if (p.model == "campfire") fires_.push_back({p.pos + Vec3{0, 0.1f, 0}, 0.7f});
+        if (p.model == "burning") fires_.push_back({p.pos, 1.4f * p.scale});
     }
     if (glReady_) glCreated();
 }
@@ -66,9 +74,18 @@ void App::glCreated() {
     glReady_ = true;
     renderer.setEnvironment(world.mission.env);
     props_.clear();
-    for (auto* g : {"ground", "hills", "brush0", "brush1", "brush2", "brush3", "brush4", "brush5", "brush6", "brush7"}) props_.push_back({renderer.mesh(g), {}});
-    for (auto& p : world.mission.props) props_.push_back({renderer.mesh(p.model), Mat4::trs(p.pos, Quat::yaw(p.yaw))});
-    for (auto* g : {"revolver", "carbine", "shotgun", "hand_revolver", "hand_carbine", "hand_shotgun", "bottle", "bandit_a", "bandit_b", "bandit_c", "brandt", "tom"}) renderer.mesh(g);
+    passing_.clear();
+    auto item = [&](const Prop& p) {
+        DrawItem d{p.model == "burning" ? nullptr : renderer.mesh(p.model), Mat4::trs(p.pos, Quat::yaw(p.yaw), {p.scale, p.scale, p.scale})};
+        d.tint[0] = p.tint.x; d.tint[1] = p.tint.y; d.tint[2] = p.tint.z;
+        return d;
+    };
+    for (auto& g : world.mission.scene) props_.push_back({renderer.mesh(g), {}});
+    for (auto& p : world.mission.props) props_.push_back(item(p));
+    for (auto& p : world.mission.passing) passing_.push_back(item(p));
+    for (auto& s : world.mission.steps) if (s.cmd == Cmd::Use && s.args[3] != "-") renderer.mesh(s.args[3]);
+    for (auto& r : world.mission.cast) renderer.mesh(r.second.model);
+    for (auto* g : {"revolver", "carbine", "shotgun", "hand_revolver", "hand_carbine", "hand_shotgun", "bottle", "bandit_a", "bandit_b", "bandit_c", "bandit_d", "bandit_e", "powder", "padlock", "ropeknot"}) renderer.mesh(g);
 }
 
 void App::glResized(const ScreenInfo& s) { renderer.setLens(settings); renderer.resize(s); }
@@ -96,7 +113,7 @@ void App::controllerLost() {
 
 void App::startMission(int n) {
     loadWorld(n);
-    honorBefore_ = settings.honor;
+    honorBefore_ = world.honor;
     recenter_ = true;
     card_ = 5;
     world.fade = 1;
@@ -107,7 +124,8 @@ void App::startMission(int n) {
 }
 
 void App::ambience() {
-    mixer.play("wind", {{}, 0.35f, 1, false, true});
+    mixer.play(world.mission.ambience, {{}, world.mission.ambience == "wind" ? 0.35f : 0.6f, 1, false, true});
+    if (world.mission.weather == "rain") mixer.play("rain", {{}, 0.6f, 1, false, true});
     for (auto& l : fires_) mixer.play("fire", {l.pos + Vec3{0, 0.8f, 0}, 1.1f, 1, true, true, false, false, 0});
 }
 
@@ -135,8 +153,8 @@ void App::buildMenu() {
         case Screen::Missions:
             title_ = "MISSIONS";
             for (int i = 0; i < MISSIONS; i++) {
-                bool ready = i < PLAYABLE;
-                items_.push_back({std::to_string(i + 1) + ". " + TITLES[i], ready ? "" : "à venir", ready ? std::function<void()>([this, i] { startMission(i + 1); }) : nullptr, {}});
+                bool ready = i < settings.unlocked;
+                items_.push_back({std::to_string(i + 1) + ". " + TITLES[i], ready ? "" : "verrouillée", ready ? std::function<void()>([this, i] { askMission(i + 1); }) : nullptr, {}});
             }
             items_.push_back({"Retour", "", go(Screen::Menu), {}});
             break;
@@ -145,10 +163,12 @@ void App::buildMenu() {
             static const char* D[] = {"Facile", "Normale", "Difficile"};
             auto diff = [this](int d) { settings.difficulty = (settings.difficulty + d + 3) % 3; };
             auto assist = [this](int) { settings.aimAssist = !settings.aimAssist; };
+            auto moving = [this](int) { settings.movingScenery = !settings.movingScenery; };
             auto subs = [this](int) { settings.subtitles = !settings.subtitles; };
             items_ = {{"Difficulté", D[settings.difficulty], [diff] { diff(1); }, diff}, {"Aide à la visée", settings.aimAssist ? "Oui" : "Non", [assist] { assist(1); }, assist},
                       {"Sous-titres", settings.subtitles ? "Oui" : "Non", [subs] { subs(1); }, subs}, {"Volume", pct(settings.volume), {}, slider(&Settings::volume, 0.1f)},
-                      {"Musique", pct(settings.music), {}, slider(&Settings::music, 0.1f)}, {"Retour", "", go(Screen::Menu), {}}};
+                      {"Musique", pct(settings.music), {}, slider(&Settings::music, 0.1f)}, {"Paysage qui défile (train)", settings.movingScenery ? "Oui" : "Non", [moving] { moving(1); }, moving},
+                      {"Ouvrir toutes les missions", settings.unlocked < MISSIONS ? "" : "fait", settings.unlocked < MISSIONS ? std::function<void()>([this] { settings.unlocked = MISSIONS; }) : nullptr, {}}, {"Retour", "", go(Screen::Menu), {}}};
             break;
         }
         case Screen::Fit:
@@ -160,18 +180,20 @@ void App::buildMenu() {
             break;
         case Screen::Pause:
             title_ = "PAUSE";
-            items_ = {{"Reprendre", "", [this] { noticeLeft_ = 0; open(Screen::Game); }, {}}, {"Recommencer la mission", "", [this] { startMission(mission_); }, {}},
+            items_ = {{"Reprendre", "", [this] { noticeLeft_ = 0; open(Screen::Game); }, {}}, {"Recommencer la mission", "", [this] { askMission(mission_); }, {}},
                       {"Régler le casque", "", go(Screen::Fit), {}}, {"Quitter la mission", "", [this] { mixer.stopAll(); music_.clear(); loadWorld(1); open(Screen::Menu); }, {}}};
             break;
         case Screen::Result: {
             title_ = "MISSION ACCOMPLIE";
             auto& s = world.stats;
             int t = int(s.time);
-            int d = settings.honor - honorBefore_;
+            int d = world.honor - honorBefore_;
             char tm[16]; snprintf(tm, sizeof tm, "%d:%02d", t / 60, t % 60);
-            items_ = {{"Continuer", "", [this] { mixer.stopAll(); music_.clear(); loadWorld(1); open(Screen::Menu); }, {}}, {"Temps", tm, {}, {}},
+            if (mission_ < MISSIONS) items_ = {{"Mission suivante", "", [this] { askMission(mission_ + 1); }, {}}};
+            else items_.clear();
+            for (auto& it : std::vector<Item>{{"Menu", "", [this] { mixer.stopAll(); music_.clear(); loadWorld(1); open(Screen::Menu); }, {}}, {"Temps", tm, {}, {}},
                       {"Précision", s.shots ? pct(float(s.hits) / s.shots) : "-", {}, {}}, {"Tirs à la tête", std::to_string(s.heads), {}, {}}, {"Morts", std::to_string(s.deaths), {}, {}},
-                      {"Honneur", (d > 0 ? "+" : "") + std::to_string(d), {}, {}}};
+                      {"Honneur", (d > 0 ? "+" : "") + std::to_string(d), {}, {}}}) items_.push_back(it);
             break;
         }
         default: break;
@@ -203,6 +225,13 @@ void App::frame(float dt, Quat raw) {
             f.plainScreen = true;
             learnFrame(f);
             break;
+        case Screen::Loading: {
+            f.plainScreen = true;
+            Quat q = Quat::yaw(hudYaw_);
+            renderer.text(f.ui, "Chargement...", f.eye + q.forward() * 2.5f, q, 0.09f, GOLD, 1);
+            if (++loadFrames_ > 3) startMission(wanted_);
+            break;
+        }
         case Screen::Fit:
             f.plainScreen = true;
             fitFrame(f);
@@ -237,7 +266,8 @@ void App::learnFrame(FrameInput& f) {
     line("Appuie sur le bouton pour :", 0.27f, 0.05f, CREAM);
     line(actionLabel(input.learningAction()), 0.08f, 0.10f, GOLD);
     line(input.duplicateRefused() ? "Ce bouton est déjà utilisé, choisis-en un autre" : "Il manque un bouton ? Attends " + std::to_string(int(std::ceil(input.learnTimeLeft()))) + " s pour passer", -0.14f, 0.042f, input.duplicateRefused() ? RED : DIM);
-    line("Étape " + std::to_string(int(input.learningAction()) + 1) + " sur " + std::to_string(ACTIONS), -0.32f, 0.04f, DIM);
+    int step = int(input.learningAction());
+    line(step < 6 ? "Bouton " + std::to_string(step + 1) + " sur 6" : "Joystick : direction " + std::to_string(step - 5) + " sur 4", -0.32f, 0.045f, CREAM);
     if (!input.lastSignal().empty()) line("Dernier signal reçu : " + input.lastSignal(), -0.44f, 0.036f, DIM);
 }
 
@@ -306,7 +336,7 @@ void App::gameFrame(FrameInput& f, float dt) {
     events();
     mixer.setSlow(world.focus ? 0.55f : 1);
     scene(f, dt * world.timeScale());
-    if (world.duel == DuelPhase::None || !world.holstered) weaponModel(f, dt);
+    if (world.armed() && world.cardLeft <= 0 && (world.duel == DuelPhase::None || !world.holstered)) weaponModel(f, dt);
     hud(f, dt);
     f.fade = world.fade;
     f.focus = world.focus;
@@ -314,7 +344,8 @@ void App::gameFrame(FrameInput& f, float dt) {
     f.hurtAngle = std::remainder(head_.heading() - world.hurtYaw, 2 * PI);
     f.lowHealth = clampf((0.45f - world.health) / 0.45f, 0, 1) * (0.75f + 0.25f * std::sin(time_ * 6));
     if (world.finished && world.fade >= 1) {
-        settings.honor = world.honor;
+        settings.honorBy[mission_ - 1] = world.honor - honorBefore_;
+        settings.flags = world.flags;
         settings.unlocked = std::max(settings.unlocked, std::min(MISSIONS, mission_ + 1));
         settings.sanitize();
         save();
@@ -349,6 +380,9 @@ void App::events() {
             case Ev::ImpactDirt: at("impact_dirt", e, 0.7f); break;
             case Ev::ImpactBody: at("impact_body", e, 1.0f); hitMark_ = 1; break;
             case Ev::Glass: at("glass", e, 1.0f); hitMark_ = 1; break;
+            case Ev::Rope: at("impact_wood", e, 1.2f); at("creak", e, 1.2f); hitMark_ = 1; break;
+            case Ev::Use: self("pickup", 1); haptics_.push_back({30, 160}); break;
+            case Ev::Blast: at("explosion", e, 3.0f, 0.6f); haptics_.push_back({350, 255}); break;
             case Ev::Whiz: at("whiz", e, 0.9f, 0); break;
             case Ev::Hurt: self("hurt", 1); haptics_.push_back({160, 255}); break;
             case Ev::Death: self("death", 1); haptics_.push_back({500, 200}); break;
@@ -375,32 +409,56 @@ void App::events() {
 
 void App::scene(FrameInput& f, float dt) {
     fx_.step(dt);
-    f.items = props_;
+    f.items.clear();
+    size_t fixed = world.mission.scene.size();
+    for (size_t i = 0; i < props_.size(); i++) if (i < fixed || !world.hidden.count(world.mission.props[i - fixed].model)) f.items.push_back(props_[i]);
+    if (!passing_.empty()) {  // the train stands still and the country runs past it
+        float L = world.mission.period, at = settings.movingScenery ? std::fmod(world.clock * world.mission.scroll, L) : 0;
+        for (auto& p : passing_) for (int k = -2; k <= 1; k++) {
+            DrawItem d = p;
+            d.model.m[14] += at + k * L;
+            if (d.mesh && d.model.m[14] > -260 && d.model.m[14] < 160) f.items.push_back(d);
+        }
+    }
     float flick = 0.8f + 0.2f * std::sin(time_ * 11) * std::sin(time_ * 7.3f) + 0.1f * std::sin(time_ * 23);
     std::vector<Light> lights;
-    for (auto& l : lamps_) lights.push_back({l, 9, Vec3{9, 5.2f, 2.2f}});
+    for (auto& l : lamps_) lights.push_back(l);
     for (auto& l : fires_) { lights.push_back({l.pos + Vec3{0, l.size * 0.9f, 0}, 17, Vec3{34, 14, 4} * (flick * l.size)}); if (dt > 0) fx_.burn(l.pos, l.size, dt); }
     std::sort(lights.begin(), lights.end(), [&](auto& a, auto& b) { return len(a.pos - f.eye) < len(b.pos - f.eye); });
     if (lights.size() > 5) lights.resize(5);
+    if (fx_.blast() > 0.02f) lights.insert(lights.begin(), {fx_.blastAt() + Vec3{0, 1, 0}, 40, Vec3{260, 150, 60} * fx_.blast()});
+    if (world.mission.weather == "rain") {
+        fx_.rain(f.fx, f.eye, time_, head_);
+        if ((thunder_ -= dt) < 0) { thunder_ = 9 + float(rand() % 1000) / 90; mixer.play("thunder", {{}, 0.9f, 0.85f + float(rand() % 100) / 330, false}); }
+        if (thunder_ > 0 && thunder_ < 0.35f && int(thunder_ * 22) % 3 != 1) lights.insert(lights.begin(), {f.eye + Vec3{14, 26, -20}, 130, Vec3{2600, 3000, 3900}});
+    }
+    if (world.mission.weather == "dust") fx_.dust(f.eye, dt);
+    if (world.mission.weather == "train") fx_.locomotive({0, 5.4f, -66}, dt);
     if (world.flash > 0.05f && screen_ == Screen::Game) lights.insert(lights.begin(), {f.eye + head_.forward() * 0.9f, 14, Vec3{30, 19, 9} * world.flash});
     f.lights = lights;
 
+    if (lights.size() > 6) lights.resize(6);
+    f.lights = lights;
     static std::array<Mat4, BONES> bones[32];
     size_t nb = 0;
     for (auto& e : world.enemies) {
         if (nb >= 32) break;
-        static const char* KIND[] = {"bandit_a", "bandit_b", "bandit_c"};
-        const char* body = e.name == "Tom" ? "tom" : e.kind == "boss" ? "brandt" : KIND[e.id % 3];
+        static const char* KIND[] = {"bandit_a", "bandit_b", "bandit_c", "bandit_d", "bandit_e"};
+        const std::string body = e.body.empty() ? KIND[e.id % 5] : e.body;
         bones[nb] = skinMatrices(e.pose);
         f.items.push_back({renderer.mesh(body), Mat4::trs(e.pos, {}), &bones[nb++]});
-        bool gun = e.kind != "npc" && (e.alive() ? e.state != EnemyState::Wounded && !(e.state == EnemyState::Duel && e.draw < 0.2f) : e.doll.age < 0.25f);
+        bool gun = e.kind != "npc" && e.kind != "gatling" && (e.alive() ? e.state != EnemyState::Wounded && !(e.state == EnemyState::Duel && e.draw < 0.2f) : e.doll.age < 0.25f);
         if (gun) {
             Vec3 w = e.pose.p[J_WRR], h = e.pose.p[J_HAR], d = norm(h - w), r = norm(cross(d, std::fabs(d.y) > 0.9f ? Quat::yaw(e.yaw).forward() * (d.y < 0 ? 1.f : -1.f) : Vec3{0, 1, 0})), u = cross(r, d);
-            const char* g = e.kind == "rifle" ? "carbine" : e.kind == "shotgun" ? "shotgun" : "revolver";
+            const char* g = e.kind == "rifle" || e.kind == "ally" ? "carbine" : e.kind == "shotgun" ? "shotgun" : "revolver";
             f.items.push_back({renderer.mesh(g), Mat4::basis(r, u, -d, lerp(w, h, 0.55f) - u * 0.02f)});
         }
     }
-    for (auto& t : world.targets) if (!t.broken) f.items.push_back({renderer.mesh("bottle"), Mat4::trs(t.pos, {})});
+    for (auto& t : world.targets) {
+        if (t.broken || t.kind == "none") continue;
+        f.items.push_back({renderer.mesh(t.kind == "powder" ? "powder" : t.kind == "rope" ? "ropeknot" : t.kind == "lock" ? "padlock" : "bottle"), Mat4::trs(t.pos, {})});
+    }
+    if (world.usable.active && world.usable.model != "-") f.items.push_back({renderer.mesh(world.usable.model), Mat4::trs(world.usable.pos, {})});
 
     fx_.build(f.fx, head_, f.eye, world);
     for (auto& l : fires_) {
@@ -412,7 +470,7 @@ void App::scene(FrameInput& f, float dt) {
         }
         Renderer::quad(f.fx, l.pos + Vec3{0, l.size, 0}, head_.right() * (l.size * 2.6f), head_.up() * (l.size * 2.6f), {0.55f, 0.2f, 0.05f, 0.30f * flick}, 4);
     }
-    for (auto& l : lamps_) Renderer::quad(f.fx, l, head_.right() * 0.55f, head_.up() * 0.55f, {1, 0.6f, 0.25f, 0.5f}, 4);
+    for (auto& l : glows_) Renderer::quad(f.fx, l, head_.right() * 0.55f, head_.up() * 0.55f, {1, 0.6f, 0.25f, 0.5f}, 4);
 }
 
 void App::weaponModel(FrameInput& f, float dt) {
@@ -445,10 +503,13 @@ void App::hud(FrameInput& f, float dt) {
         Vec3 c = f.eye + q.forward() * 3.f;
         float a = smooth(std::fmin(card_, 5 - card_) * 1.5f);
         if (card_ > 1.2f) { f.plainScreen = true; f.fx.clear(); w.fade = 0; }
+        renderer.text(f.ui, "Chapitre " + std::to_string((mission_ - 1) / 3 + 1) + " : " + CHAPTERS[(mission_ - 1) / 3], c + Vec3{0, 0.46f, 0}, q, 0.07f, {DIM.r, DIM.g, DIM.b, a}, 0);
         renderer.text(f.ui, "MISSION " + std::to_string(mission_), c + Vec3{0, 0.25f, 0}, q, 0.08f, {CREAM.r, CREAM.g, CREAM.b, a}, 0);
         renderer.text(f.ui, w.mission.title, c, q, 0.16f, {GOLD.r, GOLD.g, GOLD.b, a}, 1);
     }
-    if (card_ <= 1.2f && !w.dead) {
+    if (w.cardLeft > 0) { storyCard(f); return; }
+    if (card_ <= 1.2f && !w.dead && !w.armed()) Renderer::quad(f.ui, f.eye + d * 2.f, r * 0.008f, u * 0.008f, {1, 0.95f, 0.8f, 0.8f}, 3);
+    if (card_ <= 1.2f && !w.dead && w.armed()) {
         // Reticle drawn at the depth of what is aimed at, so that both eyes agree
         auto h = w.raycast(f.eye, d, 0.004f);
         float t = clampf(h.t, 1.2f, 60);
@@ -507,11 +568,24 @@ void App::hud(FrameInput& f, float dt) {
         renderer.text(f.ui, w.choiceSpare, p + Vec3{0, 0.05f, 0}, q, 0.056f, {0.7f, 0.85f, 1, 1});
         renderer.text(f.ui, w.choiceKill, p + Vec3{0, -0.10f, 0}, q, 0.056f, RED);
     }
+    if (w.countdown > 0) {
+        char b[16]; snprintf(b, sizeof b, "%d:%02d", int(w.countdown) / 60, int(w.countdown) % 60);
+        renderer.text(f.ui, b, c + Vec3{0, 0.62f, 0}, q, 0.11f, w.countdown < 15 ? RED : GOLD, 1);
+    }
+    if (w.usable.active && card_ <= 0 && !w.dead) {
+        Vec3 p = w.usable.pos, to = p - f.eye;
+        float dist = len(to), s = std::fmax(0.05f, dist * 0.035f);
+        bool on = w.gazeOnUsable(head_);
+        Quat fq = Quat::yaw(std::atan2(-to.x, -to.z));
+        Renderer::quad(f.ui, p, fq.right() * s, {0, s, 0}, on ? Color{1, 1, 0.8f, 1} : GOLD, 2, 1);
+        renderer.text(f.ui, w.usable.label, p + Vec3{0, s * 1.5f, 0}, fq, dist * 0.028f, on ? Color{1, 1, 0.9f, 1} : CREAM);
+        if (on) renderer.text(f.ui, "Gâchette du haut", p - Vec3{0, s * 1.5f + dist * 0.024f, 0}, fq, dist * 0.022f, GOLD);
+        float side = std::remainder(std::atan2(-to.x, -to.z) - head_.heading(), 2 * PI);
+        if (std::fabs(side) > rad(38)) renderer.text(f.ui, side > 0 ? "‹" : "›", f.eye + d * 2.f + r * (side > 0 ? -0.85f : 0.85f), head_, 0.16f, GOLD);
+    }
     if (w.travelTo >= 0 && w.travelTo != w.nodeId && !w.hostiles() && card_ <= 0) {
         // Points at the next step of the way, not at the final cover
-        int next = w.travelTo;
-        auto* here = w.mission.node(w.nodeId);
-        if (std::find(here->links.begin(), here->links.end(), next) == here->links.end() && !here->links.empty()) next = here->links[0];
+        int next = w.mission.next(w.nodeId, w.travelTo);
         Vec3 p = w.mission.node(next)->pos + Vec3{0, 1.15f + 0.06f * std::sin(time_ * 3), 0}, to = p - f.eye;
         float dist = len(to), s = std::fmax(0.12f, dist * 0.022f);
         Quat fq = Quat::yaw(std::atan2(-to.x, -to.z));
@@ -524,7 +598,19 @@ void App::hud(FrameInput& f, float dt) {
     if (w.dead) renderer.text(f.ui, "TU ES TOMBÉ", f.eye + d * 2.5f, head_, 0.12f, RED, 1);
 }
 
+void App::storyCard(FrameInput& f) {
+    Quat q = Quat::yaw(hudYaw_);
+    Vec3 c = f.eye + q.forward() * 3.f;
+    f.plainScreen = true; f.fx.clear(); f.ui.clear();
+    world.fade = 0;
+    float a = smooth(std::fmin(world.cardLeft, 1.f));
+    renderer.text(f.ui, world.cardTitle, c + Vec3{0, 0.42f, 0}, q, 0.13f, {GOLD.r, GOLD.g, GOLD.b, a}, 1);
+    float y = 0.14f;
+    for (auto& l : wrapText(renderer, world.cardText, 0.075f, 2.5f)) { renderer.text(f.ui, l, c + Vec3{0, y, 0}, q, 0.075f, {CREAM.r, CREAM.g, CREAM.b, a}); y -= 0.13f; }
+}
+
 void App::adaptQuality(float dt) {
+    if (screen_ == Screen::Loading) return;
     // Lowers the resolution when frames are late or the phone is hot, and raises it back slowly.
     if (dt <= 0) return;
     float cap = thermal_ >= 3 ? 0.65f : thermal_ == 2 ? 0.8f : 1.f;

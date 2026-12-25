@@ -26,11 +26,11 @@ public:
     void setSlow(float rate) { slow_ = rate; }   // slow motion lowers the pitch of effects
     void render(float* out, int frames);          // interleaved stereo
 
-    // "ADP1", u32 rate, u32 channels, u32 samples per channel, then 4-bit IMA ADPCM, channels one after the other
+    // "ADP1", u32 rate (voices and long loops are stored at a lower one), u32 channels, u32 samples per channel, then 4-bit IMA ADPCM, channels one after the other
     static std::vector<float> decode(const Bytes& b, int& channels);
 
 private:
-    struct Clip { std::vector<float> data; int channels = 1; int frames = 0; };
+    struct Clip { std::vector<float> data; int channels = 1; int frames = 0; float step = 1; };
     struct Cmd { enum Type { Start, StopMusic, StopVoices, StopAll } type; int clip; Play p; };
     struct Voice { const Clip* clip = nullptr; Play p; double at = 0; float gl = 0, gr = 0, lp[2]{}, fade = 1, fadeStep = 0; bool fresh = true; };
     int clip(const std::string& name);
@@ -38,7 +38,7 @@ private:
 
     AssetReader read_;
     std::map<std::string, int> index_;
-    std::array<Clip, 160> clips_;   // fixed storage: the audio thread keeps pointers into it
+    std::array<Clip, 480> clips_;   // fixed storage: the audio thread keeps pointers into it
     int clipCount_ = 0;
     std::array<Cmd, 256> ring_;
     std::atomic<unsigned> head_{0}, tail_{0};

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include "../app/src/main/cpp/app/app.h"
+#include "bot.h"
 
 static Bytes readFile(const std::string& n) {
     std::ifstream f(std::string(ASSETS) + "/" + n, std::ios::binary);
@@ -13,7 +14,6 @@ static Bytes readFile(const std::string& n) {
     std::string t = s.str();
     return {t.begin(), t.end()};
 }
-static Quat lookAt(Vec3 from, Vec3 to) { Vec3 d = norm(to - from); return Quat::yaw(std::atan2(-d.x, -d.z)) * Quat::pitch(std::asin(d.y)); }
 
 int main(int argc, char** argv) {
     std::string out = argc > 1 ? argv[1] : "shot.ppm", what = argc > 2 ? argv[2] : "menu";
@@ -31,7 +31,9 @@ int main(int argc, char** argv) {
     if (!eglMakeCurrent(d, s, s, c)) { puts("EGL"); return 2; }
 
     App app;
-    app.start(readFile, what == "learn" ? "" : "setup=1\n");
+    app.start(readFile, what == "learn" ? "" : "setup=1\nunlocked=12\n");
+    int number = 1;  // "m05:play:..." chooses the mission
+    if (what.size() > 4 && what[0] == 'm' && isdigit(what[1]) && what[3] == ':') { number = atoi(what.c_str() + 1); what = what.substr(4); }
     app.glCreated();
     ScreenInfo si; si.widthPx = W; si.heightPx = H;
     app.glResized(si);
@@ -48,9 +50,9 @@ int main(int argc, char** argv) {
     if (what == "fit") app.open(Screen::Fit);
     if (what == "pause") { app.startMission(1); app.frame(0.01f, head); app.open(Screen::Pause); }
     const float dt = 1 / 60.f;
-    if (what.rfind("at:", 0) == 0) {  // at:x,y,z,yaw,pitch – the set of mission 1 from any place
+    if (what.rfind("at:", 0) == 0) {  // at:x,y,z,yaw,pitch – the set of the mission from any place
         float a[5] = {}; std::istringstream in(what.substr(3)); std::string v; for (int i = 0; i < 5 && std::getline(in, v, ','); i++) a[i] = atof(v.c_str());
-        app.startMission(1); app.frame(0.01f, head);
+        app.startMission(number); app.frame(0.01f, head);
         FrameInput f; f.items = app.scenery(); f.eye = {a[0], a[1], a[2]}; f.head = Quat::yaw(rad(a[3])) * Quat::pitch(rad(a[4])); f.shadowCentre = f.eye + f.head.forward() * 18;
         app.renderer.draw(f);
     } else if (what.rfind("model:", 0) == 0) {  // model:<name>[,yaw,pitch,distance,height] – turntable view of one asset
@@ -71,44 +73,23 @@ int main(int argc, char** argv) {
         f.shadowCentre = c;
         app.renderer.draw(f);
     } else if (what.rfind("play", 0) == 0) {
-        // Bot: same behaviour as the mission test; "play:<objective text>" stops when that objective shows, then waits <secs>.
-        app.startMission(1);
+        // "play:<objective text>" stops when that objective shows, then waits <secs>. "play:=12" stops at step 12.
+        app.startMission(number);
         std::string stop = what.size() > 5 ? what.substr(5) : "";
         float left = secs;
         app.renderer.idle = true;
         bool reached = false;
-        for (int i = 0; i < 60 * 600; i++) {
+        Bot bot;
+        for (int i = 0; i < 60 * 900; i++) {
             World& w = app.world;
             if (app.screen() == Screen::Result) break;
             reached = reached || (!stop.empty() && w.objective.find(stop) != std::string::npos);
             if (reached && (left -= dt) <= 0) break;
-            Vec3 eye = w.eye(), look = eye + Vec3{0, 0, -5};
-            const Enemy* foe = nullptr; float best = 1e9f;
-            for (auto& e : w.enemies) {
-                if (!e.alive() || e.kind == "npc" || (!e.hostile() && !w.choosing)) continue;
-                Vec3 t = lerp(e.pose.p[J_CHEST], e.pose.p[J_NECK], 0.7f), from = eye; from.y = 1.62f;
-                float sc = len(t - from) + (w.raycast(from, norm(t - from), 0).enemy < 0 ? 1000 : 0);
-                if (sc < best) { best = sc; foe = &e; }
-            }
-            bool vis = foe && best < 1000, fire = false, cover = false;
-            if (foe) look = lerp(foe->pose.p[J_CHEST], foe->pose.p[J_NECK], 0.7f);
-            else for (auto& t : w.targets) if (!t.broken) { look = t.pos + Vec3{0, .12f, 0}; vis = true; break; }
-            if (!foe && !vis) for (auto& e : w.enemies) if (e.name == w.speaker && e.alive()) look = e.pose.p[J_NECK];
-            if (w.travelTo >= 0 && !foe && w.travelTo != w.nodeId) {
-                int go = w.travelTo; auto* h = w.mission.node(w.nodeId);
-                if (std::find(h->links.begin(), h->links.end(), go) == h->links.end()) go = h->links[0];
-                look = w.mission.node(go)->pos + Vec3{0, 1.2f, 0};
-                if (i % 20 == 0) { app.input.rawAxis(1, -1); app.input.rawAxis(1, 0); }
-            }
-            head = nlerp(head, lookAt(eye, look), 0.25f);
-            if (w.duel == DuelPhase::Draw) fire = i % 6 == 0;
-            else if (w.duel == DuelPhase::Stare) {}
-            else if (w.choosing) cover = i % 60 == 0;
-            else if (vis && i % 24 == 0 && w.health > 0.6f) fire = true;
-            else if (!vis && !w.covered && w.hostiles() && i % 30 == 0) cover = true;
-            if (w.stand > 0 && w.health < 0.45f && !w.covered) cover = true;
-            if (fire) { app.input.rawKey(SRC_KEY, 103, true); app.input.rawKey(SRC_KEY, 103, false); }
-            if (cover) { app.input.rawKey(SRC_KEY, 102, true); app.input.rawKey(SRC_KEY, 102, false); }
+            Controls c = bot.think(w, dt);
+            head = bot.head;
+            auto key = [&](bool on, int code) { if (on) { app.input.rawKey(SRC_KEY, code, true); app.input.rawKey(SRC_KEY, code, false); } };
+            key(c.fire, 103); key(c.cover, 102);
+            if (c.moveY) { app.input.rawAxis(1, -1); app.input.rawAxis(1, 0); }
             app.frame(dt, head);
         }
         app.renderer.idle = false;

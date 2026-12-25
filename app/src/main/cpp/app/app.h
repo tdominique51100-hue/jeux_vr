@@ -8,7 +8,7 @@
 #include "../render/renderer.h"
 
 struct Haptic { int ms, amplitude; };
-enum class Screen { Learn, Fit, Menu, Missions, Options, Game, Pause, Result };
+enum class Screen { Learn, Fit, Menu, Missions, Options, Game, Pause, Result, Loading };
 
 // Glue between the rules, the picture, the sound and the platform. Everything here runs on the GL thread.
 class App {
@@ -34,6 +34,7 @@ public:
     Screen screen() const { return screen_; }
     void open(Screen s);
     void startMission(int number);
+    void askMission(int number) { wanted_ = number; loadFrames_ = 0; open(Screen::Loading); }  // shows a message while the files load
     std::string diagnostics;
 
 private:
@@ -63,9 +64,14 @@ private:
     int selected_ = 0, mission_ = 1, thermal_ = 0, honorBefore_ = 0;
     bool save_ = false, recenter_ = true, glReady_ = false;
     std::vector<std::string> titles_;
-    std::vector<DrawItem> props_;
+    std::vector<DrawItem> props_;      // fixed scenery, then the mission's props in their order
+    std::vector<DrawItem> passing_;
     struct Fire { Vec3 pos; float size; };
     std::vector<Fire> fires_;
-    std::vector<Vec3> lamps_;
+    std::vector<Light> lamps_;
+    std::vector<Vec3> glows_;
+    void storyCard(FrameInput& f);
+    int wanted_ = 1, loadFrames_ = 0;
+    float thunder_ = 6;
     Fx fx_;
 };

@@ -12,9 +12,9 @@ const FloatField FLOATS[] = {
     {"scale", &Settings::imageScale, 0.7f, 1.2f}, {"k1", &Settings::k1, 0, 0.6f}, {"k2", &Settings::k2, 0, 0.6f},
     {"volume", &Settings::volume, 0, 1}, {"music", &Settings::music, 0, 1}};
 struct IntField { const char* name; int Settings::*p; int lo, hi; };
-const IntField INTS[] = {{"difficulty", &Settings::difficulty, 0, 2}, {"unlocked", &Settings::unlocked, 1, 12}, {"honor", &Settings::honor, -20, 20}};
+const IntField INTS[] = {{"difficulty", &Settings::difficulty, 0, 2}, {"unlocked", &Settings::unlocked, 1, 12}};
 struct BoolField { const char* name; bool Settings::*p; };
-const BoolField BOOLS[] = {{"assist", &Settings::aimAssist}, {"subs", &Settings::subtitles}, {"setup", &Settings::setupDone}};
+const BoolField BOOLS[] = {{"assist", &Settings::aimAssist}, {"subs", &Settings::subtitles}, {"setup", &Settings::setupDone}, {"moving", &Settings::movingScenery}};
 }
 
 void Settings::sanitize() {
@@ -24,6 +24,7 @@ void Settings::sanitize() {
         v = std::isfinite(v) ? std::fmin(std::fmax(v, f.lo), f.hi) : d.*f.p;
     }
     for (auto& f : INTS) this->*f.p = std::min(std::max(this->*f.p, f.lo), f.hi);
+    for (int& h : honorBy) h = std::min(std::max(h, -9), 9);
 }
 
 std::string Settings::serialize() const {
@@ -33,6 +34,8 @@ std::string Settings::serialize() const {
     for (auto& f : INTS) o << f.name << '=' << this->*f.p << '\n';
     for (auto& f : BOOLS) o << f.name << '=' << (this->*f.p ? 1 : 0) << '\n';
     for (int i = 0; i < ACTIONS; i++) o << "bind" << i << '=' << bindings[i].source << ',' << bindings[i].code << '\n';
+    for (int i = 0; i < 12; i++) o << "honor" << i + 1 << '=' << honorBy[i] << '\n';
+    for (auto& f : flags) o << "flag_" << f << "=1\n";
     return o.str();
 }
 
@@ -51,7 +54,10 @@ Settings Settings::parse(const std::string& text) {
         for (auto& f : FLOATS) if (k == f.name) s.*f.p = num;
         for (auto& f : INTS) if (k == f.name) s.*f.p = int(num);
         for (auto& f : BOOLS) if (k == f.name) s.*f.p = num != 0;
+        if (k == "honor") s.honorBy[0] = int(num);  // version 0.1 kept a single total
+        if (k.rfind("flag_", 0) == 0 && k.size() < 24 && num != 0) s.flags.insert(k.substr(5));
         int i, a, c;
+        if (sscanf(line.c_str(), "honor%d=", &i) == 1 && i >= 1 && i <= 12) s.honorBy[i - 1] = int(num);
         if (sscanf(line.c_str(), "bind%d=%d,%d", &i, &a, &c) == 3 && i >= 0 && i < ACTIONS && a >= SRC_NONE && a <= SRC_AXIS_NEG) s.bindings[i] = {a, c};
     }
     s.sanitize();

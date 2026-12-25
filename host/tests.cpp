@@ -3,7 +3,7 @@
 #include <fstream>
 #include <sstream>
 #include "../app/src/main/cpp/core/lens.h"
-#include "../app/src/main/cpp/game/world.h"
+#include "bot.h"
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fails++; printf("  ÉCHEC %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -18,11 +18,6 @@ static World arena(const std::string& script, int difficulty = 1) {
     w.load(parsed("title|t\nprop|crates_cover|0|-0.9|0\nnode|0|0|0|0|1\nnode|1|0|-8|0|0\ncover|1|0|0|-12|low\ncover|2|9|0|-1|low\n" + script + "\nend"), s, 7);
     return w;
 }
-static Quat lookAt(Vec3 from, Vec3 to) {
-    Vec3 d = norm(to - from);
-    return Quat::yaw(std::atan2(-d.x, -d.z)) * Quat::pitch(std::asin(d.y));
-}
-
 static void math() {
     Quat q = normalize(Quat::yaw(0.7f) * Quat::pitch(-0.4f));
     Vec3 v = q.conj().rot(q.rot({1, 2, 3}));
@@ -50,9 +45,10 @@ static void lens() {
     }
 }
 static void settings() {
-    Settings s; s.ipdMm = 61.5f; s.honor = -3; s.bindings[0] = {SRC_MOUSE, 1};
+    Settings s; s.ipdMm = 61.5f; s.honorBy[3] = -3; s.flags = {"brandt"}; s.bindings[0] = {SRC_MOUSE, 1};
     Settings t = Settings::parse(s.serialize());
-    CHECK(t.ipdMm == 61.5f && t.honor == -3 && t.bindings[0] == s.bindings[0]);
+    CHECK(t.ipdMm == 61.5f && t.honorBy[3] == -3 && t.honorWithout(4) == 0 && t.honorWithout(1) == -3 && t.flags.count("brandt") && t.bindings[0] == s.bindings[0]);
+    CHECK(Settings::parse("honor=-4").honorBy[0] == -4);  // file of version 0.1
     t = Settings::parse("ipd=900\nlens=nan\nunlocked=-4\nbind99=1,1\n\x01\xff==\ndifficulty=abc\nscale=");
     CHECK(t.ipdMm == 68 && t.lensDistMm == 42 && t.unlocked == 1 && t.difficulty == 1 && t.imageScale == 1);
 }
@@ -133,72 +129,118 @@ static void ragdoll() {
     auto m = skinMatrices(restPose());
     for (auto& b : m) CHECK(len(b.point({0.3f, 1, 0.1f}) - Vec3{0.3f, 1, 0.1f}) < 1e-3f);  // rest pose = identity
 }
+static void story() {
+    // A powder barrel kills around it, sets off its neighbour and comes back after a death.
+    World w = arena("powder|0.6|0|-12\npowder|1.5|0|-14\nenemy|A|pistol|0|-14|1\nclear|0\nuse|0|1.4|-3|-|prendre\ndisarm\ncountdown|1\nwait|99", 1);
+    CHECK(w.targets.size() == 2);
+    for (int i = 0; i < 240; i++) w.step(DT, {}, {});
+    Controls fire; fire.fire = true;
+    w.covered = false; w.stand = 1;
+    w.step(DT, fire, lookAt(w.eye(), {0.6f, 0.4f, -12}));
+    CHECK(w.targets[0].broken && w.targets[1].broken && !w.hostiles());
+    for (int i = 0; i < 60; i++) w.step(DT, {}, {});
+    CHECK(w.usable.active);
+    int shots = w.stats.shots;
+    w.step(DT, fire, lookAt(w.eye(), {4, 1, -1})); CHECK(w.usable.active);
+    shots = w.stats.shots;
+    w.step(DT, fire, lookAt(w.eye(), {0, 1.4f, -3})); CHECK(!w.usable.active && w.stats.shots == shots);
+    for (int i = 0; i < 30; i++) w.step(DT, fire, {});
+    CHECK(!w.armed() && w.stats.shots == shots);
+    for (int i = 0; i < 60 * 5; i++) w.step(DT, {}, {});
+    CHECK(w.stats.deaths == 1 && w.targets.size() == 2 && !w.targets[0].broken && w.armed());
+    // Friends shoot at the enemy, and nobody can shoot them.
+    World a = arena("enemy|Ami|ally|-3|0|1\nenemy|A|pistol|0|-14|1\nwait|999", 1);
+    a.step(DT, {}, {});
+    for (int i = 0; i < 60 * 60 && a.hostiles(); i++) a.step(DT, {}, {});
+    CHECK(!a.hostiles() && a.enemies[0].alive());
+}
 static void parser() {
     Mission m;
     CHECK(!Mission::parse("node|0|0|0|0|\nbidule|1\nend", m).empty());
     CHECK(!Mission::parse("node|0|0|0|0|5\nend", m).empty());
     CHECK(!Mission::parse("node|0|0|0|0|\nenemy|a|pistol|0|0|3\nend", m).empty());
     CHECK(!Mission::parse("node|0|0|0|0|\nwait|1", m).empty());
+    CHECK(Mission::parse("node|0|0|0|0|1\nnode|1|0|-5|0|0,2\nnode|2|0|-9|0|1|2.5\n?!brandt|wait|1\nend", m).empty());
+    CHECK(m.next(0, 2) == 1 && m.next(1, 2) == 2 && m.next(2, 2) == 2 && m.nodes[2].pos.y == 2.5f && m.steps[0].cond == "!brandt");
 }
 
-// Plays a mission the way a careful human would: look, aim, shoot, reload, move.
-static World play(bool spare, int difficulty, bool earlyShot = false, bool passiveInDuel = false) {
+static std::string file(int n) { char f[32]; snprintf(f, sizeof f, "missions/m%02d.txt", n); return f; }
+static Colliders boxes() { return parseColliders(slurp("colliders.txt") + "\n" + slurp("colliders_sets.txt")); }
+
+static World play(int number, Bot bot, int difficulty, std::set<std::string> flags = {}, int honor = 0, unsigned seed = 11) {
     World w;
-    w.colliders = parseColliders(slurp("colliders.txt"));
-    Settings s; s.difficulty = difficulty;
-    w.load(parsed(slurp("missions/m01.txt")), s, 11 + difficulty);
-    Quat head;
-    int i = 0, foul = 0, stuck = 0, deathsSeen = 0;
-    for (; i < 60 * 60 * 15 && !w.finished; i++) {
-        Controls c;
-        Vec3 eye = w.eye();
-        const Enemy* foe = nullptr;
-        float best = 1e9f;
-        for (auto& e : w.enemies) {
-            if (!e.alive() || e.kind == "npc" || (!e.hostile() && !w.choosing)) continue;
-            Vec3 t = lerp(e.pose.p[J_CHEST], e.pose.p[J_NECK], 0.7f);
-            Vec3 from = eye; from.y = 1.62f;
-            auto h = w.raycast(from, norm(t - from), 0);
-            float score = len(t - from) + (h.enemy < 0 ? 1000 : 0);
-            if (score < best) { best = score; foe = &e; }
-        }
-        Vec3 look = eye + Vec3{0, 0, -5};
-        bool visible = foe && best < 1000;
-        if (foe) look = lerp(foe->pose.p[J_CHEST], foe->pose.p[J_NECK], 0.7f);
-        else for (auto& t : w.targets) if (!t.broken) { look = t.pos + Vec3{0, 0.12f, 0}; visible = true; break; }
-        if (w.travelTo >= 0 && !foe && w.travelTo != w.nodeId) {
-            int go = w.travelTo;
-            for (auto& n : w.mission.nodes) if (n.id == w.nodeId) { bool direct = false; for (int l : n.links) direct |= l == go; if (!direct) go = n.links[0]; }
-            look = w.mission.node(go)->pos + Vec3{0, 1.2f, 0};
-            if (i % 20 == 0) c.moveY = 1;
-        }
-        head = nlerp(head, lookAt(eye, look), 0.25f);
-        if (w.duel == DuelPhase::Stare) { if (earlyShot && !foul) { c.fire = i % 30 == 0; if (c.fire && w.honor < 0) foul = 1; } }
-        else if (w.duel == DuelPhase::Draw) c.fire = !(passiveInDuel && !deathsSeen) && i % 6 == 0;
-        else if (w.choosing) { if (spare) c.cover = i % 60 == 0; else c.fire = i % 60 == 0; }
-        else if (visible && i % 24 == 0) c.fire = true;
-        else if (!visible && !w.covered && i % 30 == 0 && w.hostiles()) c.cover = true;
-        if (w.health < 0.45f && !w.covered) { c.fire = false; c.cover = true; }
-        if (w.health < 0.8f && w.covered) c.fire = false;
-        deathsSeen = w.stats.deaths;
-        w.step(DT, c, head);
-        w.takeEvents();
-        (void)stuck;
+    w.colliders = boxes();
+    std::istringstream v(slurp("voices.txt"));
+    std::string id; float sec;
+    while (v >> id >> sec) w.voiceSeconds[id] = sec;
+    Settings s; s.difficulty = difficulty; s.flags = flags; s.honorBy[number == 1 ? 1 : 0] = honor;
+    w.load(parsed(slurp(file(number))), s, seed + difficulty, number);
+    int i = 0;
+    std::string lines;
+    for (; i < 60 * 60 * 20 && !w.finished; i++) { Controls c = bot.think(w, DT); w.step(DT, c, bot.head); w.takeEvents(); }
+    printf("  m%02d difficulté %d : %.0f s, %d tirs, %d touchés, %d têtes, %d morts, honneur %d, %s\n", number, difficulty, i * DT, w.stats.shots, w.stats.hits, w.stats.heads, w.stats.deaths, w.honor, w.outcome.c_str());
+    if (!w.finished) {
+        printf("  bloqué : objectif « %s », abri %d, vers %d, hostiles %d\n", w.objective.c_str(), w.nodeId, w.travelTo, w.hostiles());
+        for (auto& e : w.enemies) if (e.hostile()) printf("    %s (%s) en %.1f %.1f %.1f, couvert %d, état %d\n", e.name.c_str(), e.kind.c_str(), e.pos.x, e.pos.y, e.pos.z, e.cover, int(e.state));
     }
-    printf("  difficulté %d : %.0f s, %d tirs, %d touchés, %d têtes, %d morts, honneur %d, %s\n", difficulty, i * DT, w.stats.shots, w.stats.hits, w.stats.heads, w.stats.deaths, w.honor, w.outcome.c_str());
-    if (!w.finished) printf("  bloqué : objectif « %s », abri %d, hostiles %d\n", w.objective.c_str(), w.nodeId, w.hostiles());
     return w;
 }
+static Bot bot(bool spare = true, bool early = false, bool passive = false) { Bot b; b.spare = spare; b.earlyShot = early; b.passiveFirstDuel = passive; return b; }
+
 static void mission() {
-    for (int d = 0; d < 3; d++) { World w = play(true, d); CHECK(w.finished && w.outcome == "spared" && w.honor == 3); }
-    World k = play(false, 1); CHECK(k.finished && k.outcome == "executed" && k.honor == -3);
-    World e = play(true, 1, true); CHECK(e.finished && e.honor < 3);
-    World p = play(true, 1, false, true); CHECK(p.finished && p.stats.deaths >= 1);
+    World w = play(1, bot(), 1); CHECK(w.finished && w.outcome == "spared" && w.honor == 3 && w.flags.count("brandt"));
+    World k = play(1, bot(false), 1, {"brandt"}, 2); CHECK(k.finished && k.outcome == "executed" && k.honor == -1 && !k.flags.count("brandt"));
+    World e = play(1, bot(true, true), 1); CHECK(e.finished && e.honor < 3);
+    World p = play(1, bot(true, false, true), 1); CHECK(p.finished && p.stats.deaths >= 1);
+}
+// Every mission can be finished at every difficulty, with either past.
+static void campaign(int first, int last) {
+    for (int n = first; n <= last; n++) {
+        for (int d = 0; d < 3; d++) CHECK(play(n, bot(), d, {"brandt", "moss", "jonas", "drake", "kane"}, 6).finished);
+        CHECK(play(n, bot(false), 1, {}, -6, 23).finished);
+    }
+}
+static bool exists(const std::string& p) { return std::ifstream(std::string(ASSETS) + "/" + p).good(); }
+// Everything a mission names must be in the package.
+static void content() {
+    Colliders col = boxes();
+    std::string voices = slurp("voices.txt");
+    for (int n = 1; n <= 12; n++) {
+        Mission m;
+        std::string err = Mission::parse(slurp(file(n)), m);
+        if (!err.empty()) { printf("  %s : %s\n", file(n).c_str(), err.c_str()); fails++; continue; }
+        auto need = [&](bool ok, const std::string& what) { if (!ok) { printf("  %s : %s\n", file(n).c_str(), what.c_str()); fails++; } };
+        need(exists("env/" + m.env + ".txt"), "ambiance " + m.env);
+        need(exists("audio/" + m.ambience + ".adp"), "son " + m.ambience);
+        std::set<std::string> models(m.scene.begin(), m.scene.end());
+        for (auto& p : m.props) models.insert(p.model);
+        for (auto& p : m.passing) models.insert(p.model);
+        for (auto& c : m.cast) models.insert(c.second.model);
+        for (auto& s : m.steps) {
+            if (s.cmd == Cmd::Use && s.args[3] != "-") models.insert(s.args[3]);
+            if (s.cmd == Cmd::Say) { need(exists("audio/voice_" + s.args[1] + ".adp") && voices.find(s.args[1] + " ") != voices.npos, "voix " + s.args[1]); need(s.args[1].substr(0, 3) == file(n).substr(9, 3), "numéro de voix " + s.args[1]); }
+            if (s.cmd == Cmd::Music) need(exists("audio/music_" + s.args[0] + ".adp"), "musique " + s.args[0]);
+            if ((s.cmd == Cmd::Enemy && (s.args[1] == "npc" || s.args[1] == "ally" || s.args[1] == "wounded")) || s.cmd == Cmd::Duel) need(m.cast.count(s.args[0]), "personnage sans modèle : " + s.args[0]);
+            if (s.cmd == Cmd::Hide || s.cmd == Cmd::Show) { bool found = false; for (auto& p : m.props) found = found || p.model == s.args[0]; need(found, "décor absent " + s.args[0]); }
+        }
+        models.erase("burning");
+        for (auto& x : models) need(exists("models/" + x + ".msh"), "modèle " + x);
+        // Nobody starts inside a wall, and crouching at a cover puts something solid in front of the player.
+        World w; w.colliders = col; w.load(m, Settings(), 1, n);
+        for (auto& nd : m.nodes) {
+            Vec3 eye = nd.pos + Vec3{0, 1.62f, 0};
+            float open = 0;
+            for (int a = 0; a < 16; a++) open += w.raycast(eye, Quat::yaw(a * PI / 8).forward(), 0).t > 0.35f;
+            need(open >= 12, "abri " + std::to_string(nd.id) + " : joueur dans un mur");
+        }
+    }
 }
 
 int main(int argc, char** argv) {
     struct { const char* n; void (*f)(); } T[] = {{"math", math}, {"lens", lens}, {"settings", settings}, {"input", input}, {"weapons", weapons}, {"cover", cover},
-                                                {"timing", timing}, {"ragdoll", ragdoll}, {"parser", parser}, {"mission", mission}};
+                                                {"timing", timing}, {"ragdoll", ragdoll}, {"story", story}, {"parser", parser}, {"mission", mission}, {"content", content},
+                                                {"chapter1", [] { campaign(2, 3); }}, {"chapter2", [] { campaign(4, 6); }}, {"chapter3", [] { campaign(7, 9); }}, {"chapter4", [] { campaign(10, 12); }}};
+    if (argc > 2) { campaign(atoi(argv[2]), atoi(argv[2])); return fails != 0; }  // tests mission <n>
     for (auto& t : T) if (argc < 2 || !strcmp(argv[1], t.n)) { int b = fails; t.f(); printf("%s %s\n", fails == b ? "ok   " : "ÉCHEC", t.n); }
     return fails != 0;
 }

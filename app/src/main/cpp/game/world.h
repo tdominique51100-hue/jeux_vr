@@ -15,13 +15,13 @@ struct WeaponSpec {
 const WeaponSpec& spec(Weapon);
 
 enum class Ev { ShotPlayer, ShotEnemy, Empty, ReloadRound, ReloadDone, Swap, ImpactWood, ImpactStone, ImpactMetal, ImpactDirt, ImpactBody, Glass,
-                Whiz, Hurt, Death, Say, Bell, FocusOn, FocusOff, Travel, Music, Heartbeat, Tick, EnemyDown };
+                Whiz, Hurt, Death, Say, Bell, FocusOn, FocusOff, Travel, Music, Heartbeat, Tick, EnemyDown, Blast, Use, Rope };
 struct Event { Ev type; Vec3 pos, dir; int value = 0; std::string text; };
 
 enum class EnemyState { Run, Hidden, Rise, Aim, Lower, Stagger, Dead, Duel, Wounded, Wait };
 struct Enemy {
     int id = 0;
-    std::string name, kind;     // kind: pistol, rifle, shotgun, boss, npc
+    std::string name, kind, body, stance;     // kind: pistol, rifle, shotgun, gatling, boss, npc, ally
     Vec3 pos, target;
     float yaw = 0, health = 1, timer = 0, expose = 0, aim = 0, recoil = 0, flinch = 0, walk = 0, speed = 0, draw = 0, breath = 0;
     int shotsLeft = 0, shotsFired = 0, cover = -1;
@@ -30,10 +30,18 @@ struct Enemy {
     Ragdoll doll;
     Pose pose;
     bool alive() const { return state != EnemyState::Dead; }
-    bool hostile() const { return alive() && kind != "npc" && state != EnemyState::Wounded; }
-    bool longGun() const { return kind == "rifle" || kind == "shotgun"; }
+    bool hostile() const { return alive() && !friendly() && state != EnemyState::Wounded; }
+    bool friendly() const { return kind == "npc" || kind == "ally"; }
+    bool longGun() const { return kind == "rifle" || kind == "shotgun" || kind == "ally"; }
+    int foe = -1;               // ally: id of the enemy it aims at
+    float ground = 0;           // where the body lands
 };
-struct Target { Vec3 pos; bool broken = false; };
+struct Target {
+    Vec3 pos; std::string kind = "bottle"; bool needed = true, broken = false;
+    float radius() const { return kind == "powder" ? 0.31f : kind == "bottle" ? 0.05f : 0.13f; }
+    float height() const { return kind == "powder" ? 0.9f : kind == "rope" ? 0.7f : 0.24f; }
+};
+struct Usable { Vec3 pos; std::string model, label; bool active = false; };  // looked at, then "fire"
 struct Tracer { Vec3 a, b; float age = 0; bool enemy = false; };
 
 struct Controls {  // one frame of player intent
@@ -52,7 +60,7 @@ public:
     Colliders colliders;
     std::map<std::string, float> voiceSeconds;
 
-    void load(Mission m, const Settings& s, unsigned seed = 1);
+    void load(Mission m, const Settings& s, unsigned seed = 1, int number = 1);
     void step(float dt, const Controls& c, Quat head);
     std::vector<Event> takeEvents();
 
@@ -81,6 +89,14 @@ public:
     bool choosing = false;
     std::string choiceSpare, choiceKill, outcome;  // outcome: "", "spared", "executed"
     int honor = 0;
+    std::set<std::string> flags;   // choices remembered from one mission to the next
+    std::set<std::string> hidden;  // models taken out of the scenery by the story
+    Usable usable;
+    float countdown = 0, cardLeft = 0;
+    std::string cardTitle, cardText;
+    bool armed() const { return owned[0] || owned[1] || owned[2]; }
+    bool gazeOnUsable(Quat head) const;
+    bool holds(const std::string& cond) const;
     Stats stats;
     float clock = 0;
 
@@ -89,7 +105,7 @@ public:
     int hostiles() const;
 
 private:
-    struct Solid { Box box; Vec3 pos; float yaw; };
+    struct Solid { Box box; Vec3 pos; float yaw, scale; const std::string* model; };
     std::vector<Solid> solids_;
     std::vector<Event> events_;
     Rng rng_;
@@ -98,7 +114,7 @@ private:
     float scriptTimer_ = 0, fireCooldown_ = 0, reloadTimer_ = 0, regenDelay_ = 0, deathTimer_ = 0, duelTimer_ = 0, heart_ = 0, choiceTimer_ = 0, travelTimer_ = -1, focusLock_ = 0;
     int travelNode_ = -1, nextId_ = 1;
     bool duelFoul_ = false;
-    struct Save { size_t script; int node; std::array<int, 3> ammo; std::array<bool, 3> owned; std::set<int> open; int honor; std::string outcome, music, objective; } save_;
+    struct Save { size_t script; int node; std::array<int, 3> ammo; std::array<bool, 3> owned; std::set<int> open; int honor; std::string outcome, music, objective; std::set<std::string> hidden, flags; } save_;
 
     void emit(Ev t, Vec3 p = {}, Vec3 d = {}, int v = 0, std::string s = {}) { events_.push_back({t, p, d, v, std::move(s)}); }
     void runScript(float dt);
@@ -110,6 +126,11 @@ private:
     void playerMove(float dt, const Controls&, Quat head);
     void stepEnemy(Enemy&, float dt);
     void enemyShoot(Enemy&);
+    void allyShoot(Enemy&);
+    void explode(Vec3 at, float radius);
+    void breakTarget(size_t i, Vec3 dir);
+    void resetPowder();
+    void kill(Enemy&, Joint hit, Vec3 impulse);
     void hurtEnemy(Enemy&, const Hit&, Vec3 dir, float dmg);
     void stepDuel(float dt, const Controls&, Quat head);
     void hurt(float dmg, Vec3 from);

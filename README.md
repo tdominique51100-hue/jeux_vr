@@ -11,14 +11,14 @@ Jeu de tir western en réalité virtuelle pour un téléphone Android placé dan
 | Sous la terre | 7. La mine Santa Rita · 8. Le pont de corde · 9. Le duel de midi |
 | Le jugement | 10. L'évasion · 11. L'assaut de Fort Vane · 12. Face à Silas |
 
-Chaque mission terminée ouvre la suivante. Dans Options, « Ouvrir toutes les missions » les rend toutes accessibles, et « Paysage qui défile (train) » fige le décor de la mission 5 si le mouvement te donne la nausée.
+Chaque mission terminée ouvre la suivante. Dans Options, « Ouvrir toutes les missions » les rend toutes accessibles, et « Paysage qui défile (train) » fige le décor de la mission 5 si le mouvement te donne la nausée. « Images par seconde » reste à 60 par défaut pour limiter la chauffe ; 120 est plus fluide mais chauffe davantage.
 
 ## Installer
 
 1. Copie `release/red-hollow-vr.apk` sur le téléphone et ouvre-le. Android demande d'autoriser cette source : accepte.
 2. Dans Paramètres > Affichage > Résolution d'écran, choisis QHD+ : l'image est bien plus nette dans les lentilles.
 3. Associe la manette dans Paramètres > Connexions > Bluetooth, avant de lancer le jeu.
-4. Lance le jeu. Au premier démarrage, il te demande d'appuyer sur chaque bouton, puis de régler l'image dans le casque.
+4. Lance le jeu. Au premier démarrage, il te demande d'appuyer sur A, B, C, D, les deux gâchettes et le joystick, puis de régler l'image dans le casque. La configuration est gardée pour les lancements suivants.
 
 Si un bouton n'est pas reconnu, change la position de l'interrupteur latéral de la manette et recommence avec « Configurer la manette ».
 
@@ -35,7 +35,7 @@ Tout le jeu se joue avec les 6 boutons et le joystick de la manette (A, B, C, D 
 | A | Recharger |
 | B | Changer d'arme |
 | C | Œil de faucon (ralenti) |
-| D | Recentrer la vue ; appui long : pause |
+| D | Pause (le menu permet de recentrer la vue) |
 
 Joue assis ou debout sur place, au milieu d'un espace libre. Arrête-toi si tu te sens mal.
 

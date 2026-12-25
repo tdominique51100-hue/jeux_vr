@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
     if (!eglMakeCurrent(d, s, s, c)) { puts("EGL"); return 2; }
 
     App app;
-    app.start(readFile, what == "learn" ? "" : "setup=1\nunlocked=12\n");
+    app.start(readFile, what == "learn" ? "" : "setup=1\npad=1\nunlocked=12\n");
     int number = 1;  // "m05:play:..." chooses the mission
     if (what.size() > 4 && what[0] == 'm' && isdigit(what[1]) && what[3] == ':') { number = atoi(what.c_str() + 1); what = what.substr(4); }
     app.glCreated();

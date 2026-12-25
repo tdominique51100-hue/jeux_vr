@@ -40,7 +40,7 @@ void App::start(AssetReader r, const std::string& saved) {
     while (n < JOINTS && sk >> rest.p[n].x >> rest.p[n].y >> rest.p[n].z) n++;
     if (n == JOINTS) restPose() = rest;
     loadWorld(1);
-    if (settings.setupDone) open(Screen::Menu);
+    if (settings.padDone) open(Screen::Menu);
     else { open(Screen::Learn); input.beginLearn(); }
 }
 
@@ -164,10 +164,12 @@ void App::buildMenu() {
             auto diff = [this](int d) { settings.difficulty = (settings.difficulty + d + 3) % 3; };
             auto assist = [this](int) { settings.aimAssist = !settings.aimAssist; };
             auto moving = [this](int) { settings.movingScenery = !settings.movingScenery; };
+            auto fast = [this](int) { settings.fast = !settings.fast; };
             auto subs = [this](int) { settings.subtitles = !settings.subtitles; };
             items_ = {{"Difficulté", D[settings.difficulty], [diff] { diff(1); }, diff}, {"Aide à la visée", settings.aimAssist ? "Oui" : "Non", [assist] { assist(1); }, assist},
                       {"Sous-titres", settings.subtitles ? "Oui" : "Non", [subs] { subs(1); }, subs}, {"Volume", pct(settings.volume), {}, slider(&Settings::volume, 0.1f)},
                       {"Musique", pct(settings.music), {}, slider(&Settings::music, 0.1f)}, {"Paysage qui défile (train)", settings.movingScenery ? "Oui" : "Non", [moving] { moving(1); }, moving},
+                      {"Images par seconde", settings.fast ? "120 (chauffe plus)" : "60", [fast] { fast(1); }, fast},
                       {"Ouvrir toutes les missions", settings.unlocked < MISSIONS ? "" : "fait", settings.unlocked < MISSIONS ? std::function<void()>([this] { settings.unlocked = MISSIONS; }) : nullptr, {}}, {"Retour", "", go(Screen::Menu), {}}};
             break;
         }
@@ -180,7 +182,7 @@ void App::buildMenu() {
             break;
         case Screen::Pause:
             title_ = "PAUSE";
-            items_ = {{"Reprendre", "", [this] { noticeLeft_ = 0; open(Screen::Game); }, {}}, {"Recommencer la mission", "", [this] { askMission(mission_); }, {}},
+            items_ = {{"Reprendre", "", [this] { noticeLeft_ = 0; open(Screen::Game); }, {}}, {"Recentrer la vue", "", [this] { recenter_ = true; }, {}}, {"Recommencer la mission", "", [this] { askMission(mission_); }, {}},
                       {"Régler le casque", "", go(Screen::Fit), {}}, {"Quitter la mission", "", [this] { mixer.stopAll(); music_.clear(); loadWorld(1); open(Screen::Menu); }, {}}};
             break;
         case Screen::Result: {
@@ -209,7 +211,7 @@ void App::frame(float dt, Quat raw) {
     grace_ -= dt;
     raw = normalize(raw);
     input.tick(dt);
-    if (input.shortRecenter() || recenter_) { yaw0_ = raw.heading(); recenter_ = false; hudYaw_ = 0; gun_ = {}; }
+    if (recenter_) { yaw0_ = raw.heading(); recenter_ = false; hudYaw_ = 0; gun_ = {}; }
     head_ = Quat::yaw(-yaw0_) * raw;
     adaptQuality(dt);
 
@@ -253,9 +255,9 @@ void App::frame(float dt, Quat raw) {
 }
 
 void App::learnFrame(FrameInput& f) {
+    if (input.pauseRequested()) input.cancelLearn();  // the phone's own back key
     if (!input.learning()) {
-        settings.bindings = input.bindings;
-        save();
+        if (input.learnSucceeded()) { settings.bindings = input.bindings; settings.padDone = true; save(); }  // kept from now on
         open(settings.setupDone ? Screen::Menu : Screen::Fit);
         return;
     }
@@ -263,11 +265,12 @@ void App::learnFrame(FrameInput& f) {
     Vec3 c = f.eye + q.forward() * 2.4f;
     auto line = [&](const std::string& s, float y, float size, Color col, int font = 0) { renderer.text(f.ui, s, c + Vec3{0, y, 0}, q, size, col, font); };
     line("CONFIGURATION DE LA MANETTE", 0.52f, 0.055f, GOLD, 1);
-    line("Appuie sur le bouton pour :", 0.27f, 0.05f, CREAM);
-    line(actionLabel(input.learningAction()), 0.08f, 0.10f, GOLD);
-    line(input.duplicateRefused() ? "Ce bouton est déjà utilisé, choisis-en un autre" : "Il manque un bouton ? Attends " + std::to_string(int(std::ceil(input.learnTimeLeft()))) + " s pour passer", -0.14f, 0.042f, input.duplicateRefused() ? RED : DIM);
-    int step = int(input.learningAction());
-    line(step < 6 ? "Bouton " + std::to_string(step + 1) + " sur 6" : "Joystick : direction " + std::to_string(step - 5) + " sur 4", -0.32f, 0.045f, CREAM);
+    line(int(input.learningAction()) < 6 ? "Appuie sur :" : "Pousse le :", 0.27f, 0.05f, CREAM);
+    line(buttonLabel(input.learningAction()), 0.09f, 0.10f, GOLD);
+    line(int(input.learningAction()) < 6 ? "Il servira à : " + std::string(actionLabel(input.learningAction())) : "Il servira à courir d'abri en abri", -0.03f, 0.045f, CREAM);
+    line(input.duplicateRefused() ? "Ce bouton est déjà utilisé, choisis-en un autre" : !input.learnStarted() ? "Prends ton temps : la configuration est gardée ensuite" : "Il manque un bouton ? Attends " + std::to_string(int(std::ceil(input.learnTimeLeft()))) + " s pour passer", -0.17f, 0.042f, input.duplicateRefused() ? RED : DIM);
+    int step = input.learnStep();
+    line(step < 6 ? "Bouton " + std::to_string(step + 1) + " sur 6" : std::string("Joystick"), -0.32f, 0.045f, CREAM);
     if (!input.lastSignal().empty()) line("Dernier signal reçu : " + input.lastSignal(), -0.44f, 0.036f, DIM);
 }
 
@@ -317,6 +320,7 @@ void App::menuFrame(FrameInput& f, float dt) {
     if (screen_ == Screen::Menu) {
         renderer.text(f.ui, "Regarde un choix et tire pour valider", c - Vec3{0, h / 2 + 0.11f, 0}, q, 0.055f, CREAM);
         if (!renderer.lastError().empty()) renderer.text(f.ui, renderer.lastError().substr(0, 70), c - Vec3{0, h / 2 + 0.2f, 0}, q, 0.034f, RED);
+        else if (renderer.screen().heightPx < 1400) renderer.text(f.ui, "Image floue ? Paramètres du téléphone > Affichage > Résolution : choisis QHD+", c - Vec3{0, h / 2 + 0.2f, 0}, q, 0.042f, RED);
         else if (!diagnostics.empty()) renderer.text(f.ui, diagnostics, c - Vec3{0, h / 2 + 0.2f, 0}, q, 0.030f, DIM);
     }
     if (items_.empty() || grace_ > 0) return;
@@ -614,10 +618,10 @@ void App::adaptQuality(float dt) {
     if (screen_ == Screen::Loading) return;
     // Lowers the resolution when frames are late or the phone is hot, and raises it back slowly.
     if (dt <= 0) return;
-    float cap = thermal_ >= 3 ? 0.65f : thermal_ == 2 ? 0.8f : 1.f;
+    float cap = thermal_ >= 4 ? 0.65f : thermal_ == 3 ? 0.8f : thermal_ == 2 ? 0.9f : 1.f;
     if (dt > 1 / 52.f) { slowFrames_++; goodFrames_ = 0; } else { goodFrames_++; slowFrames_ = std::fmax(0.f, slowFrames_ - 0.2f); }
     if (slowFrames_ > 12) { scale_ -= 0.07f; slowFrames_ = 0; }
     if (goodFrames_ > 600) { scale_ += 0.05f; goodFrames_ = 0; }
-    scale_ = clampf(scale_, 0.55f, cap);
+    scale_ = clampf(scale_, 0.6f, cap);
     renderer.setRenderScale(scale_);
 }

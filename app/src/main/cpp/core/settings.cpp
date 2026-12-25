@@ -14,7 +14,7 @@ const FloatField FLOATS[] = {
 struct IntField { const char* name; int Settings::*p; int lo, hi; };
 const IntField INTS[] = {{"difficulty", &Settings::difficulty, 0, 2}, {"unlocked", &Settings::unlocked, 1, 12}};
 struct BoolField { const char* name; bool Settings::*p; };
-const BoolField BOOLS[] = {{"assist", &Settings::aimAssist}, {"subs", &Settings::subtitles}, {"setup", &Settings::setupDone}, {"moving", &Settings::movingScenery}};
+const BoolField BOOLS[] = {{"assist", &Settings::aimAssist}, {"subs", &Settings::subtitles}, {"setup", &Settings::setupDone}, {"moving", &Settings::movingScenery}, {"pad", &Settings::padDone}, {"fast", &Settings::fast}};
 }
 
 void Settings::sanitize() {

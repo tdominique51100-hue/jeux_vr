@@ -16,6 +16,7 @@ object Native {
     external fun back()
     external fun controllerLost()
     external fun thermal(status: Int)
+    external fun fps(): Int
     external fun info(text: String)
     external fun resume()
     external fun pause()

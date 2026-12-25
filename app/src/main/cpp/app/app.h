@@ -30,6 +30,7 @@ public:
     void thermal(int level) { thermal_ = level; }                 // Android PowerManager status, 0..6
 
     std::vector<Haptic> takeHaptics() { return std::exchange(haptics_, {}); }
+    int wantedFps() const { return settings.fast && thermal_ < 2 ? 120 : 60; }
     bool takeSave(std::string& out);
     Screen screen() const { return screen_; }
     void open(Screen s);

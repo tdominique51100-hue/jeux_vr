@@ -56,28 +56,40 @@ static void input() {
     Input in;
     in.beginLearn();
     auto wait = [&] { for (int i = 0; i < 40; i++) in.tick(DT); };
-    wait();
-    in.rawKey(SRC_MOUSE, 1, true); in.rawKey(SRC_MOUSE, 1, false); wait();   // mouse button
+    for (int i = 0; i < 60 * 60 * 5; i++) in.tick(DT);  // the headset is being put on: nothing is skipped
+    CHECK(in.learning() && in.learningAction() == Action::Reload);
+    in.rawKey(SRC_MOUSE, 1, true); in.rawKey(SRC_MOUSE, 1, false); wait();   // A sends a mouse button
     in.rawKey(SRC_MOUSE, 1, true);
-    CHECK(in.duplicateRefused() && in.learningAction() == Action::Cover); wait();
+    CHECK(in.duplicateRefused() && in.learningAction() == Action::Weapon); wait();
     in.rawKey(SRC_KEY, 24, true); wait();   // volume up (music mode)
     in.rawKey(SRC_KEY, 87, true); wait();   // media next
     in.rawKey(SRC_KEY, 4, true); wait();    // Android "back"
-    for (int i = 0; i < 21 * 60; i++) in.tick(DT);  // missing button: skipped after 20 s
-    CHECK(in.learningAction() == Action::Recenter);
+    CHECK(in.learningAction() == Action::Fire);
     in.rawKey(SRC_KEY, 85, true); wait();
-    in.rawAxis(1, -1); wait(); in.rawAxis(1, 0); in.rawAxis(1, 1); wait(); in.rawAxis(1, 0);
-    in.rawAxis(0, -1); wait(); in.rawAxis(0, 0); in.rawAxis(0, 1); wait(); in.rawAxis(0, 0);
-    CHECK(!in.learning());
-    in.rawKey(SRC_KEY, 24, true); CHECK(in.pressed(Action::Cover)); in.rawKey(SRC_KEY, 24, false);
-    in.endFrame(); CHECK(!in.pressed(Action::Cover));
+    for (int i = 0; i < 21 * 60; i++) in.tick(DT);  // missing trigger: skipped after 20 s
+    CHECK(in.learningAction() == Action::Up);
+    in.rawAxis(1, -1); wait(); in.rawAxis(1, 0);
+    CHECK(in.learningAction() == Action::Left);     // a stick gives both directions at once
+    in.rawAxis(0, -1); wait(); in.rawAxis(0, 0);
+    CHECK(!in.learning() && in.learnSucceeded());
+    in.endFrame(); in.rawAxis(1, 1); CHECK(in.pressed(Action::Down)); in.rawAxis(1, 0); in.rawAxis(0, 1); CHECK(in.pressed(Action::Right)); in.rawAxis(0, 0); in.endFrame();
+    in.rawKey(SRC_KEY, 24, true); CHECK(in.pressed(Action::Weapon)); in.rawKey(SRC_KEY, 24, false);
+    in.endFrame(); CHECK(!in.pressed(Action::Weapon));
     in.rawAxis(1, -0.9f); CHECK(in.pressed(Action::Up)); in.endFrame();
     in.rawAxis(1, -0.5f); in.rawAxis(1, -0.9f); CHECK(!in.pressed(Action::Up)); in.rawAxis(1, 0);
-    in.rawKey(SRC_KEY, 85, true); for (int i = 0; i < 60; i++) in.tick(DT); CHECK(in.pauseRequested()); in.rawKey(SRC_KEY, 85, false); CHECK(!in.shortRecenter()); in.endFrame();
-    in.rawKey(SRC_KEY, 85, true); in.tick(DT); in.rawKey(SRC_KEY, 85, false); CHECK(in.shortRecenter() && !in.pauseRequested());
+    in.rawKey(SRC_KEY, 4, true); CHECK(in.pauseRequested()); in.endFrame();
+    for (int i = 0; i < 120; i++) { in.tick(DT); CHECK(!in.pauseRequested()); }  // one press, one pause
+    in.rawKey(SRC_KEY, 4, false);
+    Settings s; s.bindings = in.bindings; s.padDone = true;           // next launch
+    Settings t = Settings::parse(s.serialize());
+    CHECK(t.padDone && t.bindings == in.bindings);
+    CHECK(!Settings::parse("setup=1").padDone);
     Bindings before = in.bindings;
-    in.beginLearn(); for (int i = 0; i < 60 * 20 * 11; i++) in.tick(DT);  // remote switched off
-    CHECK(!in.learning() && in.bindings == before);
+    in.beginLearn(); in.cancelLearn();
+    CHECK(!in.learning() && !in.learnSucceeded() && in.bindings == before);
+    Input keys; keys.beginLearn();                                    // a remote whose stick sends arrows: four directions asked
+    for (int k = 0; k < ACTIONS; k++) { for (int i = 0; i < 40; i++) keys.tick(DT); CHECK(keys.learning()); keys.rawKey(SRC_KEY, 10 + k, true); }
+    CHECK(keys.learnSucceeded());
 }
 static void weapons() {
     const int cap[] = {6, 12, 5};

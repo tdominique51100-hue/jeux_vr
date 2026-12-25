@@ -15,6 +15,7 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.Choreographer
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -45,7 +46,7 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.apply { screenBrightness = 0.9f }
+        window.attributes = window.attributes.apply { screenBrightness = 0.8f }
         sensors = getSystemService(SensorManager::class.java)
         inputs = getSystemService(InputManager::class.java)
         power = getSystemService(PowerManager::class.java)
@@ -54,13 +55,16 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
         Native.create(assets, runCatching { saveFile.readText() }.getOrDefault(""))
         view = GameView(this)
         setContentView(view)
-        preferFastestMode()
+        applyRate()
         hideBars()
     }
 
-    /** Highest resolution first, then highest refresh rate (120 Hz on the S24 Ultra). */
-    private fun preferFastestMode() {
-        val best = screen().supportedModes.maxWithOrNull(compareBy({ it.physicalWidth * it.physicalHeight }, { it.refreshRate })) ?: return
+    @Volatile private var fps = 60  // asked by the engine: 60 keeps the phone cool, so the picture stays sharp
+
+    /** Highest resolution first, then the refresh rate closest to the one the engine asks for. */
+    private fun applyRate() {
+        if (Build.VERSION.SDK_INT >= 30) runCatching { view.holder.surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
+        val best = screen().supportedModes.maxWithOrNull(compareBy({ it.physicalWidth * it.physicalHeight }, { -abs(it.refreshRate - fps) })) ?: return
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
@@ -90,9 +94,11 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
         power.addThermalStatusListener(mainExecutor, thermal)
         Native.resume()
         view.onResume()
+        Choreographer.getInstance().postFrameCallback(pace)
     }
 
     override fun onPause() {
+        Choreographer.getInstance().removeFrameCallback(pace)
         view.queueEvent { Native.suspend() }
         writeSave()
         view.onPause()
@@ -191,6 +197,17 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
     override fun onInputDeviceRemoved(id: Int) { if (id == remoteId) { remoteId = -1; view.queueEvent { Native.controllerLost() } } }
 
     // --- Rendering
+    /** One picture per refresh, or one out of two when the panel stays at 120 Hz: the phone may ignore the mode we ask for. */
+    private val pace = object : Choreographer.FrameCallback {
+        private var last = 0L
+        override fun doFrame(now: Long) {
+            Choreographer.getInstance().postFrameCallback(this)
+            if (now - last < 1_000_000_000L / fps - 3_000_000L) return
+            last = now
+            view.requestRender()
+        }
+    }
+
     private inner class GameView(c: Context) : GLSurfaceView(c), GLSurfaceView.Renderer {
         private var last = 0L
         private val p = FloatArray(7)
@@ -204,6 +221,7 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
             isFocusable = true
             isFocusableInTouchMode = true
             setRenderer(this)
+            renderMode = RENDERMODE_WHEN_DIRTY
         }
 
         override fun onCapturedPointerEvent(e: MotionEvent) = pointer(e)
@@ -216,7 +234,7 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
             val wm = w / m.xdpi * 0.0254f; val hm = h / m.ydpi * 0.0254f
             val sane = wm in 0.10f..0.19f && hm in 0.05f..0.095f
             Native.surfaceChanged(w, h, if (sane) wm else 0.1568f, if (sane) hm else 0.1568f * h / w)
-            if (Build.VERSION.SDK_INT >= 30) runCatching { holder.surface.setFrameRate(screen().supportedModes.maxOf { it.refreshRate }, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
+            runOnUiThread { applyRate() }
             last = 0
         }
 
@@ -225,8 +243,9 @@ class MainActivity : Activity(), SensorEventListener, InputManager.InputDeviceLi
             val dt = if (last == 0L) 0.008f else (now - last) * 1e-9f
             last = now
             synchronized(poseLock) { pose.copyInto(p) }
-            // Two frames until the light leaves the panel, plus sensor latency
-            Native.frame(dt, p[0], p[1], p[2], p[3], p[4], p[5], p[6], 0.024f, screen().rotation == Surface.ROTATION_270)
+            Native.frame(dt, p[0], p[1], p[2], p[3], p[4], p[5], p[6], if (fps > 60) 0.024f else 0.036f, screen().rotation == Surface.ROTATION_270)  // ahead: until the light leaves the panel
+            val wanted = Native.fps()
+            if (wanted != fps) { fps = wanted; runOnUiThread { applyRate() } }
             val h = Native.haptic()
             if (h != 0) vibrator?.vibrate(VibrationEffect.createOneShot((h shr 16).toLong(), (h and 0xFFFF).coerceIn(1, 255)))
             Native.save()?.let(::store)

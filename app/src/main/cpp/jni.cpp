@@ -87,6 +87,7 @@ JNI(void, touch)(JNIEnv*, jobject) { app->input.touch(); }
 JNI(void, back)(JNIEnv*, jobject) { app->input.requestPause(); }
 JNI(void, controllerLost)(JNIEnv*, jobject) { app->controllerLost(); }
 JNI(void, thermal)(JNIEnv*, jobject, jint s) { app->thermal(s); }
+JNI(jint, fps)(JNIEnv*, jobject) { return app->wantedFps(); }
 JNI(void, info)(JNIEnv* env, jobject, jstring t) {
     const char* s = env->GetStringUTFChars(t, nullptr);
     app->diagnostics = s;

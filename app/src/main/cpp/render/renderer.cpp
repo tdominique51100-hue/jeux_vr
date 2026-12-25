@@ -184,7 +184,7 @@ void Renderer::makeTargets() {
     if (msFbo_) { glDeleteFramebuffers(1, &msFbo_); glDeleteRenderbuffers(1, &msColor_); msFbo_ = msColor_ = 0; }
     if (depth_) { glDeleteRenderbuffers(1, &depth_); glDeleteTextures(2, eyeTex_); glDeleteFramebuffers(2, eyeFbo_); }
     // Slightly more pixels than the panel offers per eye, because the distortion magnifies the centre.
-    eyeH_ = std::min(1792, int(screen_.heightPx * 1.2f)) & ~7;
+    eyeH_ = std::min(1792, int(screen_.heightPx * 1.25f)) & ~7;
     eyeW_ = eyeH_;
     glGenTextures(2, eyeTex_);
     glGenFramebuffers(2, eyeFbo_);

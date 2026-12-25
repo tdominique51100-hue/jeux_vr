@@ -200,6 +200,11 @@ uniform vec4 uHurt;    // x: red amount, y: angle, z: low health
 void main() {
     vec2 s = uScale.xy, m = s - vec2(0.002);
     vec3 c = vec3(texture(uAlbedo, min(vec2(vU.x,vV.x)*s, m)).r, texture(uAlbedo, min(vec2(vU.y,vV.y)*s, m)).g, texture(uAlbedo, min(vec2(vU.z,vV.z)*s, m)).b);
+    // Light sharpening: makes up for the resampling of the lens correction
+    vec2 t = 1.0/vec2(textureSize(uAlbedo, 0)), q = vec2(vU.y,vV.y)*s; const vec3 L = vec3(0.3,0.59,0.11);
+    float a = sqrt(dot(c, L)), b = 0.25*(sqrt(dot(texture(uAlbedo, min(q+vec2(t.x,0.0), m)).rgb, L)) + sqrt(dot(texture(uAlbedo, min(q-vec2(t.x,0.0), m)).rgb, L))
+                                       + sqrt(dot(texture(uAlbedo, min(q+vec2(0.0,t.y), m)).rgb, L)) + sqrt(dot(texture(uAlbedo, min(q-vec2(0.0,t.y), m)).rgb, L)));
+    float k = clamp((a + 0.55*(a-b))/max(a, 0.03), 0.8, 1.2); c *= k*k;
     vec2 p = vec2(vU.y, vV.y)*2.0-1.0; float r = length(p);
     float g = dot(c, vec3(0.3,0.59,0.11));
     c = mix(c, mix(vec3(g), c, 0.35)*vec3(1.12,1.0,0.8)*(1.15-0.55*r*r), uScale.w);

@@ -11,7 +11,7 @@ func _initialize() -> void:
 	if a.size() > 0: only = a[0]
 	if a.size() > 2:
 		shard = int(a[1]); shards = int(a[2])
-	for n in ["catalogue", "moteur", "pannes", "voitures", "son", "ecrans"]:
+	for n in ["catalogue", "moteur", "pannes", "voitures", "son", "modeles", "ecrans"]:
 		var path := "res://tests/test_%s.gd" % n
 		if (only != "" and only != n) or not ResourceLoader.exists(path): continue
 		var t0 := Time.get_ticks_msec()

@@ -63,6 +63,7 @@ func setup(bd: Build, open_bay := false) -> void:
 		1: bay_center = Vector3(axle.y - 0.42, r * 1.25, 0)
 		2: bay_center = Vector3(axle.y + 0.28, r * 1.25, 0)
 	engine_at = bay_center
+	_bd_level = bd.fit().level
 	if bd.fit().level >= 2 and not bd.spec().is_ev():
 		# trop gros pour la baie : on découpe, et le haut du moteur sort de la carrosserie
 		var top := 0.0
@@ -78,6 +79,8 @@ func setup(bd: Build, open_bay := false) -> void:
 	if bd.wing > 0.05: _wing(shell, bx, bd.wing)
 
 ## Pose un moteur dans la baie ; les organes déportés de l'établi restent cachés.
+var _bd_level := 0
+
 func mount(s: EngineSpec) -> EngineView:
 	var e := EngineView.new()
 	add_child(e)
@@ -85,7 +88,10 @@ func mount(s: EngineSpec) -> EngineView:
 	engine_at.y = maxf(engine_at.y, e.ground_offset() + 0.10)
 	e.position = engine_at
 	e.rotation.y = engine_yaw
-	for h in ["radiateur", "ventilateur", "durites", "pompe_carburant", "filtre_carburant", "batterie"]:
+	e.off = ["radiateur", "ventilateur", "durites", "pompe_carburant", "filtre_carburant", "batterie"]
+	# moteur en travers ou sorti du capot : l'échangeur frontal ne tomberait plus en face
+	if absf(engine_yaw) > 0.1 or _bd_level >= 2: e.off.append("durite_turbo")
+	for h in e.off:
 		if e.parts.has(h): e.parts[h].hide()
 	return e
 

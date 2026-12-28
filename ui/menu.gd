@@ -15,7 +15,7 @@ func _ready() -> void:
 	var s := EngineDB.get_spec(ids[randi() % ids.size()])
 	ev.setup(s)
 	ev.position.y = 0.86
-	Kit.stand(w, ev.length, 0.86)
+	Kit.stand(w, ev, 0.86)
 	cam = Orbit.new()
 	w.add_child(cam)
 	cam.auto = 0.10

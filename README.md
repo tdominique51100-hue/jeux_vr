@@ -16,6 +16,7 @@ Simulateur de mécanique moteur pour téléphone Android (paysage, hors ligne), 
 | `view/` | moteurs et voitures 3D, son synthétisé |
 | `ui/` | écrans |
 | `tools/bake_cars.gd` | prépare les modèles de voitures |
+| `tools/bake_ao.gd` | recalcule l'ombrage des moteurs (`assets/ao`), à relancer après toute retouche de leur géométrie |
 | `assets/CREDITS.md` | auteurs et licences |
 
 ## Lancer, tester, exporter

@@ -103,7 +103,7 @@ func load_engine(id: String) -> void:
 	world.add_child(ev)
 	ev.setup(s)
 	ev.position.y = 0.86
-	stand = Kit.stand(world, ev.length, 0.86)
+	stand = Kit.stand(world, ev, 0.86)
 	smoke.position = Vector3(ev.length * 0.5 + 0.35, 0.80, 0.25)
 	cam.target = Vector3(-0.05, 0.98, 0)
 	cam.dist = 1.75 + ev.length * 0.75

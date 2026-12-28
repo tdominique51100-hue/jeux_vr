@@ -60,6 +60,8 @@ static func add(parent: Node3D, mesh: Mesh, material: Material, pos := Vector3.Z
 
 static func box(s: Vector3, bevel := -1.0) -> Mesh:
 	if bevel < 0.0: bevel = minf(s.x, minf(s.y, s.z)) * 0.12
+	var key := ["b", s, bevel]
+	if Geo._cache.has(key): return Geo._cache[key]
 	var h := s * 0.5
 	var b := minf(bevel, minf(h.x, minf(h.y, h.z)) * 0.98)
 	var st := SurfaceTool.new()
@@ -92,7 +94,10 @@ static func box(s: Vector3, bevel := -1.0) -> Mesh:
 				var n := Vector3(sx, sy, sz).normalized()
 				var p := [Vector3(sx * h.x, sy * (h.y - b), sz * (h.z - b)), Vector3(sx * (h.x - b), sy * h.y, sz * (h.z - b)), Vector3(sx * (h.x - b), sy * (h.y - b), sz * h.z)]
 				_tri_n(st, p, [Vector3(sx, 0, 0), Vector3(0, sy, 0), Vector3(0, 0, sz)], n)
-	return st.commit()
+	var bm := st.commit()
+	Geo.arrays(bm)
+	Geo._cache[key] = bm
+	return bm
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
 	if (b - a).cross(c - a).dot(n) > 0.0:
@@ -119,92 +124,11 @@ static func _quad(st: SurfaceTool, p: Array, n: Vector3) -> void:
 	_tri(st, p[0], p[1], p[2], n)
 	_tri(st, p[0], p[2], p[3], n)
 
-static func cyl(r: float, len_: float, seg := 20, r2 := -1.0) -> Mesh:
-	var c := CylinderMesh.new()
-	c.top_radius = r if r2 < 0.0 else r2
-	c.bottom_radius = r
-	c.height = len_
-	c.radial_segments = seg
-	c.rings = 1
-	return c
-
-static func torus(r: float, t: float) -> Mesh:
-	var m := TorusMesh.new()
-	m.inner_radius = r - t
-	m.outer_radius = r + t
-	m.rings = 24
-	m.ring_segments = 10
-	return m
-
-static func sphere(r: float) -> Mesh:
-	var m := SphereMesh.new()
-	m.radius = r; m.height = r * 2.0
-	m.radial_segments = 16; m.rings = 8
-	return m
-
-## Solide de révolution autour de Y. Profil : points (rayon, hauteur).
-static func lathe(profile: Array, seg := 24) -> Mesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in profile.size() - 1:
-		var a: Vector2 = profile[i]
-		var b: Vector2 = profile[i + 1]
-		var d := b - a
-		var nr := Vector2(d.y, -d.x).normalized()
-		if nr == Vector2.ZERO: continue
-		for k in seg:
-			var t0 := TAU * k / seg
-			var t1 := TAU * (k + 1) / seg
-			var c0 := Vector3(cos(t0), 0, sin(t0))
-			var c1 := Vector3(cos(t1), 0, sin(t1))
-			var up := Vector3.UP
-			var v := [c0 * a.x + up * a.y, c1 * a.x + up * a.y, c1 * b.x + up * b.y, c0 * b.x + up * b.y]
-			var n0 := c0 * nr.x + up * nr.y
-			var n1 := c1 * nr.x + up * nr.y
-			for idx in [0, 1, 2, 0, 2, 3]:
-				st.set_normal(n0 if idx in [0, 3] else n1)
-				st.add_vertex(v[idx])
-	var m := st.commit()
-	return m
-
-## Tube lissé passant par des points.
-static func tube(points: Array, r: float, seg := 10, r_end := -1.0) -> Mesh:
-	var c := Curve3D.new()
-	for i in points.size():
-		var p: Vector3 = points[i]
-		var prev: Vector3 = points[maxi(i - 1, 0)]
-		var next: Vector3 = points[mini(i + 1, points.size() - 1)]
-		var t := (next - prev) * 0.22
-		c.add_point(p, -t, t)
-	var n := maxi(points.size() * 5, 6)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var l := c.get_baked_length()
-	var rings := []
-	var up := Vector3.UP
-	for i in n + 1:
-		var o := l * i / n
-		var p := c.sample_baked(o, true)
-		var q := c.sample_baked(minf(o + l * 0.01, l), true) - c.sample_baked(maxf(o - l * 0.01, 0.0), true)
-		var dir := q.normalized() if q.length() > 1e-6 else Vector3.RIGHT
-		if absf(dir.dot(up)) > 0.95: up = Vector3.RIGHT if absf(dir.x) < 0.9 else Vector3.BACK
-		var s := dir.cross(up).normalized()
-		var u := s.cross(dir).normalized()
-		up = u
-		var rr := r if r_end < 0.0 else lerpf(r, r_end, float(i) / n)
-		var ring := []
-		for k in seg:
-			var a := TAU * k / seg
-			var nn := s * cos(a) + u * sin(a)
-			ring.append([p + nn * rr, nn])
-		rings.append(ring)
-	for i in n:
-		for k in seg:
-			var k2 := (k + 1) % seg
-			for w in [rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i][k], rings[i + 1][k2], rings[i + 1][k]]:
-				st.set_normal(w[1])
-				st.add_vertex(w[0])
-	return st.commit()
+static func cyl(r: float, len_: float, seg := 20, r2 := -1.0) -> Mesh: return Geo.cyl(r, len_, seg, r2)
+static func torus(r: float, t: float) -> Mesh: return Geo.torus(r, t)
+static func sphere(r: float) -> Mesh: return Geo.sphere(r)
+static func lathe(profile: Array, seg := 24) -> Mesh: return Geo.lathe(PackedVector2Array(profile), seg)
+static func tube(points: Array, r: float, seg := 10, r_end := -1.0) -> Mesh: return Geo.tube(points, r if r_end < 0.0 else [r, r_end], seg)
 
 ## Prisme extrudé selon X à partir d'un contour (Vector2 : z, y) convexe ou étoilé autour de 0.
 static func prism(outline: PackedVector2Array, len_: float) -> Mesh:
@@ -318,42 +242,73 @@ static func merge(n: Node3D, keep: Array, shell: Array) -> void:
 	for k in groups:
 		var g: Array = groups[k]
 		if g.size() < 2: continue
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var v := PackedVector3Array()
+		var nn := PackedVector3Array()
 		for c: MeshInstance3D in g:
-			for s in c.mesh.get_surface_count(): _append(st, c.mesh, s, c.transform)
+			var a := Geo.arrays(c.mesh)
+			v.append_array(c.transform * (a[0] as PackedVector3Array))
+			nn.append_array(Transform3D(c.transform.basis, Vector3.ZERO) * (a[1] as PackedVector3Array))
 			shell.erase(c)
 			n.remove_child(c)
 			c.free()
+		# l'indexation divise par trois le travail de sommets du téléphone
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nn
+		var st := SurfaceTool.new()
+		st.create_from_arrays(arr)
+		st.index()
 		var i := add(n, st.commit(), k[0])
 		if k[1]: shell.append(i)
 
-## Ajoute seulement positions et normales : les formats de sommets diffèrent selon les maillages.
-static func _append(st: SurfaceTool, mesh: Mesh, s: int, t: Transform3D) -> void:
-	var a := mesh.surface_get_arrays(s)
-	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	var idx = a[Mesh.ARRAY_INDEX]
-	var nb := t.basis.inverse().transposed()
-	if idx == null or idx.is_empty():
-		for i in v.size():
-			st.set_normal((nb * n[i]).normalized())
-			st.add_vertex(t * v[i])
-	else:
-		for i in idx:
-			st.set_normal((nb * n[i]).normalized())
-			st.add_vertex(t * v[i])
-
-## Support de moteur sur roulettes, hauteur donnée sous l'axe du vilebrequin.
-static func stand(parent: Node3D, length: float, height: float) -> Node3D:
+## Chevalet d'essai sur roulettes : mât et bras repris sur le carter d'embrayage, portique de radiateur, bac à batterie.
+static func stand(parent: Node3D, ev: EngineView, height: float) -> Node3D:
 	var n := Node3D.new()
 	parent.add_child(n)
-	var x := length * 0.5 + 0.10
-	add(n, box(Vector3(0.09, height + 0.1, 0.09), 0.012), mat("rouge"), Vector3(x + 0.09, (height + 0.1) * 0.5, 0))
-	add(n, box(Vector3(0.05, 0.22, 0.22), 0.012), mat("noir"), Vector3(x + 0.02, height, 0))
-	for z: float in [-0.32, 0.32]:
-		add(n, box(Vector3(length + 0.75, 0.06, 0.07), 0.01), mat("rouge"), Vector3(-0.05, 0.09, z))
-		for xx: float in [-length * 0.5 - 0.35, length * 0.5 + 0.25]: add(n, cyl(0.045, 0.03, 18), mat("noir"), Vector3(xx, 0.045, z), Vector3(PI / 2, 0, 0))
-	add(n, box(Vector3(0.08, 0.06, 0.70), 0.01), mat("rouge"), Vector3(x + 0.09, 0.09, 0))
+	var red := mat("rouge")
+	var l := ev.length
+	var x := l * 0.5 + 0.10
+	var prof := Geo.rect(0.075, 0.075, 0.010, 3)
+	var beam := func(a: Vector3, b: Vector3, s := 1.0) -> void:
+		var d := (b - a)
+		var i := add(n, Geo.extr(prof, d.length() / s, 0.002), red)
+		var up := Vector3.UP if absf(d.normalized().y) < 0.9 else Vector3.BACK
+		var z := d.normalized().cross(up).normalized()
+		i.transform = Transform3D(Basis(d.normalized(), z.cross(d.normalized()).normalized(), z).scaled_local(Vector3(s, s, s)), (a + b) * 0.5)
+	var bolt := func(p: Vector3, axis: Vector3) -> void:
+		var i := add(n, Geo.lathe(PackedVector2Array([Vector2(0.015, 0), Vector2(0.015, 0.002), Vector2(0.0095, 0.002), Vector2(0.0095, 0.010), Vector2(0, 0.010)]), 6), mat("acier"))
+		i.transform = Transform3D(Pieces.axis(axis), p)
+	beam.call(Vector3(x + 0.12, 0.09, 0), Vector3(x + 0.12, height + 0.10, 0))
+	beam.call(Vector3(x + 0.12, 0.09, 0), Vector3(-l * 0.5 - 0.50, 0.09, 0))
+	for xx: float in [x + 0.12, -l * 0.5 - 0.50]:
+		beam.call(Vector3(xx, 0.09, -0.38), Vector3(xx, 0.09, 0.38))
+		for z: float in [-0.35, 0.35]:
+			add(n, Geo.lathe(PackedVector2Array([Vector2(0, -0.016), Vector2(0.030, -0.016), Vector2(0.040, -0.012), Vector2(0.040, 0.012), Vector2(0.030, 0.016), Vector2(0, 0.016)]), 22), mat("caoutchouc"), Vector3(xx + 0.02, 0.040, z), Vector3(PI / 2, 0, 0))
+			for q: float in [-1.0, 1.0]: add(n, box(Vector3(0.030, 0.055, 0.004), 0.001), mat("acier"), Vector3(xx + 0.012, 0.050, z + q * 0.021), Vector3(0, 0, 0.3))
+	for z: float in [-1.0, 1.0]: beam.call(Vector3(x + 0.12, 0.30, 0), Vector3(x + 0.12, 0.10, z * 0.26), 0.6)
+	# tête tournante et quatre bras
+	add(n, Geo.lathe(PackedVector2Array([Vector2(0, -0.09), Vector2(0.044, -0.09), Vector2(0.044, 0.06), Vector2(0, 0.06)]), 26), red, Vector3(x + 0.12, height, 0), Pieces.X)
+	add(n, Geo.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.10, 0), Vector2(0.10, 0.010), Vector2(0, 0.010)]), 36), mat("noir"), Vector3(x + 0.018, height, 0), Pieces.X)
+	for k in 4:
+		var a := TAU * (k + 0.5) / 4
+		var d := Vector3(0, sin(a), cos(a))
+		var arm := add(n, Geo.extr(Geo.rect(0.034, 0.012, 0.004, 2), 0.15, 0.002), mat("noir"))
+		arm.transform = Transform3D(Basis(d, Vector3.LEFT, d.cross(Vector3.LEFT)), Vector3(x + 0.014, height, 0) + d * 0.125)
+		add(n, Geo.cyl(0.011, 0.105, 14), mat("acier"), Vector3(x - 0.042, height, 0) + d * 0.185, Pieces.X)
+		bolt.call(Vector3(x + 0.028, height, 0) + d * 0.075, Vector3.RIGHT)
+	bolt.call(Vector3(x + 0.20, height, 0), Vector3.RIGHT)
+	# portique du radiateur
+	if ev.parts.has("radiateur"):
+		var r: Vector3 = (ev.parts["radiateur"] as Node3D).position + Vector3(0, height, 0)
+		for z: float in [-0.16, 0.16]:
+			beam.call(Vector3(r.x, 0.09, z), Vector3(r.x, r.y - 0.215, z), 0.45)
+			add(n, box(Vector3(0.07, 0.012, 0.05), 0.003), mat("caoutchouc"), Vector3(r.x, r.y - 0.208, z))
+	# bac à batterie en porte-à-faux sur le mât
+	if ev.parts.has("batterie"):
+		var b: Vector3 = (ev.parts["batterie"] as Node3D).position + Vector3(0, height - 0.10, 0)
+		add(n, Geo.extr(Geo.rect(0.27, 0.010, 0.003, 2), 0.20, 0.002), red, b)
+		for q: float in [-1.0, 1.0]: add(n, Geo.extr(Geo.rect(0.27, 0.030, 0.003, 2), 0.005, 0.001), red, b + Vector3(q * 0.10, 0.012, 0))
+		beam.call(Vector3(x + 0.12, b.y - 0.022, 0), Vector3(x + 0.12, b.y - 0.022, b.z - 0.10), 0.45)
+	merge(n, [], [])
 	return n
-

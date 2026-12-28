@@ -56,6 +56,10 @@ func apply_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(data.volume, 0.0001)))
 	var vp := get_viewport()
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(data.quality, 0, 2)]
+	var fine := 0.6 if data.quality == 0 else 1.0
+	if fine != Geo.detail:
+		Geo.detail = fine
+		Geo._cache.clear()
 	vp.scaling_3d_scale = [0.65, 0.85, 1.0][clampi(data.quality, 0, 2)]
 
 func go(name: String, args := {}) -> void:

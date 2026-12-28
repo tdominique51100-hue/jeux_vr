@@ -4,7 +4,7 @@ var cam: Orbit
 var th := 0.0
 
 func _ready() -> void:
-	set_anchors_preset(PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var w := Node3D.new()
 	add_child(w)
@@ -48,7 +48,7 @@ func _ready() -> void:
 		var vb := UI.vbox(-2)
 		vb.mouse_filter = MOUSE_FILTER_IGNORE
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		vb.set_anchors_preset(PRESET_FULL_RECT)
+		vb.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		vb.offset_left = 16
 		var dark := Color(0.09, 0.07, 0.04)
 		var tl := UI.title(b[0], 27)
@@ -57,6 +57,7 @@ func _ready() -> void:
 		if b[1] != "": vb.add_child(UI.label(b[1], 19, Color(0.25, 0.18, 0.06) if b[4] else UI.DIM))
 		bt.add_child(vb)
 		v.add_child(bt)
+	UI.solid(v)
 	var info := UI.label("%s · %s · %d ch à %d tr/min" % [s.full_name(), s.layout_name(), s.hp, s.hp_rpm], 20, UI.DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(UI.place(info, [0.5, 1, 1, 1], [0, -46, -UI.MARGIN, -14]))

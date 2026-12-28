@@ -17,12 +17,13 @@ var tyres := "route"
 var cooler := "origine"
 var drive := "origine"
 var diet := "aucun"
+var paint := ""          ## couleur choisie, en hexadécimal ; vide : teinte d'origine
 var final_k := 1.0        ## multiplicateur du pont
 var wing := 0.0           ## appui aérodynamique 0 à 1
 var tune := {"boost": 0.0, "adv": 0.0, "lambda": 0.88, "rev": 0.0, "octane": 98.0,
 	"forged": false, "cams": 0.0, "turbo_kit": 0.0, "exhaust": false, "cooling": 1.0}
 
-const KEYS := ["car_id", "engine_id", "gearbox", "tyres", "cooler", "drive", "diet", "final_k", "wing"]
+const KEYS := ["car_id", "engine_id", "gearbox", "tyres", "cooler", "drive", "diet", "final_k", "wing", "paint"]
 
 func to_dict() -> Dictionary:
 	var d := {"tune": tune.duplicate()}
@@ -44,6 +45,7 @@ static func from_dict(d: Dictionary) -> Build:
 	return b
 
 func car() -> Dictionary: return CarDB.C[car_id]
+func paint_color() -> Color: return Color.html(paint) if paint != "" and Color.html_is_valid(paint) else car().color as Color
 func spec() -> EngineSpec: return EngineDB.get_spec(engine_id)
 func stock() -> EngineSpec: return EngineDB.get_spec(car().engine)
 func is_swap() -> bool: return engine_id != car().engine

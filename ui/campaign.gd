@@ -3,16 +3,16 @@ var ch := 0
 var body: Control
 
 func _ready() -> void:
-	set_anchors_preset(PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var p := Panel.new()
 	p.add_theme_stylebox_override("panel", UI.box(Color(0.055, 0.063, 0.075), 0))
-	p.set_anchors_preset(PRESET_FULL_RECT)
+	p.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(p)
 	Game.challenge = {}
 	for i in CampaignDB.CHAPTERS.size():
 		if unlocked(i): ch = i
 	body = Control.new()
-	body.set_anchors_preset(PRESET_FULL_RECT)
+	body.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(body)
 	_draw_all()
 
@@ -79,7 +79,7 @@ func _card(t: String, sub: String, txt: String, foot: String, cb: Callable, done
 	b.size_flags_horizontal = SIZE_EXPAND_FILL
 	var v := UI.vbox(1)
 	v.mouse_filter = MOUSE_FILTER_IGNORE
-	v.set_anchors_preset(PRESET_FULL_RECT)
+	v.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	v.offset_left = 14; v.offset_right = -14; v.offset_top = 8; v.offset_bottom = -8
 	v.add_child(UI.title(t, 23))
 	v.add_child(UI.label(sub, 17, UI.DIM, true))

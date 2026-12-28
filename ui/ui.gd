@@ -155,7 +155,8 @@ static func toast(parent: Control, txt: String, color := TXT, secs := 3.2) -> vo
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
 	parent.add_child(p)
-	place(p, [0.5, 0, 0.5, 0], [-250, 74, 250, 74])
+	var ax: float = parent.get_meta("toast_x", 0.5)
+	place(p, [ax, 0, ax, 0], [-250, 74, 250, 74])
 	var tw := p.create_tween()
 	tw.tween_interval(secs)
 	tw.tween_property(p, "modulate:a", 0.0, 0.4)
@@ -165,9 +166,9 @@ static func toast(parent: Control, txt: String, color := TXT, secs := 3.2) -> vo
 static func dialog(parent: Control, head: String, body: Control, buttons: Array, w := 620.0, h := 0.0) -> Control:
 	var veil := ColorRect.new()
 	veil.color = Color(0, 0, 0, 0.62)
-	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var cc := CenterContainer.new()
-	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.add_child(cc)
 	var p := PanelContainer.new()
 	p.custom_minimum_size = Vector2(w, h)
@@ -187,6 +188,10 @@ static func dialog(parent: Control, head: String, body: Control, buttons: Array,
 	if not buttons.is_empty(): v.add_child(bh)
 	parent.add_child(veil)
 	return veil
+
+## Les boutons posés sur la vue 3D gardent leurs touchers pour eux.
+static func solid(n: Node) -> void:
+	for c in n.get_children(): if c is Button: c.mouse_filter = Control.MOUSE_FILTER_STOP
 
 static func money(x: int) -> String:
 	var s := str(absi(x))

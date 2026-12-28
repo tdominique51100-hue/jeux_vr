@@ -27,7 +27,7 @@ var map_view: Control
 var veil: Control
 
 func _ready() -> void:
-	set_anchors_preset(PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	mode = (get_meta("args", {}) as Dictionary).get("mode", "drag")
 	world = Node3D.new()
@@ -59,6 +59,7 @@ func restart() -> void:
 	sim = CarSim.new(Game.build)
 	sim.ready_to_go()
 	sim.traction = Game.data.tc
+	sim.stability = Game.data.tc
 	sim.auto_shift = Game.data.auto
 	sim.event.connect(func(t): fell = t; UI.toast(self, t, UI.BAD, 5.0))
 	fell = ""
@@ -100,7 +101,7 @@ static func ground_mat(tex: String, scale: float, tint := Color.WHITE) -> Standa
 func _grass() -> void:
 	var p := PlaneMesh.new()
 	p.size = Vector2(3000, 3000)
-	Kit.add(world, p, ground_mat("grass_ground", 0.13, Color(0.80, 0.92, 0.66)), Vector3(-200, -0.03, 100))
+	Kit.add(world, p, ground_mat("grass_ground", 0.13, Color(0.52, 0.64, 0.40)), Vector3(-200, -0.03, 100))
 
 ## Ruban plat le long du tracé, entre deux écarts latéraux.
 func _ribbon(o0: float, o1: float, y: float, m: Material, pick := Callable()) -> void:
@@ -116,9 +117,8 @@ func _ribbon(o0: float, o1: float, y: float, m: Material, pick := Callable()) ->
 		var na := track.dirs[i].orthogonal() * -1.0
 		var nb := track.dirs[j].orthogonal() * -1.0
 		var q := [to3(a + na * o0, y), to3(b + nb * o0, y), to3(b + nb * o1, y), to3(a + na * o1, y)]
-		for k in [0, 1, 2, 0, 2, 3]: st.add_vertex(q[k])
+		for k in ([0, 2, 1, 0, 3, 2] if o1 > o0 else [0, 1, 2, 0, 2, 3]): st.add_vertex(q[k])
 	var mm: StandardMaterial3D = m
-	mm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = mm
@@ -129,17 +129,20 @@ func _trees(places: PackedVector3Array) -> void:
 	m.albedo_texture = load("res://assets/tex/arbre.png")
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	m.alpha_scissor_threshold = 0.35
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.roughness = 1.0
-	m.albedo_color = Color(1.0, 1.05, 0.9)
+	m.albedo_color = Color(0.50, 0.55, 0.42)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in 3:
 		var d := Vector3(cos(k * PI / 3), 0, sin(k * PI / 3)) * 0.5
+		var quad := []
 		for v in [[-d, 0, 1], [d, 1, 1], [d + Vector3.UP, 1, 0], [-d, 0, 1], [d + Vector3.UP, 1, 0], [-d + Vector3.UP, 0, 0]]:
+			quad.append(v)
+		# les deux faces sont dessinées : une face arrière automatique aurait sa normale retournée, donc noire
+		for i in [0, 1, 2, 3, 4, 5, 2, 1, 0, 5, 4, 3]:
 			st.set_normal(Vector3.UP)
-			st.set_uv(Vector2(v[1], v[2]))
-			st.add_vertex(v[0])
+			st.set_uv(Vector2(quad[i][1], quad[i][2]))
+			st.add_vertex(quad[i][0])
 	var mesh := st.commit()
 	mesh.surface_set_material(0, m)
 	var mm := MultiMesh.new()
@@ -490,7 +493,7 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 	else: tgt = float(pads.left.held()) - float(pads.right.held())
 	var rate := (3.2 if absf(tgt) > absf(steer) and tgt * steer >= 0.0 else 6.0) / (1.0 + sim.vx * 0.02)
 	steer = move_toward(steer, tgt, rate * dt)
-	sim.steer = steer / (1.0 + pow(sim.vx / 24.0, 2.0))
+	sim.steer = steer
 	sim.throttle = gas
 	sim.brake = brk
 	# marche arrière : frein maintenu à l'arrêt
@@ -528,7 +531,7 @@ static func lap_text(t: float) -> String: return "%d:%05.2f" % [int(t / 60.0), f
 func _show(dt: float) -> void:
 	car.position = to3(sim.pos)
 	car.rotation.y = sim.yaw
-	var st := sim.steer * 0.55
+	var st := sim.steer * 0.55 / (1.0 + sim.vx * sim.vx * 0.0035)
 	car.animate(st, sim.wf, sim.wr, dt, clampf(sim.ax * 0.0035, -0.045, 0.045), clampf(sim.ay * 0.0045, -0.06, 0.06), sim.brake)
 	cam_yaw = lerp_angle(cam_yaw, sim.yaw + clampf(sim.vy * 0.015, -0.2, 0.2), clampf(dt * 5.0, 0.0, 1.0))
 	var k := clampf(sim.vx / 60.0, 0.0, 1.0)

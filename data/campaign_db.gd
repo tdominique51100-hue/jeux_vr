@@ -50,7 +50,7 @@ const CHAPTERS := [
 	["30d", "m_120", [["debitmetre", 0], ["thermostat_ferme", 0]], "Chauffeur", "Monsieur le ministre s'impatiente."],
 	["30e", "t_1lr", [["papillon", 0]], "Musée", "Il n'en existe que cinq cents."],
 	["30f", "w_16", [["fuite_ldr", 0], ["turbo_hs", 0]], "Anonyme", "Vous n'avez rien vu, vous ne me connaissez pas."]],
-	"challenge": {"id": "30z", "title": "Dix secondes", "car": "cita", "kind": "t400", "value": 10.6, "budget": 160000}},
+	"challenge": {"id": "30z", "title": "Dix secondes", "car": "cita", "kind": "t400", "value": 10.0, "budget": 75000}},
 ]
 
 const RATE := 62   ## euros par heure facturée

@@ -12,8 +12,9 @@ var shell_on := false
 var th := 0.0
 
 func _ready() -> void:
-	set_anchors_preset(PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	set_meta("toast_x", 0.33)
 	world = Node3D.new()
 	add_child(world)
 	Kit.studio(world); Kit.garage(world)
@@ -36,6 +37,8 @@ func _ready() -> void:
 		var b := UI.button(a[0], a[1], true, 58)
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		acts.add_child(b)
+	UI.solid(top)
+	UI.solid(acts)
 	var p := PanelContainer.new()
 	add_child(UI.place(p, [1, 0, 1, 1], [-UI.MARGIN - 410, 12, -UI.MARGIN, -14]))
 	var v := UI.vbox(10)
@@ -69,11 +72,7 @@ func _rebuild(drop: bool) -> void:
 	car = CarView.new()
 	world.add_child(car)
 	car.setup(b, not shell_on)
-	ev = EngineView.new()
-	car.add_child(ev)
-	ev.setup(b.spec())
-	ev.position = car.engine_at
-	ev.rotation.y = car.engine_yaw
+	ev = car.mount(b.spec())
 	if shell_on: ev.visible = false
 	elif drop:
 		ev.position.y += 1.3
@@ -90,6 +89,17 @@ func _refresh() -> void:
 	var v := UI.vbox(6)
 	match tab:
 		"Voiture":
+			v.add_child(UI.label("Peinture", 19, UI.DIM))
+			var g := GridContainer.new()
+			g.columns = 8
+			for col in ["", "8c0d0d", "b34a05", "b87d08", "0f4a26", "0d2a6b", "5a1470", "c9c9c4", "0a0b0d"]:
+				if col == "0a0b0d": g.columns = 9
+				var sw := UI.button("", func(): b.paint = col; _changed(true), false, 38)
+				var cc: Color = Color.html(col) if col != "" else b.car().color as Color
+				sw.size_flags_horizontal = SIZE_EXPAND_FILL
+				for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, UI.box(cc.lightened(0.12), 6, Color(1, 1, 1, 0.35)))
+				g.add_child(sw)
+			v.add_child(g)
 			for id in CarDB.C:
 				var c: Dictionary = CarDB.C[id]
 				var on: bool = id == b.car_id

@@ -20,6 +20,7 @@ var brake := 0.0
 var steer := 0.0          ## -1 à 1, positif à gauche
 var auto_shift := true
 var traction := false
+var stability := false   ## correcteur de trajectoire
 var shift_t := 0.0
 var gear_damage := 0.0
 var gear_broken := false
@@ -118,6 +119,7 @@ func step(dt: float) -> void:
 	if traction and vx < 80.0:
 		var sl := maxf(slip_f if drv != "RWD" else 0.0, slip_r if drv != "FWD" else 0.0)
 		ped *= clampf(1.0 - (sl - 0.09) * 5.0, 0.04, 1.0)
+	if stability and vx > 5.0: ped *= clampf(1.0 - (absf(vy - b * yaw_rate) / vx - 0.14) * 7.0, 0.0, 1.0)
 	if shift_t > 0.0 and gear > 1: ped *= 0.15
 	eng.pedal = ped
 	eng.airflow = maxf(vx, 0.0)
@@ -196,6 +198,13 @@ func step(dt: float) -> void:
 	vx += (ax + vy * yaw_rate) * dt
 	vy += (ay - vx * yaw_rate) * dt
 	yaw_rate += (a * (fyf * cos(delta) + fxf * sin(delta)) - b * fyr) / iz * dt
+	if stability and vx > 4.0:
+		# freine le lacet au-delà de ce que demande le volant, dans la limite de ce que des freins peuvent faire
+		var want := clampf(vx * delta / (wb * (1.0 + vx * vx * 0.0022)), -muz * g / vx, muz * g / vx)
+		var over := yaw_rate - want
+		if absf(yaw_rate) > absf(want) or yaw_rate * want < 0.0:
+			var cap := muz * m * g * wb * 0.22 / iz
+			yaw_rate -= clampf(over * 9.0, -cap, cap) * dt
 	if absf(vx) < 2.5:
 		var k := clampf(dt * 8.0, 0.0, 1.0)
 		vy = lerpf(vy, 0.0, k)

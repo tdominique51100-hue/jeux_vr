@@ -32,8 +32,9 @@ var busy := false
 var view_btns: Array = []
 
 func _ready() -> void:
-	set_anchors_preset(PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	set_meta("toast_x", 0.33)
 	var a: Dictionary = get_meta("args", {})
 	mode = a.get("mode", "start")
 	job = a.get("job", {})
@@ -49,9 +50,9 @@ func _ready() -> void:
 	_make_smoke()
 	_layout()
 	var id: String = job.get("engine", a.get("engine", "b_s54"))
+	if mode == "job": quote = CampaignDB.quote(job)
 	load_engine(id)
 	if mode == "job":
-		quote = CampaignDB.quote(job)
 		for f in job.faults: sim.add_fault(f.id, f.cyl, f.sev)
 		show_tab("Client")
 	elif not a.has("engine"): EnginePicker.open(self, load_engine)
@@ -135,6 +136,7 @@ func _layout() -> void:
 			else: create_tween().tween_property(ev, "explode", 1.0 if on else 0.0, 0.6))
 		view_btns.append(b)
 		top.add_child(b)
+	UI.solid(top)
 	# compteurs
 	g_rpm = Gauge.new(0, 8000, 7000, "tr/min", 1000.0, 8)
 	add_child(UI.place(g_rpm, [0, 1, 0, 1], [UI.MARGIN - 6, -206, UI.MARGIN + 188, -12]))
@@ -144,14 +146,15 @@ func _layout() -> void:
 		var g := Gauge.new(d[0], d[1], d[2], d[3], d[4], d[5])
 		if i == 1: g.red_low = 0.8
 		if i == 2: g.red_low = 11.0
-		add_child(UI.place(g, [0, 1, 0, 1], [UI.MARGIN + 196 + i * 102, -112, UI.MARGIN + 292 + i * 102, -14]))
+		add_child(UI.place(g, [0, 1, 0, 1], [UI.MARGIN + 194 + i * 88, -98, UI.MARGIN + 278 + i * 88, -14]))
 		g_small.append(g)
 	status = UI.label("", 21, UI.WARN)
-	add_child(UI.place(status, [0, 1, 0, 1], [UI.MARGIN + 200, -150, UI.MARGIN + 700, -118]))
+	add_child(UI.place(status, [0, 1, 0, 1], [UI.MARGIN + 200, -134, UI.MARGIN + 700, -104]))
 	# commandes
 	btn_key = UI.toggle("Contact", false, func(on):
 		sim.ignition = on
 		_key_text(), 60)
+	btn_key.mouse_filter = MOUSE_FILTER_STOP
 	add_child(UI.place(btn_key, [1, 1, 1, 1], [-UI.MARGIN - 640, -76, -UI.MARGIN - 512, -14]))
 	pad_start = TouchPad.new("hold", "Démarreur", KEY_SPACE)
 	add_child(UI.place(pad_start, [1, 1, 1, 1], [-UI.MARGIN - 640, -166, -UI.MARGIN - 512, -84]))
@@ -189,7 +192,7 @@ func show_tab(t: String) -> void:
 	tab = t
 	if has_meta("tabs"):
 		var b: Button = (get_meta("tabs") as Node).get_node_or_null("tab_" + t)
-		if b: b.set_pressed_no_signal(true)
+		for o in b.get_parent().get_children(): o.set_pressed_no_signal(o == b)
 	_refresh()
 
 func _refresh() -> void:
@@ -340,7 +343,7 @@ func _restore_scroll(y: int) -> void:
 
 func _clock() -> Control:
 	var over: bool = hours > quote.allotted
-	return UI.row("Temps passé : %s h sur %s h" % [UI.num(hours), UI.num(quote.allotted)], "Dépensé : " + UI.money(spent), UI.BAD if over else UI.TXT)
+	return UI.row("Temps : %s / %s h" % [UI.num(hours), UI.num(quote.allotted)], "Dépensé : " + UI.money(spent), UI.BAD if over else UI.TXT)
 
 func _tab_parts() -> void:
 	var v := UI.vbox(5)
@@ -547,7 +550,7 @@ static func settle(q: Dictionary, cost: int, h: float, bad: int, failed: int) ->
 func _process(dt: float) -> void:
 	if sim == null: return
 	sim.starter = pad_start.held()
-	sim.pedal = pad_gas.value
+	sim.pedal = pow(pad_gas.value, 1.8)   # course progressive : à vide, un filet de gaz suffit
 	sim.advance(dt)
 	var n := sim.rpm
 	var vis := n if n < 300.0 else 300.0 + (n - 300.0) * 0.07

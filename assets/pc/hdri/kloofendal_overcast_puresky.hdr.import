@@ -4,20 +4,19 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d3gc02yojxgoj"
 path.bptc="res://.godot/imported/kloofendal_overcast_puresky.hdr-40ea5441ddfb713d6098c33196739d27.bptc.ctex"
-path.astc="res://.godot/imported/kloofendal_overcast_puresky.hdr-40ea5441ddfb713d6098c33196739d27.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/pc/hdri/kloofendal_overcast_puresky.hdr"
-dest_files=["res://.godot/imported/kloofendal_overcast_puresky.hdr-40ea5441ddfb713d6098c33196739d27.bptc.ctex", "res://.godot/imported/kloofendal_overcast_puresky.hdr-40ea5441ddfb713d6098c33196739d27.astc.ctex"]
+dest_files=["res://.godot/imported/kloofendal_overcast_puresky.hdr-40ea5441ddfb713d6098c33196739d27.bptc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

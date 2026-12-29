@@ -4,20 +4,19 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ccmdt12yo0qr6"
 path.bptc="res://.godot/imported/zwartkops_straight_afternoon.hdr-92ac0d12dca143acd0006d088bfdb411.bptc.ctex"
-path.astc="res://.godot/imported/zwartkops_straight_afternoon.hdr-92ac0d12dca143acd0006d088bfdb411.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/pc/hdri/zwartkops_straight_afternoon.hdr"
-dest_files=["res://.godot/imported/zwartkops_straight_afternoon.hdr-92ac0d12dca143acd0006d088bfdb411.bptc.ctex", "res://.godot/imported/zwartkops_straight_afternoon.hdr-92ac0d12dca143acd0006d088bfdb411.astc.ctex"]
+dest_files=["res://.godot/imported/zwartkops_straight_afternoon.hdr-92ac0d12dca143acd0006d088bfdb411.bptc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

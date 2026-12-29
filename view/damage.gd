@@ -7,6 +7,7 @@ var _m: Array = []          ## {node, arr: [arrays par surface], fmt}
 var _task := -1
 var _todo: Array = []
 var _busy: Array = []
+var _wait := 0
 
 func _init(c: CarView) -> void:
 	car = c
@@ -31,21 +32,24 @@ func hit(p: Vector3, n: Vector3, depth: float, r: float) -> void:
 		var piv: Node3D = w[0]
 		var k := clampf(1.0 - (piv.position - p).length() / (r + 0.9), 0.0, 1.0) * depth
 		if k < 0.03: continue
-		piv.position += n * k * 0.35
+		piv.position += n * k * 0.75
 		piv.rotation.x += k * 0.55 * signf(piv.position.z)
 		piv.rotation.z += k * 0.2
 
 ## À appeler chaque image : lance le calcul et pose le résultat dès qu'il est prêt.
 func update() -> void:
 	if _task >= 0:
-		if not WorkerThreadPool.is_task_completed(_task): return
+		# trois images au plus : au-delà on attend la fin, pour que la tôle plie au moment du choc
+		_wait += 1
+		if _wait < 3 and not WorkerThreadPool.is_task_completed(_task): return
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 		_apply()
 	if not _todo.is_empty():
 		_busy = _todo
 		_todo = []
-		_task = WorkerThreadPool.add_task(_run)
+		_wait = 0
+		_task = WorkerThreadPool.add_task(_run, true)
 
 func finish() -> void:
 	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1

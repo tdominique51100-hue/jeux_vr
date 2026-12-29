@@ -14,7 +14,7 @@ source_file="res://{p}"
 
 [params]
 
-compress/mode={0 if p.endswith('.hdr') else 2}
+compress/mode=2
 compress/high_quality=false
 compress/normal_map={n}
 mipmaps/generate=true

@@ -174,6 +174,7 @@ func hud() -> void:
 	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   T ralenti   R redresser   F12 photo"
 	if d.mode == "zone": t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
 	Pc.hint(d, t).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d.lbl_info.offset_top += 74; d.lbl_info.offset_bottom += 74
 	for q in d.pads.values(): q.hide()
 
 func restart() -> void:
@@ -310,7 +311,7 @@ func test(kmh: float) -> void:
 	_auto = v
 	s.gear = 1 if s.eng.spec.is_ev() else 0
 	Game.data.camera = 5
-	free = [2.35, 0.20, 7.5]
+	free = [0.15, 0.17, 6.3]
 
 func input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and e.button_mask != 0:

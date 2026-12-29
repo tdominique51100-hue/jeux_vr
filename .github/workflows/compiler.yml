@@ -1,0 +1,72 @@
+# Compile l'édition PC sur les machines de GitHub : bibliothèque native, shaders précalculés, textures 4K.
+# Résultat : onglet Actions, dernière exécution, rubrique Artifacts (compte GitHub nécessaire, gardé 30 jours).
+name: Compiler le jeu
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/dreamy-keller-1th7l4]
+    paths-ignore: ['README.md', 'docs/**']
+permissions:
+  contents: read
+concurrency:
+  group: compiler-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GODOT: 4.5.1-stable
+  GODOT_URL: https://github.com/godotengine/godot/releases/download/4.5.1-stable
+jobs:
+  jeu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq scons g++-mingw-w64-x86-64-posix xvfb mesa-vulkan-drivers libvulkan1 zip
+          sh tools/godot.sh "$GODOT_URL" "$GODOT"
+      - name: Bibliothèque native
+        run: |
+          git clone -q --depth 1 -b godot-4.5-stable https://github.com/godotengine/godot-cpp ../godot-cpp
+          cd native
+          scons -j4 platform=linux target=template_release lto=full optimize=speed GODOT_CPP=../../godot-cpp
+          scons -j4 platform=windows use_mingw=yes target=template_release lto=full optimize=speed GODOT_CPP=../../godot-cpp
+      - name: Import des ressources
+        run: godot --headless --path . --import
+      - name: Essais du moteur, des réglages et de la conduite
+        run: sh tests/run.sh moteur reglages souple conduite pc
+      - name: Export
+        run: sh tools/export.sh pc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MecanoSimulateur-Windows
+          path: |
+            build/pc/*
+            !build/pc/textures_4k*
+          retention-days: 30
+          compression-level: 1
+          if-no-files-found: error
+  textures-4k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb mesa-vulkan-drivers libvulkan1 zip
+          sh tools/godot.sh "$GODOT_URL" "$GODOT"
+      # les sources ne changent pas : le paquet n'est refait que si la liste ou les fiches d'import changent
+      - uses: actions/cache@v4
+        id: pack
+        with:
+          path: build/pc/textures_4k_*.pck
+          key: textures-4k-${{ hashFiles('tools/textures_4k.py', 'tools/pack_4k.gd', 'tools/export.sh', 'assets/**/*.jpg.import', 'assets/**/*.hdr.import') }}
+      - if: steps.pack.outputs.cache-hit != 'true'
+        run: sh tools/export.sh 4k
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MecanoSimulateur-Textures-4K
+          path: build/pc/textures_4k_*.pck
+          retention-days: 30
+          compression-level: 1
+          if-no-files-found: error

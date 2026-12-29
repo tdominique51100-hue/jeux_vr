@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 D=$(mktemp -d); G="godot --headless --path . -s tests/run_tests.gd --"; n=0; pids=""
 go() { n=$((n+1)); $G "$@" > "$D/$n.log" 2>&1 & pids="$pids $!"; }
-for t in ${*:-moteur reglages pannes catalogue voitures son modeles pc souple conduite ecrans ecrans_pc}; do
+for t in ${*:-moteur reglages pannes catalogue voitures son modeles pc 4k souple conduite ecrans ecrans_pc}; do
   case $t in ecrans_pc) go $t --pc;; moteur|reglages|pannes|voitures|son|modeles|conduite|ecrans) for i in 0 1 2 3; do go $t $i 4; done;; *) go $t;; esac
 done
 r=0; for p in $pids; do wait $p || r=1; done

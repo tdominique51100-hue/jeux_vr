@@ -1,4 +1,4 @@
-MÉCANO SIMULATEUR 2.5, ÉDITION PC
+MÉCANO SIMULATEUR 2.6, ÉDITION PC
 
 Décompresser MecanoSimulateur-1.zip et MecanoSimulateur-2.zip au même endroit,
 (ou MecanoSimulateur-Windows.zip, qui contient tout), puis lancer MecanoSimulateur.exe.
@@ -6,8 +6,12 @@ Les fichiers .pck et .dll doivent rester à côté du .exe.
 Windows peut afficher « Windows a protégé votre PC », car le jeu n'est pas signé :
 Informations complémentaires, puis Exécuter quand même.
 
+TEXTURES 4K (facultatif) : décompresser aussi MecanoSimulateur-4K-1.zip, -2.zip… au même
+endroit, pour que les fichiers textures_4k_1.pck, 2, 3… soient à côté du .exe.
+Une carte graphique de 6 Go est conseillée ; elles se coupent dans les Réglages.
+
 Il faut Windows 10 ou 11 en 64 bits et une carte graphique Vulkan ou Direct3D 12.
-Si l'image saccade : Réglages, baisser la qualité puis la résolution de rendu,
+Si l'image saccade : Réglages, baisser la qualité puis la résolution de rendu (elle monte aussi jusqu'à 200 %),
 puis couper la carrosserie souple si le processeur est ancien.
 Le flou de mouvement se coupe aussi dans les Réglages.
 
@@ -24,5 +28,5 @@ CONDUITE     Z/S gaz et frein, Q/D direction, Espace frein à main
              Aire d'essais : 1, 2, 3 mur à 50, 80 ou 120 km/h, 4 poteau, 5 face-à-face,
              6 tonneau, 7 tremplin, 8 chute de 12 m, 9 presse hydraulique.
              Accélérer ou freiner rend la main.
-PARTOUT      F11 plein écran, F12 mode photo
+PARTOUT      F11 plein écran, F12 mode photo (image à la taille de l'écran, 4K ou 8K)
 Une manette Xbox ou PlayStation fonctionne aussi.

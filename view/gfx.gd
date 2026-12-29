@@ -13,9 +13,12 @@ static func viewport(vp: Viewport, scale: float) -> void:
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = scale
 	vp.use_debanding = true
+	# un peu de finesse regagnée quand l'image est agrandie
+	vp.fsr_sharpness = 0.15
+	vp.mesh_lod_threshold = [2.0, 1.0, 0.7, 0.4][level]
 	vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if level > 0 else Viewport.ANISOTROPY_4X
 	vp.positional_shadow_atlas_size = [2048, 4096, 8192, 8192][level]
-	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192][level], true)
+	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 8192, 16384][level], true)
 	var q: int = [RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH, RenderingServer.SHADOW_QUALITY_SOFT_ULTRA][level]
 	RenderingServer.positional_soft_shadow_filter_set_quality(q)
 	RenderingServer.directional_soft_shadow_filter_set_quality(q)

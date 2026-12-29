@@ -12,21 +12,40 @@ var root: Control
 var current: Control
 var current_name := ""
 var build := Build.new()
+var has_4k := 0            ## paquets de textures 4K chargés
 var challenge := {}        ## défi de campagne en cours, vide sinon
 
 static func defaults() -> Dictionary:
 	return {"version": 1, "money": 1200, "rep": 0, "done": {}, "tools": [], "build": {}, "best": {}, "free_jobs": 0,
 		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "gfx": 2, "render_scale": 1.0, "vsync": true, "fullscreen": true, "mouse": 1.0, "seen_help": false,
-		"cars": [], "ads": [], "day": 1, "engines": {}, "tunes": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true, "soft": true, "blur": true, "hud": 1, "view": {}, "recenter": true}
+		"cars": [], "ads": [], "day": 1, "engines": {}, "tunes": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true, "soft": true, "blur": true, "hud": 1, "view": {}, "recenter": true, "tex4k": true, "photo": 1}
 
 ## Grandes textures de l'édition PC : second paquet posé à côté du jeu, ou laissé dans le dossier de la deuxième archive.
 func _init() -> void:
 	if not OS.has_feature("template") or not OS.has_feature("pc"): return
 	var dir := OS.get_executable_path().get_base_dir()
 	for p in [dir.path_join("textures.pck"), dir.path_join("../../MecanoSimulateur-2/MecanoSimulateur/textures.pck"), dir.path_join("../MecanoSimulateur-2/MecanoSimulateur/textures.pck")]:
-		if FileAccess.file_exists(p) and ProjectSettings.load_resource_pack(p, false): return
+		if FileAccess.file_exists(p) and ProjectSettings.load_resource_pack(p, false): _load_4k(dir); return
 	OS.alert("Le fichier textures.pck est introuvable.\nDécompresse aussi MecanoSimulateur-2.zip et place textures.pck à côté de MecanoSimulateur.exe.", "Mécano Simulateur")
 	OS.kill(OS.get_process_id())
+
+## Textures 4K, facultatives : des paquets textures_4k_*.pck qui remplacent les images du jeu, au même chemin.
+func _load_4k(dir: String) -> void:
+	var list := files_4k(dir)
+	if list.is_empty(): return
+	# sans réglage enregistré, une puce graphique intégrée garde les textures légères
+	var want: bool = load_save(SAVE).tex4k if FileAccess.file_exists(SAVE) else RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
+	if not want: return
+	for p in list: if ProjectSettings.load_resource_pack(p, true): has_4k += 1
+
+## À côté du jeu, ou dans le dossier laissé par la décompression de chaque archive.
+static func files_4k(dir := OS.get_executable_path().get_base_dir()) -> PackedStringArray:
+	var out := PackedStringArray()
+	for i in range(1, 10):
+		for d in ["", "../../MecanoSimulateur-4K-%d/MecanoSimulateur" % i, "../MecanoSimulateur-4K-%d/MecanoSimulateur" % i]:
+			var p := dir.path_join(d).path_join("textures_4k_%d.pck" % i)
+			if FileAccess.file_exists(p): out.append(p); break
+	return out
 
 func _ready() -> void:
 	data = load_save(SAVE)
@@ -36,6 +55,7 @@ func _ready() -> void:
 	# premier lancement sur une puce graphique intégrée : réglages légers, modifiables ensuite
 	if not FileAccess.file_exists(SAVE) and pc() and RenderingServer.get_video_adapter_type() != RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
 		data.gfx = 0
+		data.tex4k = false
 		data.render_scale = 0.7
 	apply_settings()
 
@@ -98,7 +118,7 @@ func apply_settings() -> void:
 	Gfx.on = pc()
 	if Gfx.on:
 		Gfx.level = clampi(data.gfx, 0, 3)
-		Gfx.viewport(vp, clampf(data.render_scale, 0.5, 1.0))
+		Gfx.viewport(vp, clampf(data.render_scale, 0.5, 2.0))
 		get_window().content_scale_size = Vector2i(1600, 900)
 		if DisplayServer.get_name() != "headless":
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if data.vsync else DisplayServer.VSYNC_DISABLED)

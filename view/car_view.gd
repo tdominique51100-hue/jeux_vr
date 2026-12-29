@@ -144,6 +144,9 @@ func _materials(mi: MeshInstance3D, ghost: bool) -> void:
 		if glass:
 			m.roughness = minf(m.roughness, 0.08)
 			m.metallic_specular = 0.8
+		# verres de feux livrés incolores par certains modèles : teinte dans la masse
+		if "red_glass" in nm: m.albedo_color = Color(0.50, 0.012, 0.015, 0.80)
+		elif "orange_glass" in nm: m.albedo_color = Color(0.85, 0.28, 0.02, 0.70)
 		if "red_glass" in nm or "tail" in nm or "backlight" in nm: _brake.append(m)
 		if ghost:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

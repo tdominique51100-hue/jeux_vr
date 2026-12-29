@@ -292,12 +292,14 @@ func _make_wheel(rad: float, year: int, id: String) -> void:
 
 func _instruments(hub: Vector3, n: Vector3, up: Vector3, year: int) -> void:
 	_dv = SubViewport.new()
-	_dv.size = Vector2i(768, 288)
+	_dv.size = Vector2i(768, 288) * (1 if Gfx.level == 0 else 2)
 	_dv.disable_3d = true
 	_dv.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	root.add_child(_dv)
 	dash = Dash.new()
-	dash.size = _dv.size
+	_dv.size_2d_override = Vector2i(768, 288)
+	_dv.size_2d_override_stretch = true
+	dash.size = Vector2(768, 288)
 	dash.year = year
 	_dv.add_child(dash)
 	# le combiné se pose juste devant la planche de bord du modèle, dans l'axe du regard au-dessus du moyeu
@@ -372,7 +374,7 @@ func _board(hub: Vector3, roof: float, hw: float) -> void:
 
 func _mirror(at: Vector3) -> void:
 	_mv = SubViewport.new()
-	_mv.size = [Vector2i(256, 72), Vector2i(384, 108), Vector2i(640, 180), Vector2i(896, 252)][Gfx.level]
+	_mv.size = [Vector2i(256, 72), Vector2i(384, 108), Vector2i(896, 252), Vector2i(1344, 378)][Gfx.level]
 	_mv.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_mv.positional_shadow_atlas_size = 0
 	root.add_child(_mv)

@@ -43,13 +43,16 @@ téléphone Android (paysage) et PC Windows.
     godot --path .                 # jouer sur ordinateur (flèches, espace, A/E)
     sh tests/run.sh                # toute la suite de tests
     sh tools/export.sh pc          # build/pc
+    sh tools/export.sh 4k          # build/pc/textures_4k_*.pck, sources 4K et 8K téléchargées de Poly Haven
     sh tools/export.sh android     # build/mecano-simulateur.apk
+
+L'export PC précalcule les shaders : sans écran, il passe par `xvfb-run`. GitHub compile aussi le jeu à chaque envoi (`.github/workflows/compiler.yml`) : onglet Actions, dernière exécution, rubrique Artifacts.
 
 Recompiler la bibliothèque native (inutile pour jouer), avec [godot-cpp](https://github.com/godotengine/godot-cpp) 4.5 et SCons :
 
     cd native
-    scons platform=windows use_mingw=yes target=template_release GODOT_CPP=../../godot-cpp
-    scons platform=linux target=template_release GODOT_CPP=../../godot-cpp
+    scons platform=windows use_mingw=yes target=template_release lto=full optimize=speed GODOT_CPP=../../godot-cpp
+    scons platform=linux target=template_release lto=full optimize=speed GODOT_CPP=../../godot-cpp
 
 Sans elle, le jeu garde son modèle de choc simplifié ; c'est ce que fait l'édition Android.
 

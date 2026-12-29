@@ -14,6 +14,10 @@ uniform sampler3D ao_tex : filter_linear, repeat_disable;
 uniform vec3 ao_min;
 uniform vec3 ao_inv;
 uniform float ao_const = -1.0;
+// fuites : jusqu'à six départs (position, quantité 0 à 1) ; genre 0 huile, 1 essence, 2 gazole charbonné, 3 liquide de refroidissement
+uniform int stain_n = 0;
+uniform vec4 stain_p[6];
+uniform vec4 stain_k[6];   // genre, demi-largeur en x, demi-largeur en z, longueur de coulure
 varying vec3 lp;
 varying vec3 ln;
 void vertex() { lp = VERTEX; ln = NORMAL; }
@@ -75,9 +79,29 @@ void fragment() {
 	alb = mix(alb, vec3(0.030, 0.025, 0.020), d * 0.82);
 	float dust = dirt * 0.10 * smoothstep(0.6, 1.0, n.y) * spots;
 	alb = mix(alb, vec3(0.30, 0.27, 0.23), dust);
+	float metal_out = me * (1.0 - d * 0.75) * (1.0 - dust * 2.0);
+	float rough_out = mix(ro, 0.72, d * 0.8);
+	for (int i = 0; i < stain_n; i++) {
+		vec3 q = lp - stain_p[i].xyz;
+		vec4 k = stain_k[i];
+		float side = length(q.xz / k.yz);
+		float drop = q.y < 0.0 ? -q.y / k.w : q.y / (0.022 + 0.03 * stain_p[i].w);
+		// filets verticaux : bruit serré en travers, étiré en hauteur
+		float run = (texture(var_tex, vec2(lp.x * 5.3 + lp.z * 4.1 + float(i) * 0.31, lp.y * 0.55)).g - 0.769) * 4.0;
+		float m = stain_p[i].w * 1.9 - side * 0.95 - drop * 0.95 + run * (0.35 + 0.5 * clamp(drop, 0.0, 1.0)) + (fine - 0.5) * 0.35;
+		float wet = smoothstep(0.0, 0.22, m) * step(0.01, stain_p[i].w);
+		int g = int(k.x + 0.5);
+		vec3 c = g == 0 ? vec3(0.013, 0.008, 0.004) : (g == 1 ? alb * vec3(0.55, 0.42, 0.22) : (g == 2 ? vec3(0.007, 0.006, 0.005) : vec3(0.50, 0.17, 0.24)));
+		float o = g == 0 ? 0.90 : (g == 1 ? 0.85 : (g == 2 ? 0.96 : 0.50 + 0.35 * spots));
+		float r = g == 0 ? 0.07 : (g == 1 ? 0.09 : (g == 2 ? mix(0.12, 0.75, smoothstep(0.25, 0.9, m)) : 0.55));
+		alb = mix(alb, c, wet * o);
+		metal_out *= 1.0 - wet * (g == 1 ? 0.35 : 0.95);
+		rough_out = mix(rough_out, r, wet);
+		nn = normalize(mix(nn, n, wet * (g == 2 || g == 3 ? 0.0 : 0.75)));
+	}
 	ALBEDO = alb * mix(0.72, 1.0, ao);
-	METALLIC = me * (1.0 - d * 0.75) * (1.0 - dust * 2.0);
-	ROUGHNESS = mix(ro, 0.72, d * 0.8);
+	METALLIC = metal_out;
+	ROUGHNESS = rough_out;
 	AO = mix(0.38, 1.0, ao);
 	AO_LIGHT_AFFECT = 0.35;
 	NORMAL = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(nn, 0.0)).xyz);

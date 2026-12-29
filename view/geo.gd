@@ -306,6 +306,88 @@ static func belt(circles: Array, width: float, th: float, teeth := false) -> Arr
 				V.append_array(tr * (bx[0] as PackedVector3Array)); N.append_array(Transform3D(tr.basis, Vector3.ZERO) * (bx[1] as PackedVector3Array))
 	return make(V, N)
 
+## Ruban souple le long d'une courbe ouverte (points x, y, z), crans du côté opposé à `away`, sauf sur la partie `bare` (0 à 1).
+static func ribbon(points: Array, width: float, th: float, away: Vector3, bare := Vector2.ZERO, twist := 0.0, link := false) -> ArrayMesh:
+	var c := Curve3D.new()
+	c.bake_interval = 0.004
+	for i in points.size():
+		var t: Vector3 = (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]) * 0.24
+		c.add_point(points[i], -t, t)
+	var l := c.get_baked_length()
+	var n := int(l / 0.0045)
+	var V := PackedVector3Array(); var N := PackedVector3Array()
+	var rows := []; var nr := []; var sd := []
+	var sg := 0.0
+	for i in n + 1:
+		var o := l * i / n
+		var d := (c.sample_baked(minf(o + 0.003, l), true) - c.sample_baked(maxf(o - 0.003, 0.0), true)).normalized()
+		var p := c.sample_baked(o, true)
+		var side := (Vector3.RIGHT - d * d.x).normalized().rotated(d, twist * pow(float(i) / n, 3.0))
+		var u := side.cross(d).normalized()
+		if sg == 0.0: sg = 1.0 if u.dot(p - away) > 0.0 else -1.0
+		u *= sg
+		rows.append(p); nr.append(u); sd.append(side)
+	var h := width * 0.5
+	if not link:
+		for i in n:
+			var a: Vector3 = rows[i]; var b: Vector3 = rows[i + 1]
+			var na: Vector3 = nr[i]; var nb: Vector3 = nr[i + 1]
+			var sa: Vector3 = sd[i] * h; var sb: Vector3 = sd[i + 1] * h
+			for k: float in [1.0, -1.0]:
+				var ta := na * th * 0.5 * k; var tb := nb * th * 0.5 * k
+				strip(V, N, PackedVector3Array([a - sa + ta, b - sb + tb]), PackedVector3Array([a + sa + ta, b + sb + tb]), PackedVector3Array([na * k, nb * k]), PackedVector3Array([na * k, nb * k]))
+				var e := PackedVector3Array([sd[i] * k, sd[i + 1] * k])
+				strip(V, N, PackedVector3Array([a + sa * k + na * th * 0.5, b + sb * k + nb * th * 0.5]), PackedVector3Array([a + sa * k - na * th * 0.5, b + sb * k - nb * th * 0.5]), e, e)
+	var acc := 0.0
+	for i in n:
+		acc += l / n
+		if acc < 0.008: continue
+		acc -= 0.008
+		var f := float(i) / n
+		if f > bare.x and f < bare.y: continue
+		var d: Vector3 = (sd[i] as Vector3).cross(nr[i]).normalized()
+		var b := Basis(sd[i], nr[i], -d if (sd[i] as Vector3).cross(nr[i]).dot(-d) > 0.0 else d)
+		if link: _link(V, N, Transform3D(b.orthonormalized(), rows[i]), width, int(f * l / 0.008))
+		else:
+			brick(V, N, Transform3D(b.orthonormalized(), rows[i] - nr[i] * (th * 0.5 + 0.0012)), Vector3(width * 0.98, 0.003, 0.0035))
+	return make(V, N)
+
+## Un maillon : deux plaquettes et un rouleau.
+static func _link(V: PackedVector3Array, N: PackedVector3Array, t: Transform3D, w: float, i: int) -> void:
+	var x := w * (0.5 if i % 2 else 0.36)
+	for q in [[Vector3(0.0013, 0.0062, 0.0098), x], [Vector3(0.0013, 0.0062, 0.0098), -x], [Vector3(w * 0.8, 0.0036, 0.0036), 0.0]]: brick(V, N, t * Transform3D(Basis(), Vector3(q[1], 0, 0)), q[0])
+
+## Pavé à arêtes vives : douze triangles, pour ce qui se répète par centaines.
+static func brick(V: PackedVector3Array, N: PackedVector3Array, t: Transform3D, s: Vector3) -> void:
+	for f in 6:
+		var n := Vector3.ZERO
+		n[f % 3] = 1.0 if f < 3 else -1.0
+		var u := Vector3(n.y, n.z, n.x)
+		var w := n.cross(u)
+		var c := t * (n * s * 0.5)
+		var a := t.basis * (u * s * 0.5); var b := t.basis * (w * s * 0.5)
+		V.append_array([c - a - b, c + a + b, c + a - b, c - a - b, c - a + b, c + a + b])
+		for k in 6: N.append(t.basis * n)
+
+## Chaîne à rouleaux tendue autour de cercles [centre (z, y), rayon].
+static func chain(circles: Array, width: float) -> ArrayMesh:
+	var o := hull(circles, 40)
+	o.append(o[0])
+	var V := PackedVector3Array(); var N := PackedVector3Array()
+	var acc := 0.0
+	var k := 0
+	for i in o.size() - 1:
+		var a := o[i]; var b := o[i + 1]
+		var l := a.distance_to(b)
+		while acc < l:
+			var d := (b - a) / l
+			var p := a.lerp(b, acc / l)
+			_link(V, N, Transform3D(Basis(Vector3.RIGHT, atan2(-d.y, d.x)), Vector3(0, p.y, p.x)), width, k)
+			acc += 0.008
+			k += 1
+		acc -= l
+	return make(V, N)
+
 ## Plan de joint percé des alésages (axe Y, dessus à y = 0), avec chemises descendant de `depth`.
 static func deck(l: float, w: float, xs: PackedFloat32Array, r: float, th: float, depth: float, under := false) -> ArrayMesh:
 	var V := PackedVector3Array(); var N := PackedVector3Array()

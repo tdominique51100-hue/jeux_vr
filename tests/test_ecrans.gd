@@ -208,6 +208,7 @@ const SOLVE := {
 	"00z": {"engine_id": "h_f20", "tyres": "sport", "gearbox": "renforcee", "cooler": "grand"},
 	"10z": {"engine_id": "t_2jz", "tyres": "drag", "gearbox": "renforcee", "cooler": "grand", "diet": "course", "tune": {"boost": 0.8, "forged": true, "octane": 102.0}},
 	"20z": {"engine_id": "g_ls3", "tyres": "drag", "gearbox": "renforcee", "cooler": "grand", "diet": "leger"},
+	"psaz": {"engine_id": "p_ep6pse", "tyres": "sport", "gearbox": "renforcee", "diet": "leger", "drive": "AWD"},
 	"30z": {"engine_id": "g_ls3", "tyres": "drag", "gearbox": "sequentielle", "cooler": "grand", "diet": "course", "drive": "AWD", "tune": {"turbo_kit": 0.5, "forged": true, "octane": 112.0}}}
 
 func challenges(t) -> void:

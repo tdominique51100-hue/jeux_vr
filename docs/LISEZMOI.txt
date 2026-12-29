@@ -1,4 +1,4 @@
-MÉCANO SIMULATEUR 2.1, ÉDITION PC
+MÉCANO SIMULATEUR 2.2, ÉDITION PC
 
 Décompresser MecanoSimulateur-1.zip et MecanoSimulateur-2.zip au même endroit,
 (ou MecanoSimulateur-Windows.zip, qui contient tout), puis lancer MecanoSimulateur.exe.

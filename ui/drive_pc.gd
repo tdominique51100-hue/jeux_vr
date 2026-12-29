@@ -17,6 +17,15 @@ var rain: CPUParticles3D
 var bits: CPUParticles3D
 var sparks: CPUParticles3D
 var skid: MultiMesh
+var oil: MultiMesh            ## gouttes laissées derrière la voiture
+var _oi := 0
+var _eth := 0.0
+var _oil_at := Vector2.INF
+var _oil_run := 0.0
+var _still := 0.0
+var _pool: MeshInstance3D
+var _pool_a := 0.0
+var _pools: Array = []
 var _sk := 0
 var _skp := [Vector2.INF, Vector2.INF, Vector2.INF, Vector2.INF]
 var snd_hit: AudioStreamPlayer
@@ -148,6 +157,79 @@ func fx() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-700, -1, -500), Vector3(1400, 3, 1000))
 	d.world.add_child(mi)
+	oil = MultiMesh.new()
+	oil.transform_format = MultiMesh.TRANSFORM_3D
+	oil.use_colors = true
+	oil.mesh = _blob()
+	oil.instance_count = 2400
+	for i in 2400: oil.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -5, 0)))
+	var om := MultiMeshInstance3D.new()
+	om.multimesh = oil
+	om.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	om.custom_aabb = mi.custom_aabb
+	d.world.add_child(om)
+
+## Tache aplatie au contour irrégulier.
+static func _blob() -> Mesh:
+	var v := PackedVector3Array(); var n := PackedVector3Array()
+	var r := func(k: int) -> Vector3:
+		var a := TAU * k / 18
+		return Vector3(cos(a), 0, sin(a)) * 0.5 * (0.80 + 0.14 * sin(a * 3.0 + 0.7) + 0.09 * sin(a * 5.0))
+	for k in 18: v.append_array([Vector3.ZERO, r.call(k), r.call(k + 1)])
+	for q in v: n.append(Vector3.UP)
+	var m := Geo.make(v, n)
+	var mt := StandardMaterial3D.new()
+	mt.vertex_color_use_as_albedo = true
+	mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mt.roughness = 0.08
+	mt.metallic_specular = 0.35
+	mt.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.surface_set_material(0, mt)
+	return m
+
+## Débits de fuite : [genre, gouttes par seconde].
+func _leak() -> Array:
+	var e: EngineSim = d.sim.eng
+	if e.spec.is_ev(): return []
+	if e.fx.oil_leak > 1.0 and e.oil_l > 0.02: return [Leaks.OIL, clampf(e.fx.oil_leak * 0.30, 0.5, 40.0)]
+	if e.fx.cool_leak > 5.0 and e.cool_l > 0.03: return [Leaks.COOLANT, clampf(e.fx.cool_leak * 0.06, 0.6, 5.0)]
+	return []
+
+## Traînée derrière la voiture qui roule, flaque sous celle qui s'arrête.
+func _drip(dt: float) -> void:
+	var s: CarSim = d.sim
+	var q := _leak()
+	if q.is_empty() or soft and s.y > 0.4: _oil_at = Vector2.INF; return
+	var where: int = s.build.car().pos
+	var at := s.pos + Vector2.from_angle(s.yaw) * half.x * (0.60 if where == 0 else (-0.25 if where == 1 else -0.70))
+	var v := Vector2(s.vx, s.vy).length()
+	if v > 0.8:
+		_still = 0.0
+		if _pool: _pools.append(_pool); _pool = null
+		while _pools.size() > 8: (_pools.pop_front() as Node).queue_free()
+		if _oil_at == Vector2.INF: _oil_at = at
+		_oil_run += dt * float(q[1])
+		if _oil_run < 1.0: return
+		_oil_run = fmod(_oil_run, 1.0)
+		if v > 30.0 and randf() < 0.4: _oil_at = at; return
+		# à vitesse élevée la goutte s'étire dans le sens de la marche
+		var w := randf_range(0.03, 0.09) * (1.4 if float(q[1]) > 5.0 else 1.0)
+		var p := at + Vector2(randf_range(-0.10, 0.10), randf_range(-0.10, 0.10))
+		var b := Basis(Vector3.UP, Vector2(s.vx, s.vy).rotated(s.yaw).angle() + randf_range(-0.15, 0.15)).scaled_local(Vector3(w * (1.0 + v * 0.18), 1, w))
+		oil.set_instance_transform(_oi, Transform3D(b, Scenery.to3(p, 0.009 + (_oi % 5) * 0.0004)))
+		oil.set_instance_color(_oi, Color(0.012, 0.008, 0.004, 0.92) if q[0] == Leaks.OIL else Color(0.40, 0.05, 0.14, 0.55))
+		_oi = (_oi + 1) % oil.instance_count
+		return
+	_still += dt
+	if _still < 0.6: return
+	if _pool == null:
+		_pool = Leaks.pool(q[0], 1.9)
+		_pool_a = 0.02
+		d.world.add_child(_pool)
+		_pool.position = Scenery.to3(at, 0.012)
+		_pool.rotation.y = randf() * TAU
+	_pool_a = minf(_pool_a + dt * 0.006 * minf(float(q[1]), 12.0) * (1.0 if s.eng.running else 0.5), 0.75)
+	(_pool.material_override as ShaderMaterial).set_shader_parameter("amount", _pool_a)
 
 func _player(s: AudioStream, db: float, play: bool) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
@@ -195,6 +277,8 @@ func restart() -> void:
 	if cluster: cluster.sim = d.sim
 	worst = 0.0
 	_auto = 0.0
+	_oil_at = Vector2.INF
+	if _pool: _pools.append(_pool); _pool = null
 	d.sim.surface = grip()
 	if soft: _soft_restart()
 
@@ -422,6 +506,8 @@ func show(dt: float) -> void:
 	if rain: rain.position = cam.position + Vector3(0, 6.5, 0) + Scenery.to3(Vector2.from_angle(s.yaw) * s.vx * 0.35)
 	snd_wind.volume_db = linear_to_db(maxf(v * v * 0.5, 0.0001))
 	_skids()
+	_drip(dt)
+	d.audio.cabin = move_toward(d.audio.cabin, 1.0 if int(Game.data.camera) == 2 else 0.0, dt * 5.0)
 
 func _mount(cam: Camera3D, t: Transform3D, jit: Vector3, fov: float) -> void:
 	cam.global_transform = Transform3D(t.basis.orthonormalized(), t.origin + jit * 0.5)
@@ -512,6 +598,12 @@ func put(p: Vector2, yaw: float, v := 0.0, y := 0.0, b := Basis()) -> void:
 
 func show_soft() -> void:
 	view.update()
+	# capot ouvert : le moteur tourne, coule ou reste figé comme au banc
+	var e: EngineView = d.car.engine
+	if e and e.visible:
+		var n: float = d.sim.eng.rpm
+		_eth = fmod(_eth + (n if n < 300.0 else 300.0 + (n - 300.0) * 0.07) * 6.0 * get_process_delta_time(), 720.0)
+		e.animate(_eth, d.sim.eng, get_process_delta_time())
 	for o in props:
 		if not wd.etat(o.id).dort or o.get("fresh", true): o.view.update(); o.fresh = false
 
@@ -633,6 +725,10 @@ func _soft_hits() -> void:
 			sparks.position = at; sparks.restart()
 			if dv > 1.4: bits.position = at; bits.restart()
 	for o in props: wd.chocs(o.id)
+	# talonnage : un choc franc sous la caisse perce le carter
+	if dv > 5.5 and not me.flipped:
+		var q: Vector3 = wd.repere(me.id).affine_inverse() * at
+		if q.y < 0.22 and absf(q.z) < half.y * 0.75 and (q.x < half.x * 0.2) == (me.build.car().pos == 0): Crash.pierce(me)
 	# dégâts lus dans la structure elle-même
 	var c: PackedFloat32Array = wd.ecrasement(s.id)
 	crush = Vector2(c[0], c[1])

@@ -21,6 +21,7 @@ const F := {
 "pompe_huile": ["Pompe à huile fatiguée","pompe_huile","Le voyant rouge d'huile s'allume.",["P0524"],false],
 "crepine": ["Crépine d'huile colmatée","carter_huile","Le voyant d'huile s'allume à haut régime.",["P0524"],false],
 "fuite_huile": ["Fuite au joint de carter","carter_huile","Il y a une flaque noire sous la voiture.",[],false],
+"carter_perce": ["Carter d'huile percé","carter_huile","J'ai touché un trottoir. Depuis, il y a une traînée noire derrière moi et le voyant rouge s'allume.",["P0524"],false],
 "pompe_eau": ["Pompe à eau hors service","pompe_eau","L'aiguille de température monte très vite.",["P0217"],false],
 "thermostat_ferme": ["Thermostat bloqué fermé","thermostat","Il chauffe, mais le radiateur reste froid.",["P0217"],false],
 "thermostat_ouvert": ["Thermostat bloqué ouvert","thermostat","Pas de chauffage dans l'habitacle, et il consomme.",["P0128"],false],
@@ -59,7 +60,7 @@ static func per_cyl(id: String) -> bool: return F[id][4]
 static func possible(s: EngineSpec, id: String) -> bool:
 	return Parts.exists(s, F[id][1]) and not (id == "distribution_rompue" and s.drive in ["cascade", "aucune"]) \
 		and not (id == "volets_admission" and not (s.feed == "rail" and s.valves > 2)) \
-		and not (id == "crepine" and s.is_rotary()) \
+		and not (id in ["crepine", "carter_perce"] and s.is_rotary()) \
 		and not (id == "soupape_brulee" and s.is_rotary()) \
 		and not (id == "distribution_decalee" and s.is_rotary())
 
@@ -119,6 +120,7 @@ static func apply(x: Fx, f: Dictionary, s: EngineSpec) -> void:
 		"pompe_huile": x.oil_pump *= 1.0 - 0.72 * v
 		"crepine": x.oil_pump *= 1.0 - 0.6 * v
 		"fuite_huile": x.oil_leak += 2.5 * v
+		"carter_perce": x.oil_leak += 130.0 * v
 		"pompe_eau": x.cool_pump *= 1.0 - 0.92 * v
 		"thermostat_ferme": x.thermostat = 0.04
 		"thermostat_ouvert": x.thermostat = 1.0

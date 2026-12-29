@@ -90,7 +90,7 @@ static func run(e: EngineSim, id: String) -> Array[Dictionary]:
 		"visuel":
 			if not s.is_ev():
 				out.append(_l("Niveau d'huile", "%d %%" % (e.oil_l * 100), "80 à 100 %", _band(1.0 - e.oil_l, 0.21, 0.36)))
-				out.append(_l("Sous le moteur", "Traces d'huile fraîche" if x.oil_leak > 1.0 else ("Suintement gras" if x.oil_leak > 0.1 else "Sec"), "Sec", 2 if x.oil_leak > 1.0 else (1 if x.oil_leak > 0.1 else 0)))
+				out.append(_l("Sous le moteur", "Flaque noire, ça coule en continu" if x.oil_leak > 20.0 else "Traces d'huile fraîche" if x.oil_leak > 1.0 else ("Suintement gras" if x.oil_leak > 0.1 else "Sec"), "Sec", 2 if x.oil_leak > 1.0 else (1 if x.oil_leak > 0.1 else 0)))
 			if s.cooling == "eau" and not s.is_ev():
 				out.append(_l("Niveau de liquide", "%d %%" % (e.cool_l * 100), "80 à 100 %", _band(1.0 - e.cool_l, 0.21, 0.36)))
 				out.append(_l("Durites et raccords", "Dépôts séchés, humidité" if x.cool_leak > 5.0 else "Propres", "Propres", 2 if x.cool_leak > 5.0 else 0))

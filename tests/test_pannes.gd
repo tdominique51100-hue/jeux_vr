@@ -49,6 +49,14 @@ func run(t) -> void:
 	e.hold_rpm = 5000
 	for i in 240 * 90: e.step(EngineSim.DT)
 	t.ok(not e.faults.is_empty(), "un moteur maltraité casse")
+	# carter percé dans un choc : le moteur se vide, puis casse si on insiste
+	var cs := CarSim.new(Build.new())
+	cs.eng.warm_up()
+	Crash.pierce(cs)
+	t.ok(cs.eng.faults.any(func(f): return f.id == "carter_perce"), "le carter se perce")
+	cs.eng.running = true; cs.eng.ignition = true; cs.eng.hold_rpm = 3500; cs.eng.pedal = 0.4; cs.eng.fuel_rail = 1.0
+	for i in 240 * 150: cs.eng.step(EngineSim.DT)
+	t.ok(cs.eng.oil_l < 0.1 and cs.eng.faults.any(func(f): return f.id == "coussinets"), "moteur vidé de son huile : %.2f" % cs.eng.oil_l)
 	# batterie à plat
 	e = EngineSim.new(s)
 	e.add_fault("batterie")

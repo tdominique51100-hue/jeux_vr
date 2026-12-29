@@ -290,6 +290,7 @@ func add_fault(id: String, cyl := 0, sev := 1.0) -> void:
 	if id == "batterie": soc = minf(soc, 0.25)
 	if id == "alternateur": soc = minf(soc, 0.3)
 	if id == "fuite_huile": oil_l = minf(oil_l, 0.62)
+	if id == "carter_perce": oil_l = minf(oil_l, 0.45)
 	if id == "fuite_ldr": cool_l = minf(cool_l, 0.7)
 	refresh_faults()
 

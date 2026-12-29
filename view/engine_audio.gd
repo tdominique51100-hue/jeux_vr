@@ -24,6 +24,9 @@ var volume := 1.0
 var cabin := 0.0          ## 0 dehors, 1 dans l'habitacle
 var _live: Object          ## SonMoteur (PC) : synthèse continue, échantillon par échantillon
 var _out: AudioStreamPlayer
+var _dead := false
+var _sim_seen := 0
+var _snap := 0.0           ## coup de fouet au moment où la distribution lâche
 var _alive := true
 
 func setup(s: EngineSpec) -> void:
@@ -78,10 +81,12 @@ static func controls(sim: EngineSim, vol: float, cab: float, speed := 1.0) -> Pa
 	var s := sim.spec
 	var full := maxf(s.boost + float(sim.tune.turbo_kit), 0.3)
 	var turn := sim.starter and sim.ignition and not sim.running and not sim.clicking and sim.removed.is_empty() and not s.is_ev()
+	# courroie ou chaîne rompue : les soupapes cognent les pistons, puis des débris claquent dans le carter
+	var wreck := clampf(sim.rpm / 200.0, 0.0, 1.0) if sim.fx.valves_dead else 0.0
 	var cold := clampf((60.0 - sim.t_cool) / 80.0, 0.0, 1.0)
 	return PackedFloat32Array([sim.rpm, clampf(sim.load_frac, 0.0, 1.0), clampf(sim.boost_bar, 0.0, 3.0), clampf(sim.spool / full, 0.0, 1.8), clampf(sim.pedal, 0.04, 1.0), cold,
 		clampf(sim.fx.bottom_noise, 0.0, 1.5), clampf(sim.fx.top_noise, 0.0, 1.5), clampf(sim.fx.turbo_noise, 0.0, 1.5), clampf(sim.fx.boost_leak * sim.boost_bar * 0.4 + sim.fx.air_leak * 0.05, 0.0, 1.0),
-		1.0 if sim.tune.exhaust else 0.0, cab, vol if sim.rpm > 25.0 or turn else 0.0, speed, 1.0 if turn else 0.0, 1.0 if sim.running else 0.0, 0.85 if sim.cut else 0.0, 0.0])
+		1.0 if sim.tune.exhaust else 0.0, cab, vol if sim.rpm > 25.0 or turn else 0.0, speed, 1.0 if turn else 0.0, 1.0 if sim.running else 0.0, 0.85 if sim.cut else 0.0, wreck])
 
 func _player() -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
@@ -249,7 +254,13 @@ func update(sim: EngineSim, dt: float) -> void:
 	if spec == null: return
 	if _live:
 		if not _out.playing: _out.play()
-		_live.regle(controls(sim, volume * 0.85, cabin, Engine.time_scale), sim.misfire)
+		var c := controls(sim, volume * 0.85, cabin, Engine.time_scale)
+		if sim.fx.valves_dead and not _dead: _snap = 0.45 if _sim_seen == sim.get_instance_id() else 0.0
+		_dead = sim.fx.valves_dead
+		_sim_seen = sim.get_instance_id()
+		_snap = maxf(_snap - dt, 0.0)
+		if _snap > 0.0: c[17] = 9.0
+		_live.regle(c, sim.misfire)
 		return
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)

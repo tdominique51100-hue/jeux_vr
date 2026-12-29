@@ -43,6 +43,14 @@ const CHAPTERS := [
 	["20e", "t_g16", [["wastegate", 0], ["bobine_hs", 1]], "Pilote amateur", "Après une spéciale, plus rien du tout."],
 	["20f", "ev_tesla", [["onduleur", 0]], "Startup", "Une tortue s'affiche, c'est mignon."]],
 	"challenge": {"id": "20z", "title": "Pick-up de course", "car": "pickup", "kind": "t100", "value": 6.2, "budget": 60000}},
+{"name": "Gamme au lion et aux chevrons", "rep": 70, "missions": [
+	["psa1", "p_eb2dt", [["distribution_rompue", 0]], "Livreuse", "Un claquement sec sur la rocade, puis le silence. Il paraît que la courroie baignait dans l'huile."],
+	["psa2", "p_dv5", [["injecteur_fuit", 2]], "Artisan plombier", "Ça sent le gazole et il y a du goudron noir autour d'un cylindre."],
+	["psa3", "p_dw10f", [["carter_perce", 0]], "Moniteur d'équitation", "J'ai coupé par le champ. Il y avait une pierre."],
+	["psa4", "p_h145", [["bobine_hs", 1]], "Retraité moderne", "En électrique il est parfait, c'est quand l'essence démarre qu'il tremble."],
+	["psa5", "ev_e208", [["resolveur", 0]], "Auto-école", "Elle dit qu'elle est prête, mais elle ne bouge pas."],
+	["psa6", "p_ep6pse", [["fuite_suralim", 0], ["fuite_huile", 0]], "Cadre pressé", "Trois cent soixante chevaux sur la facture, la moitié sur la route."]],
+	"challenge": {"id": "psaz", "title": "La 208 qui double les sportives", "car": "p208", "kind": "t100", "value": 6.0, "budget": 45000}},
 {"name": "Les légendes", "rep": 80, "missions": [
 	["30a", "z_13b", [["segments", 1]], "Kenji", "Elle démarre mal à chaud et elle a perdu l'âme."],
 	["30b", "e_f40", [["pompe_essence", 0]], "Le Baron", "Au-dessus de quatre mille tours, le néant."],

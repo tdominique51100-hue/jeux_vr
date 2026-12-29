@@ -62,6 +62,14 @@ static func damage(s: CarSim, dv: float, q: Vector2, half: Vector2) -> void:
 		s.align = clampf(s.align + signf(q.y + 0.001) * -k * 0.5, -1.0, 1.0)
 	effects(s, side)
 
+## Le carter d'huile touche le sol ou la traverse : il se perce et le moteur se vide.
+static func pierce(s: CarSim) -> void:
+	if not FaultDB.possible(s.eng.spec, "carter_perce") or s.eng.faults.any(func(f): return f.id == "carter_perce"): return
+	var before := s.eng.oil_l
+	s.eng.add_fault("carter_perce", 0, 1.0)
+	s.eng.oil_l = before
+	s.event.emit("Carter d'huile percé : coupez le moteur, il se vide.")
+
 ## Suites mécaniques d'un côté enfoncé.
 static func effects(s: CarSim, side: String) -> void:
 	var where: int = s.build.car().pos
@@ -71,6 +79,7 @@ static func effects(s: CarSim, side: String) -> void:
 			s.eng.add_fault("radiateur", 0, 1.0)
 			if FaultDB.possible(s.eng.spec, "fuite_ldr"): s.eng.add_fault("fuite_ldr", 0, 1.0)
 			s.event.emit("Radiateur percé : la température va monter.")
+		if s.hurt[side] > 0.50: pierce(s)
 		if s.hurt[side] > 0.75 and s.eng.running:
 			s.eng.running = false
 			s.dead = true

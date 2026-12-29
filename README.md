@@ -3,10 +3,10 @@
 Simulateur de mécanique automobile, hors ligne, fait avec Godot 4.5. Deux éditions partagent le même code :
 téléphone Android (paysage) et PC Windows.
 
-- **Démarrage** : 75 moteurs de 1986 à aujourd'hui, contact, démarreur, gaz, radiographie, vue éclatée.
+- **Démarrage** : 93 moteurs de 1986 à aujourd'hui, contact, démarreur, gaz, radiographie, vue éclatée.
 - **Bac à sable** : une quarantaine de pannes à provoquer, réglages, mesures, dépose des pièces, banc.
-- **Campagne** : 36 clients en 6 chapitres, 6 défis de préparation, puis clients aléatoires sans fin.
-- **Garage et swap** : n'importe quel moteur dans 14 voitures, puis banc, 400 m et circuit.
+- **Campagne** : 42 clients en 7 chapitres, 7 défis de préparation, puis clients aléatoires sans fin.
+- **Garage et swap** : n'importe quel moteur dans 17 voitures, puis banc, 400 m et circuit.
 
 Édition PC, en plus :
 
@@ -17,7 +17,10 @@ téléphone Android (paysage) et PC Windows.
 - **Marché** : voitures d'occasion à inspecter, négocier, réparer et revendre.
 - **Conduite** : circuit, 400 m et aire d'essais, de jour, au couchant, sous la pluie ou de nuit ; six caméras.
 - **Carrosserie souple** : chaque voiture est un treillis d'environ 400 nœuds et 4 000 poutres calculé 2 880 fois par seconde ;
-  la tôle plie, les trains se tordent, les roues s'arrachent. Neuf essais : murs, poteau, face-à-face, tonneau, tremplin, chute, presse.
+  la tôle plie, les trains se tordent, les roues s'arrachent, portes, capot et hayon s'ouvrent puis se détachent. Neuf essais : murs, poteau, face-à-face, tonneau, tremplin, chute, presse.
+- **Pannes visibles** : courroie ou chaîne rompue qui pend, carter percé, coulures d'huile, de carburant et de liquide,
+  gouttes et flaques au sol, traînée derrière la voiture.
+- **Son synthétisé en direct** : chaque combustion part au bon angle, traverse sa ligne d'échappement et son silencieux ; aucun enregistrement.
 
 ## Organisation
 
@@ -27,7 +30,7 @@ téléphone Android (paysage) et PC Windows.
 | `sim/` | physique du moteur, pannes, mesures, dynamique de la voiture, circuit |
 | `view/` | moteurs et voitures 3D, son synthétisé |
 | `ui/` | écrans |
-| `native/` | solveur de structure souple en C++, compilé dans `addons/souple` (PC seulement) |
+| `native/` | solveur de structure souple et synthèse du son en C++, compilé dans `addons/souple` (PC seulement) |
 | `assets/pc/` | matières et objets de l'édition PC, absents de l'APK |
 | `tools/bake_cars.gd` | prépare les modèles de voitures |
 | `tools/bake_ao.gd` | recalcule l'ombrage des moteurs (`assets/ao`), à relancer après toute retouche de leur géométrie |
@@ -53,7 +56,7 @@ L'export Android demande le SDK Android et une clé de signature, donnée par le
 
 ## Limites connues
 
-- La structure souple a une maille d'environ 35 cm : portes, capot et vitres se déforment avec la caisse, ils ne s'en détachent pas.
+- La structure souple a une maille d'environ 35 cm ; les ouvrants arrachés sont rigides, les vitres se fêlent mais ne tombent pas en morceaux.
   Résistances et masses sont réparties d'après des ordres de grandeur, pas d'après les plans de chaque modèle. Le 400 m garde le châssis simple.
 - L'édition PC demande une carte graphique Vulkan ou Direct3D 12.
 

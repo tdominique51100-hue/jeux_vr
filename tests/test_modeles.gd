@@ -31,5 +31,40 @@ func run(t) -> void:
 			v.animate(0.0, null, 1.0)
 			t.ok(v._inner[-1].visible, s.id + " : pistons invisibles culasse déposée")
 			t.ok(v._with_head.is_empty() or not v._with_head[0].visible, s.id + " : arbre à cames resté en l'air")
+		_failures(t, v, s)
 		v.free()
 	print("moteur 3D le plus lourd : %d triangles" % heavy)
+
+## Les pannes se voient : distribution rompue, carter percé, injecteur qui coule.
+func _failures(t, v: EngineView, s: EngineSpec) -> void:
+	v.removed.clear()
+	v.floor_y = -0.86
+	if FaultDB.possible(s, "distribution_rompue"):
+		var e := EngineSim.new(s)
+		v.animate(100.0, e, 0.1)
+		t.ok(not v.broken_drive(), s.id + " : distribution saine affichée rompue")
+		t.ok(not v._cam_drive.is_empty(), s.id + " : ni courroie ni chaîne à montrer")
+		e.add_fault("distribution_rompue")
+		v.animate(140.0, e, 0.1)
+		t.ok(v.broken_drive() and v._cam_drive.all(func(q): return not q[0].visible and q[1].visible), s.id + " : courroie rompue invisible")
+		var cams := v._spin.filter(func(q): return q[1] == 0.5)
+		if not cams.is_empty():
+			var a: Transform3D = (cams[0][0] as Node3D).transform
+			v.animate(300.0, e, 0.1)
+			t.ok(a.is_equal_approx((cams[0][0] as Node3D).transform), s.id + " : l'arbre à cames tourne sans courroie")
+		e.replace_part(FaultDB.part("distribution_rompue"))
+		v.animate(150.0, e, 0.1)
+		t.ok(not v.broken_drive() and v._cam_drive.all(func(q): return q[0].visible and not q[1].visible), s.id + " : courroie neuve invisible")
+	for q in [["carter_perce", 0], ["fuite_huile", 0], ["injecteur_fuit", s.cyl - 1]]:
+		if not FaultDB.possible(s, q[0]): continue
+		if q[0] == "injecteur_fuit" and not v.parts.has("injecteurs"): continue
+		var e := EngineSim.new(s)
+		e.add_fault(q[0], q[1], 1.0)
+		e.running = true
+		for i in 150: v.leaks.update(e, 0.2)
+		t.ok(v.leaks.spots.size() > 0 and v.leaks.spots.values().all(func(p): return p.a > 0.2 and (p.at as Vector3).length() < 1.2), "%s : %s sans tache" % [s.id, q[0]])
+		t.ok(not v.leaks.pools.is_empty(), "%s : %s sans flaque" % [s.id, q[0]])
+		if q[0] == "carter_perce" and v._hole: t.ok(v._hole.visible, s.id + " : trou du carter invisible")
+		e.replace_part(FaultDB.part(q[0]))
+		for i in 60: v.leaks.update(e, 0.2)
+		t.ok(v.leaks.spots.is_empty() and v.leaks.pools.is_empty(), "%s : %s réparé mais encore sale" % [s.id, q[0]])

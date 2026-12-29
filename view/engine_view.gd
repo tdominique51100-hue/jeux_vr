@@ -31,6 +31,14 @@ var screws := {}
 const SCREW_MAX := 12
 var _with_head: Array[Node3D] = []  ## ce qui part avec la culasse
 var _inner: Array[Node3D] = []     ## pistons, bielles, vilebrequin, soupapes, arbres à cames
+var _cam_drive: Array = []         ## [transmission entière, transmission rompue] par banc
+var _inj_at := {}                  ## cylindre -> position de l'injecteur
+var _covers: Array[Node3D] = []    ## carters de chaîne en fonte d'alu
+var _hole: Node3D                  ## carter percé
+var _cw := 0.2
+var _snap := -1.0                  ## angle d'arrêt des arbres à cames, -1 tant que la distribution tient
+var leaks: Leaks
+var floor_y := NAN                 ## sol sous le moteur, pour les flaques (repère du moteur)
 var _ao: Texture3D
 var _ao_box := AABB()
 
@@ -56,6 +64,7 @@ func setup(s: EngineSpec, bake := false) -> void:
 	if s.is_ev(): _build_ev()
 	elif s.is_rotary(): _build_rotary()
 	else: _build_piston()
+	Details.build(self)
 	for id in Parts.list(s):
 		if not parts.has(id): _part(id, Vector3(0, 0, 0.4))
 	_make_screws()
@@ -73,6 +82,8 @@ func setup(s: EngineSpec, bake := false) -> void:
 		Kit.merge(p[1], keep, _shell)
 		Kit.merge(p[2], keep, _shell)
 	Kit.merge(self, keep, _shell)
+	leaks = Leaks.new(self)
+	add_child(leaks)
 
 func _part(id: String, dir: Vector3, pos := Vector3.ZERO) -> Node3D:
 	if parts.has(id): return parts[id]
@@ -201,6 +212,7 @@ func _build_piston() -> void:
 	var body := _body_mat()
 	var wide := bore * 1.32 if not (narrow or s.layout == "W") else bore * 1.95
 	var cw := maxf(stroke * 1.9, bore * 1.35)
+	_cw = cw
 	var fly_r := stroke * 1.55 + 0.05
 	_crankcase(body, cw, wide, nb, per, pitch, fly_r)
 	Pieces.flywheel(self, length * 0.5 + 0.03, fly_r)
@@ -276,6 +288,7 @@ func _build_piston() -> void:
 			if plugs: Pieces.spark(self, plugs, Transform3D(bas, bas * (top + Vector3(0, -0.01, 0))))
 			if coils: Pieces.coil(self, coils, bas * (top + Vector3(0, 0.046 if dual else 0.062, 0)), bas, "rouge_gaine" if s.maker in ["Audi", "Volkswagen"] and s.hp > 250 else "plastique")
 			var iz := -out_z * wide * 0.55
+			if injs: _inj_at[c] = bas * Vector3(x, deck + head_h * 0.80, iz * 1.20)
 			if injs: Pieces.injector(self, injs, bas * Vector3(x, deck + head_h * 0.80, iz * 1.20), bas * Basis(Vector3.RIGHT, -0.7 * out_z) * Basis(Vector3.UP, 0.0 if out_z > 0 else PI), "vert" if s.year0 < 1995 else ("noir" if s.year0 < 2005 else "orange"))
 			var port_i := bas * Vector3(x, deck + head_h * 0.45, iz)
 			var port_e := bas * Vector3(x, deck + head_h * 0.4, out_z * wide * 0.565)
@@ -354,6 +367,15 @@ func _sump(n: Node3D, cw: float) -> void:
 	for i in c + 1:
 		for sg: float in [-1.0, 1.0]: Pieces.bolt(self, n, Vector3(lerpf(-length * 0.475, length * 0.475, float(i) / c), y - 0.009, sg * (cw * 0.5 + 0.005)), Basis(Vector3.RIGHT, PI), 0.85)
 	Pieces.oil_filter(self, n, Vector3(-length * 0.2, -_r * 0.85, cw * 0.5 + 0.062), 1.0, "blanc" if spec.maker in ["Ford", "Chevrolet", "Dodge"] else ("orange" if spec.maker in ["Ferrari", "Alfa Romeo"] else "noir"))
+	# carter percé : éclat et fissures, cachés tant que tout va bien
+	var o2 := PackedVector2Array()
+	for k in 22: o2.append(Vector2.from_angle(-TAU * k / 22) * (0.015 + 0.006 * sin(k * 2.4) + 0.004 * cos(k * 5.1)))
+	_hole = Kit.add(n, Geo.extr(o2, 0.0014, 0.0003, 1), _m("trou"), Vector3(length * 0.16, y - 0.070, cw * 0.465 + 0.0004), Vector3(0, PI / 2, 0))
+	_hole.set_meta("solo", true)
+	for k in 4:
+		var a := 0.5 + k * 1.7
+		Kit.add(_hole, Geo.tube([Vector3(cos(a) * 0.013, sin(a) * 0.013, 0), Vector3(cos(a + 0.3) * 0.026, sin(a + 0.3) * 0.022, 0), Vector3(cos(a) * 0.040, sin(a) * 0.030, 0)], [0.0014, 0.0010, 0.0003], 5), _m("trou"))
+	_hole.hide()
 	# jauge
 	Kit.add(n, Geo.tube([Vector3(length * 0.30, y, cw * 0.5 + 0.012), Vector3(length * 0.31, y + 0.10, cw * 0.5 + 0.030), Vector3(length * 0.33, deck * 0.9, cw * 0.5 + 0.036)], 0.0045, 8), _m("acier"))
 	Kit.add(n, Geo.torus(0.010, 0.0028, 16, 6), _m("jaune"), Vector3(length * 0.33, deck * 0.9 + 0.012, cw * 0.5 + 0.036), Vector3(0, 0, PI / 2))
@@ -754,6 +776,75 @@ func _place_turbos(t: Node3D, wg: Node3D, hose: Node3D, maf: Node3D, spots: Arra
 
 var _turbo_out := []
 
+## Transmission rompue : le brin pend de la poulie d'arbre à cames et s'est tassé autour du vilebrequin.
+func _torn(n: Node3D, c: Vector2, pr: float, x: float, link: bool) -> Node3D:
+	var d := c.normalized()
+	var out := Vector2(d.y, -d.x)
+	var g := pr + 0.0035
+	var pts := []
+	for q in [[c - out * (g + 0.003) - d * 0.060, 0.004], [c - out * g, 0.0], [c + (d - out) * g * 0.72, 0.0], [c + d * g, 0.0], [c + (d + out) * g * 0.72, 0.0], [c + out * (g + 0.002), 0.0],
+		[c * 0.76 + out * (g + 0.020), -0.012], [c * 0.50 + out * (g + 0.030), -0.055], [c * 0.22 + out * (g + 0.018), -0.092], [Vector2(0.050, -0.035), -0.104], [Vector2(0.030, -0.120), -0.100],
+		[Vector2(0.062, -0.185), -0.088], [Vector2(0.040, -0.245), -0.094]]:
+		var p: Vector2 = q[0]
+		pts.append(Vector3(x + (q[1] as float) * (0.6 if link else 1.0), p.y, p.x))
+	var t := Kit.add(n, Geo.ribbon(pts, 0.012 if link else 0.018, 0.0032, Vector3(x, c.y, c.x), Vector2(0.60, 0.74), 1.5, link), _m("acier" if link else "caoutchouc"))
+	t.set_meta("solo", true)
+	t.hide()
+	if not link:
+		# fibres de verre arrachées aux deux bouts
+		var v := PackedVector3Array(); var nn := PackedVector3Array()
+		for e in [[pts[0], (pts[0] - pts[1]).normalized()], [pts[-1], (pts[-1] - pts[-2]).normalized()]]:
+			for k in 9:
+				var a: Vector3 = e[0] + Vector3((k - 4) * 0.0019, 0, 0)
+				var l := 0.012 + 0.016 * absf(sin(k * 2.7))
+				var b: Vector3 = a + e[1] * l + Vector3(sin(k * 3.1) * 0.008, -l * 0.35, cos(k * 4.3) * 0.007)
+				var q := Geo.arrays(Geo.tube([a - e[1] * 0.004, a.lerp(b, 0.5) + e[1] * 0.003, b], 0.00055, 5))
+				v.append_array(q[0]); nn.append_array(q[1])
+		var f := MeshInstance3D.new()
+		f.mesh = Geo.make(v, nn)
+		f.material_override = _m("papier")
+		t.add_child(f)
+	return t
+
+## Chaîne, pignons et patins sous le carter coulé : on les voit carter déposé.
+func _chain(bk: int, cams: Array, x: float) -> void:
+	var n := Node3D.new()
+	n.name = "chaine%d" % bk
+	add_child(n)
+	if spec.valvetrain == "Culbuté":
+		if bk > 0: return
+		cams = [Vector2(0, _r * 2.0 + 0.035)]
+	var ci := [[Vector2.ZERO, 0.026]]
+	for c: Vector2 in cams: ci.append([c, 0.040])
+	var k := 0
+	for q in ci:
+		var r: float = q[1]
+		var p := Vector3(x, (q[0] as Vector2).y, (q[0] as Vector2).x)
+		var pg := Kit.add(n, Geo.lathe(Pieces.P([0, -0.007, r * 0.42, -0.007, r * 0.46, -0.003, r - 0.004, -0.003, r + 0.002, 0.0, r - 0.004, 0.003, 0, 0.004]), int(r * TAU / 0.008) * 3, int(r * TAU / 0.008), 0.05), _m("acier*"), p, Pieces.X)
+		_spin.append([pg, 1.0 if k == 0 else 0.5])
+		if k > 0:
+			Kit.add(pg, Geo.lathe(Pieces.P([0, 0, 0.0095, 0, 0.0095, 0.007, 0, 0.007]), 6), _m("boulon*"), Vector3(0, -0.014, 0))
+			if spec.valvetrain != "Culbuté": _with_head.append(pg); _inner.append(pg)
+		k += 1
+	var whole := Kit.add(n, Geo.chain(ci, 0.012), _m("acier"), Vector3(x, 0, 0))
+	whole.set_meta("solo", true)
+	# patins de guidage en nylon, le long du brin tendu et du brin mou
+	var top: Vector2 = cams[-1]
+	var d := top.normalized(); var out := Vector2(d.y, -d.x)
+	var span := top.length() - 0.075
+	if span > 0.05:
+		for sg: float in [-1.0, 1.0]:
+			var e: Vector2 = (cams[0] if sg < 0.0 else cams[-1])
+			var a := out * 0.026 * sg + d * 0.03; var b := e + out * 0.040 * sg - d * 0.045
+			var m := a.lerp(b, 0.5)
+			var g := Kit.add(n, Geo.extr(Geo.fillet([Vector3(-0.004, -a.distance_to(b) * 0.46, 0.001), Vector3(0.003, -a.distance_to(b) * 0.46, 0.002), Vector3(0.008, 0, 0.03), Vector3(0.003, a.distance_to(b) * 0.46, 0.002), Vector3(-0.004, a.distance_to(b) * 0.46, 0.001)], 3), 0.014, 0.001), _m("orange" if sg > 0.0 else "noir"), Vector3(x, 0, 0) + Vector3(0, (m + out * 0.012 * sg).y, (m + out * 0.012 * sg).x))
+			g.rotation.x = -atan2((b - a).x, (b - a).y) + (PI if sg < 0.0 else 0.0)
+	_cam_drive.append([whole, _torn(n, cams[-1], 0.040, x, true)])
+	_inner.append(n)
+	Kit.merge(n, [], [])
+
+func broken_drive() -> bool: return _snap >= 0.0
+
 func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 	var s := spec
 	var fx_ := -length * 0.5
@@ -784,16 +875,22 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 				var tp := ba * Vector3(0, deck * 0.52, wide * 0.30)
 				ci.append([Vector2(tp.z, tp.y), 0.026])
 				Kit.add(d, Geo.lathe(Pieces.P([0, -0.013, 0.010, -0.013, 0.011, -0.008, 0.024, -0.008, 0.026, -0.011, 0.026, 0.011, 0, 0.011]), 28), _m("acier"), Vector3(fx_ - 0.020, tp.y, tp.z), Pieces.X)
-				_shell.append(Kit.add(d, Geo.extr(Geo.hull(bp, 32), 0.004, 0.001, 1), _m("noir"), Vector3(fx_ - 0.004, 0, 0)))
-				Kit.add(d, Geo.belt(ci, 0.018, 0.0032, true), _m("caoutchouc"), Vector3(fx_ - 0.020, 0, 0))
+				_shell.append(Kit.add(d, Geo.extr(Geo.hull(bp, 32), 0.004, 0.001, 1), _m("zinc"), Vector3(fx_ - 0.004, 0, 0)))
+				var whole := Kit.add(d, Geo.belt(ci, 0.018, 0.0032, true), _m("caoutchouc"), Vector3(fx_ - 0.020, 0, 0))
+				whole.set_meta("solo", true)
+				_cam_drive.append([whole, _torn(d, cams[-1], pr, fx_ - 0.020, false)])
 			else:
 				var ci := [[Vector2.ZERO, 0.052]]
 				for c: Vector2 in cams: ci.append([c, 0.046])
+				var cov := Node3D.new()
+				cov.name = "carter_chaine"
+				d.add_child(cov)
+				_covers.append(cov)
 				var o := Geo.hull(ci, 32)
-				_shell.append(Kit.add(d, Geo.extr(o, 0.030, 0.007, 4), _m("alu_brut"), Vector3(fx_ - 0.018, 0, 0)))
+				_shell.append(Kit.add(cov, Geo.extr(o, 0.030, 0.007, 4), _m("alu_brut"), Vector3(fx_ - 0.018, 0, 0)))
 				var fl := []
 				for c in ci: fl.append([c[0], c[1] + 0.009])
-				_shell.append(Kit.add(d, Geo.extr(Geo.hull(fl, 32), 0.007, 0.002), _m("alu_brut"), Vector3(fx_ - 0.006, 0, 0)))
+				_shell.append(Kit.add(cov, Geo.extr(Geo.hull(fl, 32), 0.007, 0.002), _m("alu_brut"), Vector3(fx_ - 0.006, 0, 0)))
 				# vis réparties sur le pourtour, nervures
 				var poly := Geo.hull(fl, 32)
 				var acc := 0.0
@@ -808,9 +905,11 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 				var up := (ba * Vector3.UP)
 				for k in 3:
 					var c0 := Vector2(up.z, up.y) * lerpf(0.10, deck * 0.92, k / 2.0)
-					var rb := Kit.add(d, Geo.extr(Geo.rect(wide * 0.62, 0.006, 0.002, 2), 0.006, 0.002), _m("alu_brut"), Vector3(fx_ - 0.034, c0.y, c0.x))
+					var rb := Kit.add(cov, Geo.extr(Geo.rect(wide * 0.62, 0.006, 0.002, 2), 0.006, 0.002), _m("alu_brut"), Vector3(fx_ - 0.034, c0.y, c0.x))
 					rb.rotation.x = _bank[bk].rotation.x
 					_shell.append(rb)
+				Kit.merge(cov, [], _shell)
+				if s.drive == "chaine": _chain(bk, cams, fx_ - 0.019)
 	if _has("vvt"):
 		var v := _part("vvt", Vector3(-0.65, 0.35, 0))
 		for bk in _bank.size():
@@ -1039,6 +1138,7 @@ func _build_rotary() -> void:
 			bt.transform = t
 			Kit.add(coils, Geo.tube([Vector3(x, dy, 0.186), Vector3(x, dy + 0.02, 0.21), Vector3(x + dy * 0.6, 0.13, 0.17), Vector3(x + dy * 0.6, 0.20, 0.09)], 0.004, 7), _m("rouge_gaine"))
 		Kit.add(coils, Geo.extr(Geo.rect(0.052, 0.042, 0.008), 0.055, 0.005), _m("plastique"), Vector3(x, 0.215, 0.08))
+		_inj_at[i] = Vector3(x, 0.13, -0.13)
 		Pieces.injector(self, injs, Vector3(x, 0.13, -0.13), Basis(Vector3.RIGHT, -0.7), "vert")
 		var p := Vector3(x, 0.05, -0.13)
 		var ep := Vector3(x, -0.07, -0.118)
@@ -1125,7 +1225,21 @@ func _build_ev() -> void:
 ## Met à jour la cinématique. theta : angle vilebrequin (0 à 720°).
 func animate(theta: float, sim: EngineSim, dt: float) -> void:
 	var th := deg_to_rad(theta)
-	for s in _spin: (s[0] as Node3D).transform = _spun(s[0], th * (s[1] as float))
+	# distribution rompue : le vilebrequin tourne, les arbres à cames sont figés
+	var dead := sim != null and not _cam_drive.is_empty() and sim.fx.valves_dead
+	if dead != broken_drive():
+		_snap = theta if dead else -1.0
+		for q in _cam_drive:
+			(q[0] as Node3D).visible = not dead
+			(q[1] as Node3D).visible = dead
+		# la chaîne qui lâche fait éclater son carter : il finit par terre, devant le moteur
+		for i in _covers.size():
+			var c := _covers[i]
+			c.visible = not dead or not is_nan(floor_y)
+			c.transform = Transform3D(Basis(Vector3.BACK, -PI / 2).rotated(Vector3.UP, 0.5 + i), Vector3(-length * 0.5 - 0.30, floor_y - length * 0.5 - 0.006, 0.42 - i * 0.5)) if dead and not is_nan(floor_y) else Transform3D()
+	var tc := _snap if dead else theta
+	for s in _spin: (s[0] as Node3D).transform = _spun(s[0], th * (s[1] as float) if s[1] != 0.5 else deg_to_rad(tc) * 0.5)
+	if leaks and sim: leaks.update(sim, dt)
 	var hot := sim != null and sim.running
 	for p in _pist:
 		var c: int = p[5]
@@ -1139,12 +1253,15 @@ func animate(theta: float, sim: EngineSim, dt: float) -> void:
 		rod.rotation.x = atan2(-pin.z, y - pin.y)
 		(p[2] as Node3D).rotation.x = a
 		var cy := fposmod(theta - _fire[c], 720.0)
+		var cv := fposmod(tc - _fire[c], 720.0)
 		(p[3] as Node3D).visible = xray and hot and cy < 70.0 and sim.misfire[c] < 0.5
 		for v in p[4]:
 			# échappement centré à 250°, admission à 470° après l'explosion
 			var cen := 250.0 if v[1] > 0.0 else 470.0
-			var o := clampf(1.0 - absf(cy - cen) / 120.0, 0.0, 1.0)
+			var o := clampf(1.0 - absf(cv - cen) / 120.0, 0.0, 1.0)
 			(v[0] as Node3D).position.y = deck - 0.011 * sin(o * PI * 0.5)
+			# soupape touchée par le piston : elle reste pliée
+			(v[0] as Node3D).rotation.z = 0.13 if dead and o > 0.25 else 0.0
 	for r in _rotors:
 		var n: Node3D = r[0]
 		var a: float = th + PI * (r[1] as int)
@@ -1156,6 +1273,7 @@ func animate(theta: float, sim: EngineSim, dt: float) -> void:
 	var open := xray or explode > 0.01
 	for id in removed:
 		if id in ["couvre_culasse", "culasse", "joint_culasse", "carter_huile", "distribution", "pistons", "coussinets"]: open = true
+	if dead: open = true
 	for n in _inner: n.visible = open or spec.cooling == "air"
 	if removed.has("culasse"):
 		for n in _with_head: n.visible = false
@@ -1213,10 +1331,12 @@ func pick(from: Vector3, dir: Vector3) -> String:
 					best = dist; hit = id
 	return hit
 
-## Nombre total de triangles, entrailles comprises.
+## Nombre total de triangles, entrailles comprises. La transmission rompue ne compte pas : elle remplace l'autre.
 func triangles() -> int:
 	var c := 0
+	var torn := _cam_drive.map(func(q): return q[1])
 	for m: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if m in torn or m.get_parent() in torn: continue
 		for s in m.mesh.get_surface_count():
 			var a := m.mesh as ArrayMesh
 			if a: c += (a.surface_get_array_index_len(s) if a.surface_get_array_index_len(s) > 0 else a.surface_get_array_len(s)) / 3

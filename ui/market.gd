@@ -50,7 +50,7 @@ func _list() -> void:
 		_list(); _show()))
 	var v := UI.vbox(7)
 	if tab == "Cotes":
-		for s in ["Sportives", "Japonaises", "Américaines", "Prestige", "Collection", "Cabriolets", "Berlines", "Familiales"]:
+		for s in ["Sportives", "Japonaises", "Américaines", "Prestige", "Collection", "Cabriolets", "Berlines", "Citadines", "Familiales"]:
 			var g := CotePlot.new()
 			g.seg = s
 			v.add_child(g)

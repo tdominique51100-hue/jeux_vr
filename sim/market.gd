@@ -1,9 +1,9 @@
 class_name Market
 extends RefCounted
 ## Marché de l'occasion : annonces, vices cachés, négociation, remise en état et revente.
-const SEG := {"cita": "Sportives", "deuche": "Collection", "compacte": "Sportives", "drift": "Japonaises", "roadster": "Cabriolets", "berline": "Berlines", "muscle": "Américaines",
+const SEG := {"cita": "Sportives", "p208": "Citadines", "c4": "Citadines", "c1": "Citadines", "deuche": "Collection", "compacte": "Sportives", "drift": "Japonaises", "roadster": "Cabriolets", "berline": "Berlines", "muscle": "Américaines",
 	"gt": "Japonaises", "rallye": "Japonaises", "break": "Familiales", "arriere": "Prestige", "supercar": "Prestige", "pickup": "Américaines", "electrique": "Berlines"}
-const YEAR := {"cita": 1991, "deuche": 1985, "compacte": 1992, "drift": 1986, "roadster": 1990, "berline": 1992, "muscle": 1989, "gt": 1994, "rallye": 1999, "break": 2003, "arriere": 1990, "supercar": 1988, "pickup": 1995, "electrique": 2013}
+const YEAR := {"cita": 1991, "deuche": 1985, "compacte": 1992, "drift": 1986, "roadster": 1990, "berline": 1992, "muscle": 1989, "gt": 1994, "rallye": 1999, "break": 2003, "arriere": 1990, "supercar": 1988, "pickup": 1995, "electrique": 2013, "p208": 2020, "c4": 2006, "c1": 2007}
 const RENT := 45
 const SELLERS := [
 	["Particulier pressé", 0.80, 0.6, "Je déménage samedi, elle doit partir."], ["Passionné", 1.10, 0.95, "Toutes les factures, entretenue avec amour."],

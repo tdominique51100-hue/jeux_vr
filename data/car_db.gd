@@ -46,4 +46,13 @@ const C := {
 "electrique": {"name": "Berline électrique 2013", "mass": 2100.0, "cx": 0.24, "s": 2.34, "wb": 2.96, "front": 0.48, "h": 0.45, "pos": 2, "trans": true,
 	"bay": Vector3(800, 760, 620), "drive": "RWD", "gear_nm": 700.0, "gears": [1.0], "final": 9.73, "wheel": 0.35, "mu": 1.0,
 	"cool": 350.0, "engine": "ev_tesla", "price": 25000, "body": "sedan", "size": Vector3(4.97, 1.96, 1.44), "color": Color(0.70, 0.72, 0.74)},
+"p208": {"name": "Peugeot 208 II 2020", "mass": 1165.0, "cx": 0.29, "s": 2.09, "wb": 2.54, "front": 0.63, "h": 0.52, "pos": 0, "trans": true,
+	"bay": Vector3(860, 760, 740), "drive": "FWD", "gear_nm": 320.0, "gears": [3.54, 1.92, 1.32, 0.98, 0.76, 0.65], "final": 3.79, "wheel": 0.315, "mu": 0.98,
+	"cool": 230.0, "engine": "p_eb2", "price": 17500, "body": "hatch", "size": Vector3(4.06, 1.75, 1.43), "color": Color(0.80, 0.52, 0.02)},
+"c4": {"name": "Citroën C4 2005", "mass": 1257.0, "cx": 0.29, "s": 2.16, "wb": 2.61, "front": 0.62, "h": 0.54, "pos": 0, "trans": true,
+	"bay": Vector3(880, 760, 760), "drive": "FWD", "gear_nm": 300.0, "gears": [3.45, 1.87, 1.16, 0.82, 0.66], "final": 3.94, "wheel": 0.315, "mu": 0.93,
+	"cool": 200.0, "engine": "p_dv6", "price": 3200, "body": "hatch", "size": Vector3(4.26, 1.77, 1.46), "color": Color(0.05, 0.14, 0.34)},
+"c1": {"name": "Citroën C1 2006", "mass": 865.0, "cx": 0.32, "s": 1.99, "wb": 2.34, "front": 0.62, "h": 0.53, "pos": 0, "trans": true,
+	"bay": Vector3(800, 660, 700), "drive": "FWD", "gear_nm": 170.0, "gears": [3.55, 1.90, 1.31, 0.97, 0.82], "final": 3.55, "wheel": 0.275, "mu": 0.88,
+	"cool": 120.0, "engine": "p_1kr", "price": 2800, "body": "hatch", "size": Vector3(3.44, 1.63, 1.47), "color": Color(0.46, 0.01, 0.01)},
 }

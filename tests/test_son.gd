@@ -55,4 +55,57 @@ func run(t) -> void:
 			mf[0] = 0.0
 			var z := EngineAudio.render(s, 900.0, 0.0, mf, 0.0, 0.0)
 			t.ok(hole(y, s.cyl) < hole(z, s.cyl) - 0.03, s.id + " : un raté boite à l'oreille")
+	_live(t)
 	print("  rendu le plus long d'une boucle : %d ms" % worst)
+
+## Synthèse en temps réel du PC : la hauteur suit le régime, le niveau reste dans les clous, un raté s'entend.
+func _live(t) -> void:
+	if not EngineAudio.has_live(): return
+	var sr := AudioServer.get_mix_rate()
+	var i := -1
+	var slow := 0
+	for s in EngineDB.all():
+		i += 1
+		if not t.mine(i): continue
+		var m = ClassDB.instantiate("SonMoteur")
+		m.fiche(EngineAudio.sheet(s))
+		var mf := PackedFloat32Array()
+		mf.resize(16)
+		var n: float = snappedf(s.redline * 0.5, 60.0)
+		var v := func(rpm: float, load: float, run: float, st: float): return PackedFloat32Array([rpm, load, 0.3 * load, 0.6 * load, load, 0, 0, 0, 0, 0, 0, 0, 1, 1, st, run, 0, 0])
+		m.regle(v.call(n, 0.9, 1.0, 0.0), mf)
+		m.rendu(int(sr * 0.4))
+		var t0 := Time.get_ticks_msec()
+		var lr: PackedFloat32Array = m.rendu(int(sr))
+		slow = maxi(slow, Time.get_ticks_msec() - t0)
+		var x := PackedFloat32Array()
+		x.resize(int(sr))
+		var rms := 0.0
+		var pk := 0.0
+		for k in x.size(): x[k] = lr[k * 2]; rms += x[k] * x[k]; pk = maxf(pk, absf(x[k]))
+		rms = sqrt(rms / x.size())
+		t.ok(rms > 0.05 and rms < 0.5 and pk < 0.9, "%s synthèse : niveau %.2f, crête %.2f" % [s.id, rms, pk])
+		if not s.is_ev():
+			var fires: int = s.cyl * (2 if s.is_rotary() else 1)
+			var f0 := n / 120.0
+			var on := 0.0
+			var off := 0.0
+			for h in [0.5, 1.0, 1.5, 2.0, 3.0]:
+				if fmod(fires * h, 1.0) > 0.01: continue
+				on += _band(x, f0 * fires * h, sr)
+				off += _band(x, f0 * (floorf(fires * h) + 0.5), sr)
+			t.ok(on > off * 4.0, "%s synthèse : allumage audible (%.6f / %.6f)" % [s.id, on, off])
+		m.regle(v.call(0.0, 0.0, 0.0, 0.0), mf)
+		m.rendu(int(sr))
+		lr = m.rendu(int(sr * 0.2))
+		pk = 0.0
+		for a in lr: pk = maxf(pk, absf(a))
+		t.ok(pk < 0.02, "%s synthèse : silence à l'arrêt (%.3f)" % [s.id, pk])
+	t.ok(slow < 400, "synthèse assez rapide : %d ms par seconde de son" % slow)
+
+static func _band(x: PackedFloat32Array, f: float, sr: float) -> float:
+	var a := 0.0
+	var b := 0.0
+	var w := TAU * f / sr
+	for i in x.size(): a += x[i] * cos(w * i); b += x[i] * sin(w * i)
+	return (a * a + b * b) / (float(x.size()) * x.size())

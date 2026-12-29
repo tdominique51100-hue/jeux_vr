@@ -7,10 +7,11 @@ var body: Node3D
 var hood: MeshInstance3D
 var engine: EngineView       ## moteur visible quand il dépasse du capot
 var bay_center := Vector3.ZERO
+var wing: Node3D
 var engine_at := Vector3.ZERO
 var engine_yaw := 0.0
 var length := 4.0
-const PAINT := ["body", "car_paint", "red_paint", "corr_doorshut", "material_1818", "material_1741", "material_1763", "material_1807", "material_1730"]
+const PAINT := ["body", "car_paint", "red_paint", "corr_doorshut", "material_1818", "material_1741", "material_1763", "material_1807", "material_1730", "peinture_c4", "brightredtricoat"]
 var _color := Color.WHITE
 var _m2 := false           ## la peinture s'appelle Material_002 sur ces modèles
 var _brake: Array[StandardMaterial3D] = []
@@ -20,6 +21,8 @@ func setup(bd: Build, open_bay := false) -> void:
 	wheels.clear()
 	_brake.clear()
 	engine = null
+	set_meta("car_id", bd.car_id)
+	set_meta("spec", bd.spec())
 	_color = bd.paint_color()
 	_m2 = bd.car_id in ["roadster", "arriere"]
 	var c := bd.car()
@@ -45,6 +48,7 @@ func setup(bd: Build, open_bay := false) -> void:
 		_materials(w, false)
 		wheels.append([piv, w, front])
 	hood = null
+	wing = null
 	var shell: MeshInstance3D
 	for id in ["Caisse", "Capot"]:
 		var m: MeshInstance3D = src.find_child(id, true, false)
@@ -102,7 +106,7 @@ func _materials(mi: MeshInstance3D, ghost: bool) -> void:
 		var nm := m.resource_name.to_lower()
 		var glass := m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 		if m.metallic > 0.7 and m.roughness < 0.05: m.roughness = 0.12
-		if m.albedo_texture == null and not "secondary" in nm and (PAINT.any(func(x): return x in nm) or _m2 and nm == "material_002"):
+		if (m.albedo_texture == null or "body_peinture" in nm) and not "secondary" in nm and (PAINT.any(func(x): return x in nm) or _m2 and nm == "material_002"):
 			m.albedo_color = Color(_color, m.albedo_color.a)
 			m.metallic = 0.4
 			m.roughness = 0.28
@@ -136,6 +140,7 @@ func _wing(shell: MeshInstance3D, bx: AABB, k: float) -> void:
 	var x := bx.end.x - 0.22
 	var n := Node3D.new()
 	body.add_child(n)
+	wing = n
 	Kit.add(n, Kit.box(Vector3(0.27, 0.022, hw * 2.0), 0.008), carbon, Vector3(x, top + h, 0), Vector3(0, 0, 0.10 + 0.12 * k))
 	for sz: float in [-1.0, 1.0]:
 		Kit.add(n, Kit.box(Vector3(0.12, h + 0.06, 0.012), 0.004), Kit.mat("acier"), Vector3(x - 0.02, top + h * 0.5 - 0.03, hw * 0.55 * sz))

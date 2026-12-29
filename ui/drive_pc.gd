@@ -450,6 +450,7 @@ func _soft_world() -> void:
 	me = SoftCar.new(Game.build)
 	me.attach(wd, SoftView.vertices(d.car), SoftView.hubs(d.car))
 	view = SoftView.new(d.car, wd, me.id)
+	me.panels = view.panels
 	if d.mode == "zone":
 		for p in [["break", Vector2(96, 34), 1.35], ["cita", Vector2(99, 34.2), 1.42], ["berline", Vector2(102.2, 34), 1.30], ["compacte", Vector2(46, -84), 1.57], ["electrique", Vector2(42.6, -84), 1.57], ["berline", Vector2(170, 70), PI]]: _prop(p[0], p[1], p[2])
 
@@ -472,7 +473,7 @@ func _prop(cid: String, p: Vector2, yaw: float) -> void:
 	c.wear(0.55, 0.4, props.size() + 3)
 	var s := SoftCar.new(b)
 	s.attach(wd, SoftView.vertices(c), SoftView.hubs(c), true)
-	var o := {"car": c, "view": SoftView.new(c, wd, s.id), "id": s.id, "home": Transform3D(Basis(Vector3.UP, yaw), Scenery.to3(p))}
+	var o := {"car": c, "view": SoftView.new(c, wd, s.id, false), "id": s.id, "home": Transform3D(Basis(Vector3.UP, yaw), Scenery.to3(p))}
 	props.append(o)
 	_home(o)
 
@@ -487,6 +488,7 @@ func new_sim() -> SoftCar:
 	var s := SoftCar.new(Game.build)
 	s.world = wd
 	s.id = me.id
+	s.panels = me.panels
 	me = s
 	return s
 
@@ -571,6 +573,8 @@ func _report(r: Dictionary) -> void:
 	var rows := [["Vitesse d'impact", "%d km/h" % ((r.v0 as Vector3).length() * 3.6)], ["Variation de vitesse", "%d km/h" % (r.dv * 3.6)], ["Décélération maximale", "%d g" % r.g], ["Durée du choc", "%d ms" % (r.len * 1000.0)],
 		["Énergie absorbée", "%d kJ" % r.kj], ["Enfoncement %s" % ["avant", "arrière", "gauche", "droit", "du toit"][side], "%d cm" % (c[side] * 100.0)]]
 	if lost > 0: rows.append(["Roues arrachées", str(lost)])
+	var off := me.panels.filter(func(x): return x.state == 2).map(func(x): return PanelDB.NAMES[x.id].to_lower())
+	if off: rows.append(["Arraché", ", ".join(off)])
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UI.box(Color(0.03, 0.035, 0.045, 0.90), 10, Color(1, 1, 1, 0.10), 16))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE

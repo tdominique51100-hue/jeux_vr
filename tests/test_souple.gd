@@ -10,6 +10,7 @@ func make(id: String, tr: Transform3D, v: Vector3, w: RefCounted = null) -> Soft
 	cv.setup(b)
 	var c := SoftCar.new(b)
 	c.attach(w if w else SoftCar.new_world(), SoftView.vertices(cv), SoftView.hubs(cv))
+	c.panels = SoftView.new(cv, c.world, c.id, false).panels
 	cv.free()
 	c.ready_to_go()
 	c.auto_shift = true
@@ -121,3 +122,36 @@ func run(t) -> void:
 		area += (c1 - a).cross(c2 - a).z * 0.5
 		longest = maxf(longest, maxf(a.distance_to(c1), maxf(c1.distance_to(c2), c2.distance_to(a))))
 	t.ok(absf(area - 0.5) < 1e-4 and longest <= 0.2001, "découpe : aire %.4f, arête %.2f" % [area, longest])
+	_panels(t)
+
+## Portes, capot, coffre : fermés au repos, arrachés dans les gros chocs, puis posés au sol ; réparés à la demande.
+func _panels(t) -> void:
+	for id in CarDB.C:
+		var c := make(id, at(0), Vector3.ZERO)
+		c.brake = 1.0
+		go(c, 0.3)
+		t.ok(c.panels.size() >= 3, "%s : %d ouvrants" % [id, c.panels.size()])
+		t.ok(c.panels.all(func(p): return p.k >= 0 and c.world.ouvrant_etat(c.id, p.k)[0] == 0), id + " : tout est fermé à l'arrêt")
+	for id: String in ["gt", "cita", "p208"]:
+		var c := make(id, at(4), Vector3(-15 / 3.6, 0, 0))
+		wall(c)
+		go(c, 0.6)
+		t.ok(c.panels.all(func(p): return p.state == 0), id + " : rien ne s'ouvre à 15 km/h")
+		c = make(id, at(4), Vector3(-130 / 3.6, 0, 0))
+		var said := []
+		c.event.connect(func(s): said.append(s))
+		wall(c)
+		go(c, 3.0)
+		var hood: Dictionary = c.panels[0]
+		t.ok(hood.id == "capot" and hood.state == 2, id + " : capot arraché à 130 km/h")
+		t.ok(said.any(func(s): return "Capot" in s), id + " : l'arrachement est annoncé")
+		for p in c.panels:
+			var e: Array = c.world.ouvrant_etat(c.id, p.k)
+			t.ok((e[1] as Transform3D).is_finite() and absf(e[1].origin.x) < 60.0 and e[1].origin.y > -3.0 and e[1].origin.y < 4.0, "%s %s reste dans la scène : %s" % [id, p.id, e[1].origin])
+		c.repair()
+		c.place(at(4), Vector3.ZERO)
+		t.ok(c.panels.all(func(p): return p.state == 0 and c.world.ouvrant_etat(c.id, p.k)[0] == 0), id + " : réparée, tout est remis")
+		c = make(id, Transform3D(Basis(Vector3.UP, PI / 2), Vector3(1, 0, 0)), Vector3(-75 / 3.6, 0, 0))
+		wall(c)
+		go(c, 1.0)
+		t.ok(c.panels.any(func(p): return p.id in ["avg", "avd"] and p.state > 0), id + " : une portière cède dans un choc latéral")

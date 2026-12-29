@@ -418,6 +418,28 @@ void World::broad() {
 		}
 		if (o.sleep) for (int i : o.near_box) if (box[i].v.len2() > 0) o.sleep = false;
 	}
+	pnear.clear();
+	for (size_t a = 0; a < b.size(); a++) for (size_t k = 0; k < b[a].pan.size(); k++) {
+		Panel &p = b[a].pan[k];
+		if (p.state == 0) continue;
+		if (!p.sleep) {
+			p.near_box.clear();
+			for (int i = 0; i < nb; i++) { V n; R pen; if (box[i].on && hit_box(box[i], p.p, 1.6, n, pen)) p.near_box.push_back(i); }
+		}
+		if (p.state != 2) continue;
+		for (size_t j = 0; j < b.size(); j++) {
+			Body &q = b[j];
+			if ((p.sleep && q.sleep) || (j == a && p.t < 0.35)) continue;
+			bool ok = true;
+			for (int c = 0; c < 3; c++) ok = ok && p.p[c] > q.alo[c] - 1.0 && p.p[c] < q.ahi[c] + 1.0;
+			if (!ok) continue;
+			for (size_t i = 0; i < q.pts.size(); i++) {
+				const V at = blend(q, q.pts[i].b, &Node::p), l = p.rot.t(at - p.p);
+				if (l.len2() > 1.7) continue;
+				for (const V &c : p.q) if ((l - c).len2() < 0.09) { pnear.push_back({(int)a, (int)k, (int)j, (int)i}); break; }
+			}
+		}
+	}
 	// voiture contre voiture : couples de points voisins, renouvelés tous les quelques pas
 	pairs.clear();
 	const R mar = 0.34;
@@ -436,7 +458,140 @@ void World::broad() {
 	}
 }
 
+// Ouvrants -----------------------------------------------------------------
+V moved(const Body &o, const Bind &b) {                    // déplacement d'un point par rapport au neuf, repère voiture
+	V r;
+	for (int i = 0; i < 8; i++) r += (o.local(o.n[b.n[i]].p) - o.n[b.n[i]].q) * b.w[i];
+	return r;
+}
+
+void World::loosen(Body &o, Panel &p, int state) {
+	if (p.state == 0) {
+		const V d0 = moved(o, p.bh[0]), d1 = moved(o, p.bh[1]), dl = moved(o, p.bl);
+		p.rot = o.rot; p.p = o.c + o.rot * p.cm;
+		p.ha[0] = p.H[0] + d0 - p.cm; p.ha[1] = p.H[1] + d1 - p.cm; p.la = p.L + dl - p.cm;
+		const V r = p.p - (o.c + o.rot * o.com0);
+		p.om = o.om; p.v = o.vel + o.om.cross(r);
+		// tôle pliée : l'ouvrant ne se referme plus, d'autant moins que la structure a bougé
+		p.rest = clamp((dl - (d0 + d1) * 0.5).len() * 2.0, 0.0, 0.85);
+		// la tôle comprimée se détend : l'ouvrant s'entrebâille franchement
+		const V axis = (p.H[1] - p.H[0]).unit();
+		const V arm = p.L - (p.H[0] + p.H[1]) * 0.5;
+		R sg = axis.cross(arm).dot(p.out) > 0 ? 1 : -1;
+		const V w = o.rot * axis * (sg * 1.6);
+		p.om += w; p.v += w.cross(o.rot * (p.cm - (p.H[0] + p.H[1]) * 0.5));
+	}
+	if (state == 2 && p.state < 2) p.v += o.rot * p.out * 0.6;
+	p.state = state; p.t = 0; p.still = 0; p.sleep = false;
+	o.dirty = 1;
+}
+
+void World::latches(Body &o) {
+	if (o.sleep) return;
+	const R a = std::min(o.acc.len(), 900.0);
+	for (Panel &p : o.pan) {
+		if (p.state != 0) continue;
+		const V d0 = moved(o, p.bh[0]), d1 = moved(o, p.bh[1]), dl = moved(o, p.bl);
+		const R shift = (dl - (d0 + d1) * 0.5).len(), twist = (d0 - d1).len();
+		const R pull = p.mass * a / p.f_latch;
+		if (shift / p.gap + pull > 1) {
+			const R tear = twist / 0.16 + shift / (p.gap * 6.5) + p.mass * a / (p.f_hinge * 2.2);
+			loosen(o, p, tear > 1 ? 2 : 1);
+		}
+	}
+}
+
+void World::panels(Body &o, R dt) {
+	for (Panel &p : o.pan) {
+		if (p.state == 0 || p.sleep) continue;
+		p.t += dt;
+		V f(0, -g * p.mass, 0), tq;
+		auto push = [&](const V &arm, const V &F) { f += F; tq += arm.cross(F); };
+		if (p.state == 1) {
+			R worst = 0;
+			for (int i = 0; i < 2; i++) {
+				const V arm = p.rot * p.ha[i], at = blend(o, p.bh[i], &Node::p), av = blend(o, p.bh[i], &Node::v);
+				const V d = p.p + arm - at, dv = p.v + p.om.cross(arm) - av;
+				V F = d * -2.0e5 - dv * 900.0;
+				worst = std::max(worst, d.len());
+				const R l = F.len();
+				if (l > 3e4) F = F * (3e4 / l);
+				push(arm, F); spread(o, p.bh[i], -F);
+			}
+			// butée de fermeture (la serrure ne retient plus) et butée d'ouverture
+			const V mid = (p.ha[0] + p.ha[1]) * 0.5, axis = (p.ha[1] - p.ha[0]).unit();
+			const V a0 = p.la - mid, now = o.rot.t(p.rot * a0);
+			const V side = axis.cross(a0).unit();
+			const R sg = side.dot(p.out) > 0 ? 1.0 : -1.0;
+			const R ang = std::atan2(now.dot(side) * sg, now.dot(a0.unit()));
+			const R w = (p.om - o.om).dot(o.rot * axis) * sg;
+			R m = 0;
+			const R Ih = p.mass * a0.len2() * 0.33;
+			if (ang < p.rest) m = Ih * ((p.rest - ang) * (ang < 0 ? 9000 : 420) - w * (ang < 0 ? 60 : 14));
+			else if (ang > p.open) m = Ih * (-(ang - p.open) * 3500 - w * 22);
+			else m = -Ih * w * 0.8;
+			m = clamp(m, -2500, 2500);
+			tq += o.rot * axis * (m * sg);
+			if (worst * 2.0e5 > p.f_hinge || (ang > p.open + 0.55)) loosen(o, p, 2);
+		}
+		// l'air : prise au vent d'une plaque
+		const V n = p.rot * p.out;
+		const R vn = p.v.dot(n);
+		V air = n * (-0.72 * p.area * vn * std::fabs(vn));
+		if (p.state == 1) { const V fw = o.vel - n * o.vel.dot(n); air += n * (0.20 * p.area * fw.len2()); }
+		f += air;
+		tq -= p.om * (0.05 * p.mass * p.area * (1 + p.om.len() * 0.12));
+		const R pk = 4.0e4, pc = 170;
+		for (const V &q : p.q) {
+			const V arm = p.rot * q, at = p.p + arm;
+			if (at.y < 0) push(arm, contact_force(p.v + p.om.cross(arm), V(0, 1, 0), -at.y, pk, pc, 0.42));
+			for (int i : p.near_box) { V nn; R pen; if (hit_box(box[i], at, 0.015, nn, pen)) push(arm, contact_force(p.v + p.om.cross(arm) - box[i].v, nn, std::min(pen, 0.10), pk, pc, box[i].mu)); }
+		}
+		p.v += f * (dt / p.mass);
+		const V L = p.rot.t(tq), wl = p.rot.t(p.om);
+		const V gy(wl.y * wl.z * (p.I.z - p.I.y), wl.z * wl.x * (p.I.x - p.I.z), wl.x * wl.y * (p.I.y - p.I.x));
+		V al((L.x - gy.x) / p.I.x, (L.y - gy.y) / p.I.y, (L.z - gy.z) / p.I.z);
+		p.om += p.rot * al * dt;
+		R w2 = p.om.len(); if (w2 > 45) p.om = p.om * (45 / w2);
+		R s2 = p.v.len(); if (s2 > 90) p.v = p.v * (90 / s2);
+		p.p += p.v * dt;
+		p.rot = soft::rot(p.om * dt) * p.rot;
+		if (p.state == 2 && p.t > 0.8 && p.v.len2() < 0.004 && p.om.len2() < 0.03) { p.still += dt; if (p.still > 0.5) { p.sleep = true; p.v = p.om = V(); } }
+		else p.still = 0;
+	}
+}
+
+// Ouvrant libre contre les voitures, la sienne comprise.
+void World::touch_panels(R dt) {
+	(void)dt;
+	for (const PNear &q : pnear) {
+		Panel &p = b[q.a].pan[q.k];
+		Body &o = b[q.b];
+		Point &s = o.pts[q.i];
+		const V at = blend(o, s.b, &Node::p);
+		// distance du point au plan de l'ouvrant, dans son rectangle
+		const V l = p.rot.t(at - p.p);
+		R d = l.dot(p.out);
+		const V fl = l - p.out * d;
+		R best = 1e9; V arm;
+		for (const V &c : p.q) { V e = l - c; R k = e.len2(); if (k < best) { best = k; arm = c; } }
+		if (best > 0.05) continue;
+		(void)fl;
+		V n = at - (p.p + p.rot * arm); R len = n.len();
+		if (len > 0.13 || len < 1e-6) continue;
+		n = n * (1 / len);
+		arm = p.rot * arm;
+		V f = contact_force(blend(o, s.b, &Node::v) - (p.v + p.om.cross(arm)), n, 0.13 - len, 3.0e4, 120, 0.4);
+		spread(o, s.b, f);
+		p.v -= f * (dt / p.mass);
+		const V L = p.rot.t(arm.cross(-f));
+		p.om += p.rot * V(L.x / p.I.x, L.y / p.I.y, L.z / p.I.z) * dt;
+		p.sleep = false; p.still = 0;
+	}
+}
+
 void World::body(Body &o, R dt) {
+	panels(o, dt);
 	if (o.sleep) return;
 	{
 		V tq;
@@ -515,6 +670,8 @@ void World::step(R dt) {
 		share(0, i);
 		wait(done, (i + 1) * (T - 1));
 		touch_pairs(h);
+		touch_panels(h);
+		for (Body &o : b) if (o.sleep) panels(o, h);
 	}
 	for (std::thread &x : th) x.join();
 	for (size_t i = 0; i < b.size(); i++) {
@@ -522,6 +679,7 @@ void World::step(R dt) {
 		if (o.sleep) { o.acc = V(); continue; }
 		frame(o, 2);
 		o.acc = (o.vel - v0[i]) * (1 / dt);
+		latches(o);
 		R j = o.push.len() / o.mass;
 		if (j > 0.05 && o.push_w > 0) {
 			Hit x; x.p = o.push_p * (1 / o.push_w); x.n = o.push.unit(); x.j = j; o.hits.push_back(x);

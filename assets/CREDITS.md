@@ -30,3 +30,6 @@ Modifiés pour ce jeu : échelle, roues séparées, maillages fusionnés, textur
 - supercar : « Prototipo Speciale '95 - Low poly model » par Daniel Zhabotinsky (DanielZhabotinsky), https://sketchfab.com/3d-models/3ab977050c334c13b6abb5de078b4957
 - pickup : « Lightbody Pickup '85 - Low poly model » par Daniel Zhabotinsky (DanielZhabotinsky), https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
 - electrique : « Generic sedan 2010 - Low poly model » par Daniel Zhabotinsky (DanielZhabotinsky), https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6
+- p208 : « Nouvelle Peugeot 208 - lowpoly » par GrunyStudio, https://sketchfab.com/3d-models/nouvelle-peugeot-208-lowpoly-3d4a1578573645de9a2915e93b7edcf7
+- c4 : « Citroen C4 3D model » par ziedarchi, https://sketchfab.com/3d-models/citroen-c4-3d-model-1d14eaf9cfcb4bed8fcb3b3ce32f9091
+- c1 : « Citroen C1 » par 3DDomino, https://sketchfab.com/3d-models/citroen-c1-334053c217c749c2ab12f664050c9435

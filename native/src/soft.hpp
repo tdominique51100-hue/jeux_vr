@@ -71,7 +71,23 @@ struct Wheel {
 };
 struct Skin { std::vector<V> q, n; std::vector<Bind> b; std::vector<R> amp; };
 
+// Ouvrant (porte, capot, hayon) : solidaire de la caisse, puis battant sur ses charnières, puis libre.
+struct Panel {
+	std::vector<V> q;                                                  // points de contact, depuis le centre de masse
+	V cm, I, H[2], L, out;                                             // repère voiture : centre, inertie, charnières, serrure, normale extérieure
+	Bind bh[2], bl;
+	V ha[2], la;                                                       // attaches au moment de l'ouverture, depuis le centre
+	R mass = 15, area = 1, open = 1.2, f_latch = 9000, f_hinge = 9000, gap = 0.06, rest = 0;
+	int state = 0;
+	M rot; V p, v, om;
+	R t = 0, still = 0;
+	bool sleep = false;
+	std::vector<int> near_box;
+};
+
 struct Body {
+	std::vector<Panel> pan;
+	std::vector<std::vector<int>> pan_near;                            // points d'autres voitures proches d'un ouvrant libre
 	std::vector<Node> n;
 	std::vector<Beam> e;
 	std::vector<Point> pts;
@@ -95,6 +111,8 @@ struct Body {
 	V local(const V &p) const { return rot.t(p - c); }
 };
 
+V moved(const Body &o, const Bind &b);
+
 struct World {
 	std::vector<Body> b;
 	std::vector<Box> box;
@@ -117,6 +135,12 @@ struct World {
 	void wheels(Body &o, R dt, V &torque);
 	void contacts(Body &o, R dt);
 	void broad();
+	void latches(Body &o);                                             // serrures et charnières : cèdent-elles ?
+	void loosen(Body &o, Panel &p, int state);
+	void panels(Body &o, R dt);
+	void touch_panels(R dt);
+	struct PNear { int a, k, b, i; };
+	std::vector<PNear> pnear;
 	bool hit_box(const Box &x, const V &p, R rad, V &n, R &pen) const;
 };
 } // namespace soft

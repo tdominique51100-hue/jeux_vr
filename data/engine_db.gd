@@ -18,9 +18,27 @@ const ROWS := [
 ["p_xu9","Peugeot","XU9J4 1.9 16S",1987,1992,"405 Mi16","I",4,0,1905,83.0,88.0,10.4,4,"DACT","E","mpi","atmo",0,160,6500,177,5000,900,7200,130,"1-3-4-2","courroie","eau","fuite_huile coussinets debitmetre"],
 ["p_tu5","Peugeot","TU5J4 1.6 16V",1996,2003,"106 S16 / Saxo VTS","I",4,0,1587,78.5,82.0,10.8,4,"DACT","E","mpi","atmo",0,118,6600,145,5200,850,7300,105,"1-3-4-2","courroie","eau","joint_culasse sonde_lambda ralenti"],
 ["p_xud9","Peugeot","XUD9TE 1.9 TD",1987,1999,"405 / 306 TD","I",4,0,1905,83.0,88.0,21.8,2,"SACT","D","pompe","turbo",0.8,92,4000,196,2250,800,5000,150,"1-3-4-2","courroie","eau","joint_culasse prechauffage pompe_eau"],
+["p_1kr","Citroën","1KR-FE 1.0 68",2005,2021,"C1 / 107 / Aygo","I",3,0,998,71.0,84.0,10.5,4,"DACT","E","mpi","atmo",0,68,6000,93,3600,900,6500,69,"1-2-3","chaine","eau","pompe_eau bobine_hs sonde_lambda"],
 ["p_dw10","Peugeot","DW10 2.0 HDi",1999,2006,"406 / 307 HDi 110","I",4,0,1997,85.0,88.0,17.6,2,"SACT","D","rail","turbo",1.1,109,4000,250,1750,800,5000,155,"1-3-4-2","courroie","eau","egr_ouverte debitmetre pompe_hp"],
 ["p_ep6","PSA-BMW","EP6DT 1.6 THP",2006,2013,"207 GT / Mini Cooper S","I",4,0,1598,77.0,85.8,10.5,4,"DACT","E","di","turbo",0.9,150,5800,240,1400,800,6500,120,"1-3-4-2","chaine","eau","distribution_decalee pompe_hp thermostat_ouvert"],
 ["p_eb2","Peugeot","EB2DTS 1.2 PureTech",2014,2023,"208 / 308 130","I",3,0,1199,75.0,90.5,10.5,4,"DACT","E","di","turbo",1.1,130,5500,230,1750,850,6500,90,"1-3-2","humide","eau","crepine distribution_decalee segments"],
+["p_dv6","Citroën","DV6 1.6 HDi 110",2004,2012,"C4 / Berlingo / 307","I",4,0,1560,75.0,88.3,18.0,4,"DACT","D","rail","turbo",1.3,109,4000,240,1750,780,5000,125,"1-3-4-2","courroie","eau","turbo_hs injecteur_fuit crepine"],
+["p_eb2f","Citroën","EB2F 1.2 VTi 82",2012,2023,"C3 III / 208","I",3,0,1199,75.0,90.5,11.0,4,"DACT","E","mpi","atmo",0,82,5750,118,2750,850,6400,82,"1-3-2","humide","eau","crepine bobine_hs distribution_decalee"],
+["p_eb2dt","Citroën","EB2DT 1.2 PureTech 110",2014,2023,"C3 III / C4 / 2008","I",3,0,1199,75.0,90.5,10.5,4,"DACT","E","di","turbo",0.9,110,5500,205,1500,850,6400,90,"1-3-2","humide","eau","distribution_rompue crepine segments"],
+["p_dw10f","Peugeot","DW10F 2.0 BlueHDi 180",2014,2021,"308 GT / 508 II / C5 Aircross","I",4,0,1997,85.0,88.0,16.7,4,"DACT","D","rail","turbo",1.8,177,3750,400,2000,780,5000,165,"1-3-4-2","courroie","eau","egr_ouverte capteur_pmh fuite_suralim"],
+["p_ep6pse","Peugeot","1.6 Hybrid4 360 PSE",2021,2024,"508 Peugeot Sport Engineered","I",4,0,1598,77.0,85.8,10.2,4,"DACT","E","di","turbo",1.5,200,6000,300,3000,850,6700,131,"1-3-4-2","chaine","eau","pompe_hp fuite_suralim batterie"],
+["p_ep6h","Citroën","1.6 Plug-in Hybrid 225",2019,2024,"C5 Aircross / C5 X / 3008 II","I",4,0,1598,77.0,85.8,10.2,4,"DACT","E","di","turbo",1.3,180,6000,300,3000,850,6500,131,"1-3-4-2","chaine","eau","pompe_hp thermostat_ouvert batterie"],
+["p_eb3","Citroën","1.2 Turbo 100",2024,2026,"C3 IV / C3 Aircross / 208","I",3,0,1199,75.0,90.5,10.5,4,"DACT","E","di","turbo",0.9,101,5500,205,1750,850,6400,92,"1-3-2","chaine","eau","bobine_hs injecteur_bouche fuite_suralim"],
+["p_h110","Citroën","1.2 Hybrid 110",2024,2026,"C3 IV / C4 / 208 / 2008","I",3,0,1199,75.0,90.5,10.5,4,"DACT","E","di","turbo",1.0,101,5500,205,1750,900,6400,96,"1-3-2","chaine","eau","batterie injecteur_fuit thermostat_ouvert"],
+["p_h145","Peugeot","1.2 Hybrid 145",2023,2026,"208 / 308 / 3008 III / C5 Aircross","I",3,0,1199,75.0,90.5,10.5,4,"DACT","E","di","turbo",1.3,136,5500,230,1750,900,6500,98,"1-3-2","chaine","eau","batterie fuite_huile vvt_bloque"],
+["p_phev","Peugeot","1.6 Plug-in Hybrid 195",2023,2026,"308 / 408 / 3008 III / C5 Aircross II","I",4,0,1598,77.0,85.8,10.5,4,"DACT","E","di","turbo",1.1,150,6000,250,1750,850,6500,131,"1-3-4-2","chaine","eau","pompe_hp injecteur_fuit batterie"],
+["p_dv5a","Citroën","DV5R 1.5 BlueHDi 100",2018,2026,"Berlingo / C3 III","I",4,0,1499,75.0,84.8,16.4,4,"DACT","D","rail","turbo",1.3,102,3500,250,1750,780,5000,118,"1-3-4-2","courroie","eau","egr_ouverte distribution_rompue injecteur_fuit"],
+["p_dv5","Peugeot","DV5R 1.5 BlueHDi 130",2017,2026,"308 / 408 / Rifter / C4","I",4,0,1499,75.0,84.8,16.4,4,"DACT","D","rail","turbo",1.6,131,3750,300,1750,780,5000,120,"1-3-4-2","courroie","eau","distribution_rompue egr_ouverte debitmetre"],
+["p_22","Citroën","2.2 BlueHDi 180",2024,2026,"Jumpy / SpaceTourer / Expert","I",4,0,2184,83.8,99.0,16.0,4,"DACT","D","rail","turbo",1.9,180,3750,400,2000,780,4800,190,"1-3-4-2","courroie","eau","fuite_huile pompe_hp turbo_hs"],
+["ev_ec3","Citroën","Moteur ë-C3 113",2024,2026,"ë-C3 / ë-C3 Aircross","E",0,0,0,0,0,0,0,"-","V","ev","atmo",0,113,6340,125,0,0,13500,48,"","aucune","eau","onduleur batterie pompe_eau"],
+["ev_e208","Peugeot","M3 156",2023,2026,"e-208 / e-308 / ë-C4","E",0,0,0,0,0,0,0,"-","V","ev","atmo",0,156,4220,260,0,0,14000,62,"","aucune","eau","resolveur isolement batterie"],
+["ev_e3008","Peugeot","M4 210",2024,2026,"e-3008 / e-5008 / ë-C5 Aircross","E",0,0,0,0,0,0,0,"-","V","ev","atmo",0,213,4370,345,0,0,14000,74,"","aucune","eau","onduleur roulement_ev isolement"],
+["ev_e208g","Peugeot","M4+ 280 GTi",2026,2026,"e-208 GTi","E",0,0,0,0,0,0,0,"-","V","ev","atmo",0,280,5700,345,0,0,14000,78,"","aucune","eau","onduleur resolveur roulement_ev"],
 # --- Volkswagen Audi
 ["v_kr","Volkswagen","KR 1.8 16V",1986,1992,"Golf II GTI 16S","I",4,0,1781,81.0,86.4,10.0,4,"DACT","E","mpi","atmo",0,139,6100,168,4600,900,7200,125,"1-3-4-2","courroie","eau","injecteur_bouche pompe_essence prise_air"],
 ["v_afn","Volkswagen","1.9 TDI AFN",1996,2001,"Golf III / Passat TDI 110","I",4,0,1896,79.5,95.5,19.5,2,"SACT","D","pompe","turbo",1.1,110,4150,235,1900,900,5000,150,"1-3-4-2","courroie","eau","debitmetre wastegate egr_ouverte"],
@@ -96,6 +114,11 @@ const ROWS := [
 static var _all: Array[EngineSpec] = []
 static var _by_id := {}
 
+## Hybrides : puissance (kW) et couple (Nm) de la machine électrique, ramenés à l'entrée de boîte.
+const ASSIST := {
+	"t_1nz": [50.0, 120.0], "p_h110": [16.0, 51.0], "p_h145": [16.0, 51.0], "p_phev": [92.0, 118.0], "p_ep6h": [81.0, 320.0], "p_ep6pse": [118.0, 320.0],
+}
+
 static func _load() -> void:
 	for r in ROWS:
 		var s := EngineSpec.new()
@@ -109,8 +132,8 @@ static func _load() -> void:
 		for n in o.trim_suffix("*").split("-", false): s.order.append(int(n))
 		s.drive = r[27]; s.cooling = r[28]
 		for w in (r[29] as String).split(" ", false): s.weak.append(w)
-		if s.id == "t_1nz":
-			s.assist_kw = 50.0; s.assist_nm = 120.0
+		if ASSIST.has(s.id):
+			s.assist_kw = ASSIST[s.id][0]; s.assist_nm = ASSIST[s.id][1]
 		_all.append(s)
 		_by_id[s.id] = s
 

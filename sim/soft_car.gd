@@ -9,6 +9,8 @@ var flipped := false
 var crush := PackedFloat32Array([0, 0, 0, 0, 0])
 var hits: Array = []
 var lost := [false, false, false, false]
+## Ouvrants : {id, k (indice dans la structure), state 0 fermé, 1 battant, 2 arraché}
+var panels: Array = []
 var steer_angle := 0.0
 ## Relevé du dernier choc : comme l'enregistreur d'un crash-test, accélération filtrée sur 3 ms.
 var rec := {}
@@ -71,6 +73,7 @@ func repair() -> void:
 	rec = {}
 	_quiet = 9.0
 	for k in hurt: hurt[k] = 0.0
+	for p in panels: p.state = 0
 
 func radius_of(p: Vector3) -> float: return p.y
 
@@ -145,6 +148,14 @@ func _read(dt: float, live: bool) -> void:
 			lost[i] = true
 			wheel_off = true
 			event.emit("Roue %s arrachée." % ["avant gauche", "avant droite", "arrière gauche", "arrière droite"][i])
+	for p in panels:
+		if p.state == 2: continue
+		var now: int = world.ouvrant_etat(id, p.k)[0]
+		if now == p.state: continue
+		p.state = now
+		var nm: String = PanelDB.NAMES[p.id]
+		var fem := nm.begins_with("Porte")
+		event.emit("%s %s." % [nm, ("arrachée" if fem else "arraché") if now == 2 else ("ouverte par le choc" if fem else "ouvert par le choc")])
 	wf = (_w[0] + _w[1]) * 0.5
 	wr = (_w[2] + _w[3]) * 0.5
 	slip_f = sl[0] if absf(sl[0]) > absf(sl[1]) else sl[1]

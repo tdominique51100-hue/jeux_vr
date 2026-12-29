@@ -21,10 +21,14 @@ var _gain := 0.0
 var _last_spool := 0.0
 var _pop := 0.0
 var volume := 1.0
+var cabin := 0.0          ## 0 dehors, 1 dans l'habitacle
+var _live: Object          ## SonMoteur (PC) : synthèse continue, échantillon par échantillon
+var _out: AudioStreamPlayer
 var _alive := true
 
 func setup(s: EngineSpec) -> void:
 	spec = s
+	if _native(s): return
 	if _players.is_empty():
 		for b in BANDS:
 			var pair := []
@@ -38,6 +42,46 @@ func setup(s: EngineSpec) -> void:
 	for b in BANDS: _rpms[b] = lerpf(maxf(s.idle, 600.0), s.redline, pow(b / float(BANDS - 1), 1.25))
 	_key = ""
 	_request(_state_key(null), null)
+
+## Vrai si la synthèse native est là (PC) ; sinon les boucles pré-calculées prennent le relais.
+static func has_live() -> bool:
+	return ClassDB.class_exists("SonMoteur")
+
+static func sheet(s: EngineSpec) -> Dictionary:
+	var ang := PackedFloat32Array()
+	var bk := PackedInt32Array()
+	var sl := PackedInt32Array()
+	var a := s.firing_angles()
+	var banks := 1
+	for c in s.cyl:
+		ang.append(a[c] if c < a.size() else 0.0)
+		bk.append(s.bank_of(c + 1)); sl.append(s.slot_of(c + 1))
+		banks = maxi(banks, bk[c] + 1)
+	return {"angles": ang, "bancs": bk, "rangs": sl, "nb_bancs": banks, "cm3": float(maxi(s.cc, 600)), "rapport": maxf(s.cr, 7.0), "ch": float(s.hp), "ralenti": maxf(s.idle, 500.0), "rupteur": float(s.redline),
+		"soupapes": float(s.valves), "diesel": s.is_diesel(), "turbo": s.has_turbo(), "compresseur": s.induction == "compresseur", "rotatif": s.is_rotary(), "electrique": s.is_ev(),
+		"directe": s.feed in ["di", "rail", "pompe"], "plat": s.layout == "F", "chaine": s.drive in ["chaine", "cascade"], "culbute": s.valvetrain == "Culbuté", "graine": hash(s.id) & 0x7fffffff}
+
+func _native(s: EngineSpec) -> bool:
+	if not has_live(): return false
+	if _out == null:
+		_live = ClassDB.instantiate("SonMoteur")
+		_out = AudioStreamPlayer.new()
+		_out.stream = _live
+		add_child(_out)
+	_out.stop()
+	_live.fiche(sheet(s))
+	_out.play()
+	return true
+
+## Réglages envoyés au synthétiseur, dans l'ordre attendu par SonMoteur.regle.
+static func controls(sim: EngineSim, vol: float, cab: float, speed := 1.0) -> PackedFloat32Array:
+	var s := sim.spec
+	var full := maxf(s.boost + float(sim.tune.turbo_kit), 0.3)
+	var turn := sim.starter and sim.ignition and not sim.running and not sim.clicking and sim.removed.is_empty() and not s.is_ev()
+	var cold := clampf((60.0 - sim.t_cool) / 80.0, 0.0, 1.0)
+	return PackedFloat32Array([sim.rpm, clampf(sim.load_frac, 0.0, 1.0), clampf(sim.boost_bar, 0.0, 3.0), clampf(sim.spool / full, 0.0, 1.8), clampf(sim.pedal, 0.04, 1.0), cold,
+		clampf(sim.fx.bottom_noise, 0.0, 1.5), clampf(sim.fx.top_noise, 0.0, 1.5), clampf(sim.fx.turbo_noise, 0.0, 1.5), clampf(sim.fx.boost_leak * sim.boost_bar * 0.4 + sim.fx.air_leak * 0.05, 0.0, 1.0),
+		1.0 if sim.tune.exhaust else 0.0, cab, vol if sim.rpm > 25.0 or turn else 0.0, speed, 1.0 if turn else 0.0, 1.0 if sim.running else 0.0, 0.85 if sim.cut else 0.0, 0.0])
 
 func _player() -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
@@ -203,6 +247,10 @@ static func _render_ev(s: EngineSpec, n: float, load_k: float) -> PackedFloat32A
 
 func update(sim: EngineSim, dt: float) -> void:
 	if spec == null: return
+	if _live:
+		if not _out.playing: _out.play()
+		_live.regle(controls(sim, volume * 0.85, cabin, Engine.time_scale), sim.misfire)
+		return
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -262,6 +310,8 @@ func _mix(p: AudioStreamPlayer, g: float, pitch: float) -> void:
 	if not p.playing: p.play()
 
 func silence() -> void:
+	if _out: _out.stop()
+	if _live: return
 	for pr in _players:
 		for p in pr: p.stop()
 	for p in [_whistle, _starter, _noise]:

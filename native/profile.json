@@ -1,1 +1,1 @@
-{"enabled_classes": ["RefCounted", "Object", "OS", "Engine", "ClassDB", "FileAccess", "WorkerThreadPool"]}
+{"enabled_classes": ["RefCounted", "Object", "OS", "Engine", "ClassDB", "FileAccess", "WorkerThreadPool", "AudioFrame", "AudioSamplePlayback", "AudioStream", "AudioStreamPlayback", "AudioServer"]}

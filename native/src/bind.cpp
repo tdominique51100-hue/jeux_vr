@@ -1,6 +1,11 @@
 // Pont entre le solveur et Godot.
 #include "soft.hpp"
+#include "son.hpp"
 #include <gdextension_interface.h>
+#include <godot_cpp/classes/audio_frame.hpp>
+#include <godot_cpp/classes/audio_server.hpp>
+#include <godot_cpp/classes/audio_stream.hpp>
+#include <godot_cpp/classes/audio_stream_playback.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/defs.hpp>
@@ -28,7 +33,7 @@ protected:
 		D(place, "corps", "place", "vitesse"); D(commande, "corps", "roue", "couple", "frein", "braquage", "bloquee"); D(avance, "dt");
 		D(repere, "corps"); D(roue_place, "corps", "roue"); D(roue_etat, "corps", "roue"); D(etat, "corps"); D(chocs, "corps"); D(ecrasement, "corps");
 		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(aero, "corps", "trainee", "avant", "arriere");
-		D(adherence, "corps", "roue", "k"); D(pousse, "corps", "vitesse", "rotation"); D(dort, "corps", "oui"); D(infos, "corps"); D(energie, "corps"); D(repare, "corps"); D(coeurs, "n"); D(decoupe, "tableaux", "maximum");
+		D(adherence, "corps", "roue", "k"); D(pousse, "corps", "vitesse", "rotation"); D(dort, "corps", "oui"); D(infos, "corps"); D(energie, "corps"); D(repare, "corps"); D(coeurs, "n"); D(decoupe, "tableaux", "maximum"); D(tranche, "tableaux", "plans"); D(rebord, "tableaux", "plans", "sens", "fond"); D(deplacement, "corps", "point"); D(ouvrant, "corps", "reglages"); D(ouvrant_etat, "corps", "ouvrant"); D(ouvre, "corps", "ouvrant", "arrache");
 #undef D
 	}
 
@@ -148,6 +153,7 @@ public:
 		for (soft::Beam &e : o.e) e.len = e.len0;
 		for (soft::Node &n : o.n) n.strain = 0;
 		for (soft::Wheel &r : o.w) { r.bend = V(); r.off = false; r.w = 0; r.axle = V(); }
+		for (soft::Panel &p : o.pan) { p.state = 0; p.sleep = false; }
 		o.plastic = 0; o.dirty = 1; o.hits.clear();
 	}
 	// Coupe en deux toute arête plus longue que « maximum » : la tôle peut alors plier entre les sommets d'origine.
@@ -191,6 +197,122 @@ public:
 		Array r; r.push_back(p); r.push_back(n); r.push_back(u); r.push_back(ix);
 		return r;
 	}
+
+	// Partage un maillage selon une région convexe (demi-espaces nx ny nz d, dedans : n·p <= d) : [dedans, dehors].
+	Array tranche(const Array &t, const PackedFloat32Array &pl) const {
+		const PackedVector3Array p = t[0], n = t[1];
+		const PackedVector2Array u = t[2];
+		const PackedInt32Array ix = t[3];
+		const bool uv = u.size() == p.size();
+		struct X { V p, n; double u, w; };
+		struct Side { PackedVector3Array p, n; PackedVector2Array u; PackedInt32Array i; std::unordered_map<int, int> old; } S[2];
+		auto put = [&](Side &s, const std::vector<X> &q, const int *src) {
+			int id[24]; const int m = std::min(24, (int)q.size());
+			for (int k = 0; k < m; k++) {
+				if (src) { auto f = s.old.find(src[k]); if (f != s.old.end()) { id[k] = f->second; continue; } s.old[src[k]] = s.p.size(); }
+				id[k] = s.p.size(); s.p.push_back(g(q[k].p)); s.n.push_back(g(q[k].n)); if (uv) s.u.push_back(Vector2(q[k].u, q[k].w));
+			}
+			for (int k = 2; k < m; k++) { s.i.push_back(id[0]); s.i.push_back(id[k - 1]); s.i.push_back(id[k]); }
+		};
+		const int np = pl.size() / 4;
+		for (int i = 0; i + 2 < ix.size(); i += 3) {
+			std::vector<X> q(3);
+			int src[3] = {ix[i], ix[i + 1], ix[i + 2]};
+			for (int k = 0; k < 3; k++) q[k] = {v(p[src[k]]), v(n[src[k]]), uv ? (double)u[src[k]].x : 0, uv ? (double)u[src[k]].y : 0};
+			bool all = true, none = false;
+			for (int a = 0; a < np; a++) {
+				int c = 0;
+				for (int k = 0; k < 3; k++) c += q[k].p.dot(V(pl[a * 4], pl[a * 4 + 1], pl[a * 4 + 2])) <= pl[a * 4 + 3];
+				if (c < 3) all = false;
+				if (c == 0) none = true;
+			}
+			if (all) { put(S[0], q, src); continue; }
+			if (none) { put(S[1], q, src); continue; }
+			std::vector<std::vector<X>> cut;
+			for (int a = 0; a < np && q.size() > 2; a++) {
+				V m(pl[a * 4], pl[a * 4 + 1], pl[a * 4 + 2]); double d = pl[a * 4 + 3];
+				std::vector<X> in, ou;
+				for (size_t k = 0; k < q.size(); k++) {
+					const X &A = q[k], &B = q[(k + 1) % q.size()];
+					double da = A.p.dot(m) - d, db = B.p.dot(m) - d;
+					(da <= 0 ? in : ou).push_back(A);
+					if ((da <= 0) != (db <= 0)) { double h = da / (da - db); X c = {A.p + (B.p - A.p) * h, (A.n + (B.n - A.n) * h).unit(), A.u + (B.u - A.u) * h, A.w + (B.w - A.w) * h}; in.push_back(c); ou.push_back(c); }
+				}
+				if (ou.size() > 2) cut.push_back(ou);
+				q = in;
+			}
+			if (q.size() > 2) { put(S[0], q, nullptr); for (auto &c : cut) put(S[1], c, nullptr); }
+			else { q = {{v(p[src[0]]), v(n[src[0]]), 0, 0}, {v(p[src[1]]), v(n[src[1]]), 0, 0}, {v(p[src[2]]), v(n[src[2]]), 0, 0}}; for (int k = 0; k < 3; k++) if (uv) { q[k].u = u[src[k]].x; q[k].w = u[src[k]].y; } put(S[1], q, src); }
+		}
+		Array r;
+		for (Side &s : S) { Array a; a.push_back(s.p); a.push_back(s.n); a.push_back(s.u); a.push_back(s.i); r.push_back(a); }
+		return r;
+	}
+
+	// Épaisseur de tôle : bande le long des arêtes de coupe (sur l'un des plans), et doublure intérieure si « fond ».
+	Array rebord(const Array &t, const PackedFloat32Array &pl, const Vector3 &sens, bool fond) const {
+		const PackedVector3Array p = t[0], n = t[1];
+		const PackedInt32Array ix = t[3];
+		PackedVector3Array op, on; PackedInt32Array oi;
+		const V d = v(sens), u = d.unit();
+		const int np = pl.size() / 4;
+		auto side = [&](const V &q) { unsigned m = 0; for (int a = 0; a < np; a++) if (std::fabs(q.dot(V(pl[a * 4], pl[a * 4 + 1], pl[a * 4 + 2])) - pl[a * 4 + 3]) < 6e-4) m |= 1u << a; return m; };
+		auto quad = [&](const V &a, const V &b, const V &c, const V &e, const V &nn) {
+			int k = op.size();
+			for (const V &q : {a, b, c, e}) { op.push_back(g(q)); on.push_back(g(nn)); }
+			for (int j : {0, 1, 2, 0, 2, 3}) oi.push_back(k + j);
+		};
+		for (int i = 0; i + 2 < ix.size(); i += 3) {
+			V q[3]; unsigned m[3];
+			for (int k = 0; k < 3; k++) { q[k] = v(p[ix[i + k]]); m[k] = side(q[k]); }
+			for (int k = 0; k < 3; k++) if (m[k] & m[(k + 1) % 3]) {
+				const V &a = q[k], &b = q[(k + 1) % 3];
+				quad(a, b, b + d, a + d, (b - a).cross(d).unit());
+			}
+			if (!fond) continue;
+			V nn = v(n[ix[i]]) + v(n[ix[i + 1]]) + v(n[ix[i + 2]]);
+			if (nn.unit().dot(u) > -0.35) continue;                       // seulement la peau extérieure
+			int k = op.size();
+			for (int j : {0, 2, 1}) { op.push_back(g(q[j] + d)); on.push_back(g(u)); }
+			for (int j = 0; j < 3; j++) oi.push_back(k + j);
+		}
+		Array r; r.push_back(op); r.push_back(on); r.push_back(PackedVector2Array()); r.push_back(oi);
+		return r;
+	}
+	Vector3 deplacement(int c, const Vector3 &q) const { return ok(c) ? g(soft::moved(w.b[c], w.bind(w.b[c], v(q)))) : Vector3(); }
+
+	// Déclare un ouvrant : points (repère voiture), charnières, serrure, normale extérieure, masse, efforts de rupture.
+	int ouvrant(int c, const Dictionary &d) {
+		if (!ok(c)) return -1;
+		soft::Body &o = w.b[c];
+		soft::Panel p;
+		const PackedVector3Array pts = d["points"];
+		if (pts.size() < 3) return -1;
+		V lo(1e9, 1e9, 1e9), hi(-1e9, -1e9, -1e9);
+		for (int i = 0; i < pts.size(); i++) { V q = v(pts[i]); p.cm += q; for (int k = 0; k < 3; k++) { lo[k] = std::min(lo[k], q[k]); hi[k] = std::max(hi[k], q[k]); } }
+		p.cm = p.cm * (1.0 / pts.size());
+		for (int i = 0; i < pts.size(); i++) p.q.push_back(v(pts[i]) - p.cm);
+		V e = hi - lo;
+		p.mass = d["masse"];
+		p.I = V(e.y * e.y + e.z * e.z, e.x * e.x + e.z * e.z, e.x * e.x + e.y * e.y) * (p.mass / 12) + V(0.15, 0.15, 0.15);
+		p.H[0] = v(d["charniere_a"]); p.H[1] = v(d["charniere_b"]); p.L = v(d["serrure"]); p.out = v(d["normale"]).unit();
+		p.bh[0] = w.bind(o, p.H[0]); p.bh[1] = w.bind(o, p.H[1]); p.bl = w.bind(o, p.L);
+		p.area = d["surface"]; p.open = d["ouverture"]; p.f_latch = d["tenue_serrure"]; p.f_hinge = d["tenue_charniere"]; p.gap = d["jeu"];
+		o.pan.push_back(p);
+		return (int)o.pan.size() - 1;
+	}
+	// [état (0 fermé, 1 battant, 2 arraché), transformation à appliquer aux sommets figés en repère voiture, vitesse]
+	Array ouvrant_etat(int c, int k) const {
+		Array a;
+		if (!ok(c) || k < 0 || k >= (int)w.b[c].pan.size()) return a;
+		const soft::Body &o = w.b[c];
+		const soft::Panel &p = o.pan[k];
+		a.push_back(p.state);
+		a.push_back(p.state ? Transform3D(gm(p.rot), g(p.p - p.rot * p.cm)) : Transform3D(gm(o.rot), g(o.c)));
+		a.push_back(p.v.len());
+		return a;
+	}
+	void ouvre(int c, int k, bool arrache) { if (ok(c) && k >= 0 && k < (int)w.b[c].pan.size() && w.b[c].pan[k].state < 2) { w.loosen(w.b[c], w.b[c].pan[k], arrache ? 2 : 1); w.b[c].sleep = false; w.b[c].still = 0; } }
 
 	int peau(int c, const PackedVector3Array &s, const PackedVector3Array &nn) {
 		if (!ok(c)) return -1;
@@ -272,7 +394,77 @@ public:
 	}
 };
 
-static void init(ModuleInitializationLevel l) { if (l == MODULE_INITIALIZATION_LEVEL_SCENE) GDREGISTER_CLASS(MondeSouple); }
+// Flux audio d'un moteur : calculé par le fil audio de Godot, donc sans trou quand l'image ralentit.
+class SonMoteur : public AudioStream {
+	GDCLASS(SonMoteur, AudioStream)
+public:
+	son::Moteur m;
+	bool pret = false;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("fiche", "reglages"), &SonMoteur::fiche);
+		ClassDB::bind_method(D_METHOD("regle", "valeurs", "rates"), &SonMoteur::regle);
+		ClassDB::bind_method(D_METHOD("rendu", "images"), &SonMoteur::rendu);
+	}
+
+public:
+	void fiche(const Dictionary &d) {
+		son::Fiche f;
+		PackedFloat32Array a = d["angles"];
+		PackedInt32Array b = d["bancs"], s = d["rangs"];
+		f.cyl = std::max(1, std::min(16, (int)a.size()));
+		for (int i = 0; i < f.cyl && i < a.size(); i++) { f.angle[i] = a[i]; f.bank[i] = std::min(3, b[i]); f.slot[i] = s[i]; }
+		f.banks = std::max(1, std::min(4, (int)d["nb_bancs"]));
+		f.cc = d["cm3"]; f.cr = d["rapport"]; f.hp = d["ch"]; f.idle = d["ralenti"]; f.redline = d["rupteur"]; f.valves = d["soupapes"];
+		f.diesel = d["diesel"]; f.turbo = d["turbo"]; f.blower = d["compresseur"]; f.rotary = d["rotatif"]; f.ev = d["electrique"]; f.direct = d["directe"]; f.flat = d["plat"]; f.chain = d["chaine"]; f.pushrod = d["culbute"];
+		f.seed = (uint32_t)(int64_t)d["graine"];
+		pret = false;
+		m.init(f, AudioServer::get_singleton()->get_mix_rate());
+		pret = true;
+	}
+	// régime, charge, pression, turbo, papillon, froid, bas moteur, haut moteur, turbo usé, fuite, libre, habitacle, volume, vitesse, démarreur, tourne, coupure, cliquetis
+	void regle(const PackedFloat32Array &v, const PackedFloat32Array &mis) {
+		if (v.size() < 18) return;
+		son::Etat &w = m.want;
+		float *o[18] = {&w.rpm, &w.load, &w.boost, &w.spool, &w.throttle, &w.cold, &w.low, &w.top, &w.turbo_noise, &w.leak, &w.open, &w.cabin, &w.volume, &w.speed, &w.starter, &w.running, &w.cut, &w.clatter};
+		for (int i = 0; i < 18; i++) *o[i] = std::isfinite(v[i]) ? v[i] : 0.0f;
+		for (int i = 0; i < 16 && i < mis.size(); i++) w.mis[i] = mis[i];
+	}
+	PackedFloat32Array rendu(int n) { PackedFloat32Array o; o.resize(n * 2); if (pret) m.run(o.ptrw(), n); return o; }
+	Ref<AudioStreamPlayback> _instantiate_playback() const override;
+	String _get_stream_name() const override { return "moteur"; }
+	double _get_length() const override { return 0; }
+	bool _is_monophonic() const override { return true; }
+};
+
+class SonLecture : public AudioStreamPlayback {
+	GDCLASS(SonLecture, AudioStreamPlayback)
+	bool on = false;
+	std::vector<float> tmp;
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	Ref<SonMoteur> s;
+	void _start(double) override { on = true; }
+	void _stop() override { on = false; }
+	bool _is_playing() const override { return on; }
+	int32_t _get_loop_count() const override { return 0; }
+	double _get_playback_position() const override { return 0; }
+	void _seek(double) override {}
+	int32_t _mix(AudioFrame *b, float, int32_t n) override {
+		if (!on || s.is_null() || !s->pret) { for (int i = 0; i < n; i++) b[i].left = b[i].right = 0; return n; }
+		if ((int)tmp.size() < n * 2) tmp.resize(n * 2);
+		s->m.run(tmp.data(), n);
+		for (int i = 0; i < n; i++) { b[i].left = tmp[i * 2]; b[i].right = tmp[i * 2 + 1]; }
+		return n;
+	}
+};
+Ref<AudioStreamPlayback> SonMoteur::_instantiate_playback() const { Ref<SonLecture> p; p.instantiate(); p->s = Ref<SonMoteur>(const_cast<SonMoteur *>(this)); return p; }
+
+static void init(ModuleInitializationLevel l) { if (l == MODULE_INITIALIZATION_LEVEL_SCENE) { GDREGISTER_CLASS(MondeSouple); GDREGISTER_CLASS(SonMoteur); GDREGISTER_CLASS(SonLecture); } }
 static void fin(ModuleInitializationLevel) {}
 extern "C" GDExtensionBool GDE_EXPORT souple_init(GDExtensionInterfaceGetProcAddress a, GDExtensionClassLibraryPtr b, GDExtensionInitialization *c) {
 	GDExtensionBinding::InitObject o(a, b, c);

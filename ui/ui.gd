@@ -156,7 +156,7 @@ static func toast(parent: Control, txt: String, color := TXT, secs := 3.2) -> vo
 	p.add_child(l)
 	parent.add_child(p)
 	var ax: float = parent.get_meta("toast_x", 0.5)
-	place(p, [ax, 0, ax, 0], [-250, 74, 250, 74])
+	place(p, [ax, 0, ax, 0], [-250, parent.get_meta("toast_y", 74.0), 250, parent.get_meta("toast_y", 74.0)])
 	var tw := p.create_tween()
 	tw.tween_interval(secs)
 	tw.tween_property(p, "modulate:a", 0.0, 0.4)

@@ -17,7 +17,7 @@ var challenge := {}        ## défi de campagne en cours, vide sinon
 static func defaults() -> Dictionary:
 	return {"version": 1, "money": 1200, "rep": 0, "done": {}, "tools": [], "build": {}, "best": {}, "free_jobs": 0,
 		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "gfx": 2, "render_scale": 1.0, "vsync": true, "fullscreen": true, "mouse": 1.0, "seen_help": false,
-		"cars": [], "ads": [], "day": 1, "engines": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true}
+		"cars": [], "ads": [], "day": 1, "engines": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true, "soft": true}
 
 ## Grandes textures de l'édition PC : second paquet posé à côté du jeu, ou laissé dans le dossier de la deuxième archive.
 func _init() -> void:

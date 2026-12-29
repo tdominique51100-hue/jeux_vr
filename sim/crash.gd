@@ -60,6 +60,10 @@ static func damage(s: CarSim, dv: float, q: Vector2, half: Vector2) -> void:
 	# train roulant proche du choc
 	if absf(q.x) > half.x * 0.35 and k > 0.10:
 		s.align = clampf(s.align + signf(q.y + 0.001) * -k * 0.5, -1.0, 1.0)
+	effects(s, side)
+
+## Suites mécaniques d'un côté enfoncé.
+static func effects(s: CarSim, side: String) -> void:
 	var where: int = s.build.car().pos
 	var near := side == ("avant" if where == 0 else "arriere") or where == 1 and side in ["gauche", "droite"]
 	if near and not s.eng.spec.is_ev():

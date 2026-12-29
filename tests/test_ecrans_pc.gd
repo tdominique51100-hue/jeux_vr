@@ -33,6 +33,42 @@ func run(t) -> void:
 		g.data.camera = c
 		await frames(t, 2)
 		t.ok(d.cam.global_transform.is_finite(), "caméra " + DrivePc.CAMS[c])
+	# structure souple, puis ancien modèle
+	if SoftCar.available():
+		t.ok(d.pc.soft and d.sim is SoftCar, "structure souple active")
+		for k in DrivePc.PLAYS:
+			d.pc.play(k)
+			var n := 0
+			while n < 5000 and (d.pc.card == null if k != "presse" else d.sim.hurt.toit < 0.6): await t.process_frame; n += 1
+			var c: PackedFloat32Array = d.pc.wd.ecrasement(d.sim.id)
+			t.ok(d.car.global_transform.is_finite() and d.cam.global_transform.is_finite(), "%s : scène valide (%d images)" % [k, n])
+			if k == "mur50": t.ok(d.pc.worst * 3.6 > 48.0 and d.pc.worst * 3.6 < 68.0 and c[0] > 0.2 and c[0] < 0.7 and c[1] < 0.05, "mur à 50 : %d km/h perdus, %.2f m" % [d.pc.worst * 3.6, c[0]])
+			if k == "poteau": t.ok(c[0] > 0.5, "le poteau entre dans le nez : %.2f m" % c[0])
+			if k == "face": t.ok(d.pc.wd.ecrasement(d.pc.props[5].id)[0] > 0.2, "l'autre voiture est touchée aussi")
+			if k == "presse": t.ok(c[4] > 0.2, "toit écrasé de %.2f m" % c[4])
+		d.restart()
+		await frames(t, 2)
+		t.ok(Crash.total(d.sim) < 0.01 and d.pc.wd.ecrasement(d.sim.id)[0] < 0.01 and d.pc.wd.etat(d.sim.id).plastique < 0.1, "recommencer répare la structure")
+		# glissière du circuit : la voiture l'éventre ou glisse contre, sans passer au travers
+		g.go("drive", {"mode": "track"})
+		await frames(t, 3)
+		d = g.current
+		var far := 0.0
+		for r in [0.35, -0.35]:
+			d.restart()
+			d.sim.gear = 0
+			var i0: int = d.pc._near(((d.pc.sc.rails[40 if r > 0.0 else 41][0]) as Vector2))
+			d.pc.put(d.track.pts[i0], d.track.dirs[i0].angle() + r, 30.0)
+			for i in 480:
+				d.sim.step(1.0 / 240.0)
+				far = maxf(far, d.sim.pos.distance_to(d.track.pts[d.pc._near(d.sim.pos)]))
+			t.ok(d.sim.y > -0.5 and d.sim.y < 2.5, "glissière : hauteur %.2f m" % d.sim.y)
+		t.ok(far < 18.0 and far > 9.0, "glissière : écart de %.1f m" % far)
+		g.data.soft = false
+		g.go("drive", {"mode": "zone"})
+		await frames(t, 3)
+		d = g.current
+		t.ok(not d.pc.soft and not (d.sim is SoftCar), "l'ancien modèle reste disponible")
 	d.pc.test(50)
 	for i in 900:
 		await t.process_frame
@@ -51,6 +87,7 @@ func run(t) -> void:
 	car.body = 0.9
 	g.go("drive", {"mode": "zone", "own": car.uid})
 	await frames(t, 3)
+	g.data.soft = true
 	Crash.damage(g.current.sim, 14.0, Vector2(1.9, 0), Vector2(2, 0.8))
 	g.go("market", {})
 	await frames(t, 3)

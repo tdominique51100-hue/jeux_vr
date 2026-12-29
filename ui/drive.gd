@@ -80,15 +80,16 @@ func _rescue_any() -> void:
 	if mode == "track": _rescue()
 	elif mode == "zone":
 		for k in ["vx", "vy", "yaw_rate", "wf", "wr"]: sim.set(k, 0.0)
+		if pc.soft: pc.put(sim.pos, sim.yaw)
 		sim.gear = 1
 	else: restart()
 
 func _tree_lights() -> void: _tree()
 
 func restart() -> void:
-	if pc and car and sim and Crash.total(sim) > 0.0: rebuild_car()
+	if pc and not pc.soft and car and sim and Crash.total(sim) > 0.0: rebuild_car()
 	if veil: veil.queue_free(); veil = null
-	sim = CarSim.new(Game.build)
+	sim = pc.new_sim() if pc and pc.soft else CarSim.new(Game.build)
 	sim.ready_to_go()
 	sim.traction = Game.data.tc
 	sim.stability = Game.data.tc
@@ -114,7 +115,7 @@ func restart() -> void:
 		sim.pos = track.pts[0]
 		sim.yaw = track.dirs[0].angle()
 	if pc:
-		if mode == "zone": sim.pos = Vector2(-40, -10); sim.yaw = 0.0
+		if mode == "zone": sim.pos = Vector2(-60, -10); sim.yaw = 0.0
 		var o := Game.car_of((get_meta("args", {}) as Dictionary).get("own", ""))
 		if not o.is_empty():
 			for f in o.faults: if f.id != "distribution_rompue": sim.eng.add_fault(f.id, int(f.cyl), f.sev)
@@ -308,6 +309,21 @@ func _tree() -> void:
 func _lamps(n: int) -> void:
 	for i in lights.size(): lights[i].emission_energy_multiplier = 5.0 if (i < n and n < 4) or (n == 4 and i == 3) else 0.05
 
+## Volute de fumée : bruit fractal fondu vers les bords.
+static func _puff() -> ImageTexture:
+	var n := FastNoiseLite.new()
+	n.seed = 4
+	n.frequency = 0.022
+	n.fractal_octaves = 4
+	var im := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var r := Vector2(x - 63.5, y - 63.5).length() / 63.5
+			var k := n.get_noise_2d(x, y) * 0.5 + 0.5
+			var a := smoothstep(1.0, 0.15, r + (0.5 - k) * 0.9) * smoothstep(1.0, 0.75, r)
+			im.set_pixel(x, y, Color(1, 1, 1, a * 0.5).lerp(Color(0.8, 0.8, 0.8, a * 0.5), k))
+	return ImageTexture.create_from_image(im)
+
 func _make_fx() -> void:
 	smoke = CPUParticles3D.new()
 	smoke.amount = 40
@@ -340,7 +356,7 @@ func _make_fx() -> void:
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 0.4)); g.set_color(1, Color(1, 1, 1, 0))
 	gt.gradient = g
-	m.albedo_texture = gt
+	m.albedo_texture = gt if not pc else _puff()
 	q.material = m
 	smoke.mesh = q
 	var ramp := Gradient.new()
@@ -449,6 +465,7 @@ func _rescue() -> void:
 	sim.yaw = track.dirs[track.idx].angle()
 	cam_yaw = sim.yaw
 	for k in ["vx", "vy", "yaw_rate", "wf", "wr"]: sim.set(k, 0.0)
+	if pc and pc.soft: pc.put(sim.pos, sim.yaw)
 	sim.gear = 1
 	if not sim.eng.running and sim.eng.can_run() == "":
 		sim.eng.rpm = sim.eng.spec.idle
@@ -589,6 +606,7 @@ func _show(dt: float) -> void:
 	car.rotation.y = sim.yaw
 	var st := sim.steer * 0.55 / (1.0 + sim.vx * sim.vx * 0.0035)
 	car.animate(st, sim.wf, sim.wr, dt, clampf(sim.ax * 0.0035, -0.045, 0.045), clampf(sim.ay * 0.0045, -0.06, 0.06), sim.brake)
+	if pc and pc.soft: pc.show_soft()
 	cam_yaw = lerp_angle(cam_yaw, sim.yaw + clampf(sim.vy * 0.015, -0.2, 0.2), clampf(dt * 5.0, 0.0, 1.0))
 	var k := clampf(sim.vx / 60.0, 0.0, 1.0)
 	var d := Vector2.from_angle(cam_yaw)

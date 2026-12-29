@@ -1,0 +1,122 @@
+// Carrosserie souple : treillis de nœuds et de poutres élastoplastiques, suspension, pneus, contacts.
+// Repère Godot : y vers le haut, avant de la voiture vers -x, côté gauche vers +z. Unités SI.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace soft {
+typedef double R;
+struct V {
+	R x = 0, y = 0, z = 0;
+	V() {}
+	V(R a, R b, R c) : x(a), y(b), z(c) {}
+	V operator+(const V &o) const { return V(x + o.x, y + o.y, z + o.z); }
+	V operator-(const V &o) const { return V(x - o.x, y - o.y, z - o.z); }
+	V operator*(R k) const { return V(x * k, y * k, z * k); }
+	V operator-() const { return V(-x, -y, -z); }
+	void operator+=(const V &o) { x += o.x; y += o.y; z += o.z; }
+	void operator-=(const V &o) { x -= o.x; y -= o.y; z -= o.z; }
+	R dot(const V &o) const { return x * o.x + y * o.y + z * o.z; }
+	V cross(const V &o) const { return V(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x); }
+	R len2() const { return dot(*this); }
+	R len() const { return std::sqrt(len2()); }
+	V unit() const { R l = len(); return l > 1e-12 ? *this * (1.0 / l) : V(0, 1, 0); }
+	R &operator[](int i) { return i == 0 ? x : (i == 1 ? y : z); }
+	R operator[](int i) const { return i == 0 ? x : (i == 1 ? y : z); }
+};
+// Matrice par colonnes.
+struct M {
+	V c[3];
+	M() { c[0] = V(1, 0, 0); c[1] = V(0, 1, 0); c[2] = V(0, 0, 1); }
+	V operator*(const V &v) const { return c[0] * v.x + c[1] * v.y + c[2] * v.z; }
+	V t(const V &v) const { return V(c[0].dot(v), c[1].dot(v), c[2].dot(v)); }
+	M operator*(const M &o) const { M r; for (int i = 0; i < 3; i++) r.c[i] = *this * o.c[i]; return r; }
+};
+inline R clamp(R v, R a, R b) { return v < a ? a : (v > b ? b : v); }
+inline M rot(const V &w) {
+	R a = w.len();
+	M m;
+	if (a < 1e-12) return m;
+	V u = w * (1.0 / a);
+	R s = std::sin(a), c = std::cos(a);
+	for (int i = 0; i < 3; i++) { V e; e[i] = 1; m.c[i] = e * c + u.cross(e) * s + u * (u.dot(e) * (1 - c)); }
+	return m;
+}
+inline bool inverse(const M &a, M &o) {
+	V r0 = a.c[1].cross(a.c[2]), r1 = a.c[2].cross(a.c[0]), r2 = a.c[0].cross(a.c[1]);
+	R d = a.c[0].dot(r0);
+	if (std::fabs(d) < 1e-12) return false;
+	d = 1 / d;
+	o.c[0] = V(r0.x, r1.x, r2.x) * d; o.c[1] = V(r0.y, r1.y, r2.y) * d; o.c[2] = V(r0.z, r1.z, r2.z) * d;
+	return true;
+}
+
+struct Node { V p, v, f, q; R m = 0, im = 0, w = 0, strain = 0; };   // q : place au repos ; w : poids dans le repère de l'habitacle
+struct Beam { int a, b; R len0, len, k, d, fy; };
+struct Bind { int n[8]; R w[8]; };                                    // point lié aux huit nœuds de sa maille
+struct Point { Bind b; V p, v, f; };
+struct Box { M r; V c, h, v; R mu; bool on; };
+struct Hit { V p, n; R j = 0; int kind = 0; };
+
+struct Wheel {
+	Bind mount, inner;
+	V rest, p, v, axle, up, inner_dir;
+	R radius, width, m, k, c, travel, kt, mu, bar;
+	R w = 0, torque = 0, brake = 0, steer = 0, inertia = 1.3, spin = 0;
+	bool lock = false, front = false, off = false, contact = false;
+	V bend;                                                            // déformation durable du train, repère voiture
+	R fz = 0, slip = 0, alpha = 0, comp = 0, slope = 0, grip = 1;
+};
+struct Skin { std::vector<V> q, n; std::vector<Bind> b; std::vector<R> amp; };
+
+struct Body {
+	std::vector<Node> n;
+	std::vector<Beam> e;
+	std::vector<Point> pts;
+	std::vector<Wheel> w;
+	std::vector<Skin> skins;
+	std::vector<int> cell;                                             // maille -> premier indice dans cn, ou -1
+	std::vector<Bind> cn;
+	V lo, cs;
+	int nx = 0, ny = 0, nz = 0;
+	M rot;                                                             // repère de l'habitacle
+	V c, vel, om, acc, com0;
+	M iinv;
+	R mass = 0, drag = 0, down_f = 0, down_r = 0, extra_yaw = 0, brake_sum = 0;
+	bool sleep = false, prop = false;
+	R still = 0, dirty = 0, plastic = 0;
+	V push;                                                            // impulsion de choc du pas en cours
+	V push_p; R push_w = 0;
+	std::vector<Hit> hits;
+	std::vector<int> near_box;
+	V alo, ahi;
+	V local(const V &p) const { return rot.t(p - c); }
+};
+
+struct World {
+	std::vector<Body> b;
+	std::vector<Box> box;
+	R g = 9.81;
+	R sub = 1.0 / 2880.0;
+	R ground_mu = 1.0;
+	struct Pair { int a, b, i, j; };
+	std::vector<Pair> pairs;
+	int tick = 0;
+
+	int add(const std::vector<V> &verts, R mass, R front, R h, R x0, R x1, R cell, R strength);
+	Bind bind(const Body &o, V q) const;
+	void frame(Body &o, int iter) const;
+	void place(Body &o, const M &r, const V &p, const V &v);
+	void step(R dt);
+	void body(Body &o, R dt);                                          // un sous-pas d'une voiture, indépendant des autres
+	void touch_pairs(R dt);                                            // contacts entre voitures
+	int cores = 0;                                                     // 0 : selon la machine
+	void beams(Body &o, R dt);
+	void wheels(Body &o, R dt, V &torque);
+	void contacts(Body &o, R dt);
+	void broad();
+	bool hit_box(const Box &x, const V &p, R rad, V &n, R &pen) const;
+};
+} // namespace soft

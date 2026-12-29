@@ -1,18 +1,21 @@
-MÉCANO SIMULATEUR 2.0, ÉDITION PC
+MÉCANO SIMULATEUR 2.1, ÉDITION PC
 
-Décompresser MecanoSimulateur-1.zip et MecanoSimulateur-2.zip au même endroit,
-puis lancer MecanoSimulateur.exe. textures.pck doit se trouver à côté du .exe.
+Décompresser l'archive en entier, puis lancer MecanoSimulateur.exe.
+Les fichiers .pck et .dll doivent rester à côté du .exe.
 Windows peut afficher « Windows a protégé votre PC », car le jeu n'est pas signé :
 Informations complémentaires, puis Exécuter quand même.
 
 Il faut Windows 10 ou 11 en 64 bits et une carte graphique Vulkan ou Direct3D 12.
-Si l'image saccade : Réglages, baisser la qualité puis la résolution de rendu.
+Si l'image saccade : Réglages, baisser la qualité puis la résolution de rendu,
+puis couper la carrosserie souple si le processeur est ancien.
 
 ATELIER      ZQSD marcher, souris regarder, E utiliser, Échap revenir
 MOTEUR       Espace démarreur, flèche haut gaz, souris tourner, molette zoomer
 VIS          Tenir le clic sur une vis
 CONDUITE     Z/S gaz et frein, Q/D direction, Espace frein à main
              Maj/Ctrl rapports (boîte manuelle), C caméra, T ralenti, R redresser
-             Aire d'essais : 1, 2, 3 pour un crash-test à 50, 80 ou 120 km/h
+             Aire d'essais : 1, 2, 3 mur à 50, 80 ou 120 km/h, 4 poteau, 5 face-à-face,
+             6 tonneau, 7 tremplin, 8 chute de 12 m, 9 presse hydraulique.
+             Accélérer ou freiner rend la main.
 PARTOUT      F11 plein écran, F12 mode photo
 Une manette Xbox ou PlayStation fonctionne aussi.

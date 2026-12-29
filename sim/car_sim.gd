@@ -108,16 +108,8 @@ func advance(dt: float) -> void:
 		_acc -= DT
 		step(DT)
 
-func step(dt: float) -> void:
-	var g := 9.81
-	var wb := a + b
-	var df := 0.5 * 1.2 * vx * vx * build.wing * 1.1
-	_axf = lerpf(_axf, ax, dt * 9.0)
-	var tr := m * _axf * h / wb
-	var fzf := maxf(m * g * b / wb - tr + df * 0.35, 60.0)
-	var fzr := maxf(m * g * a / wb + tr + df * 0.65, 60.0)
-	var driven := wf if drv == "FWD" else (wr if drv == "RWD" else wf * 0.4 + wr * 0.6)
-
+## Moteur, embrayage et boîte sur un pas. driven : vitesse des roues motrices. Rend le couple aux essieux avant et arrière.
+func _drive(dt: float, driven: float) -> Vector2:
 	# --- moteur et transmission
 	var ratio := total_ratio()
 	shift_t = maxf(shift_t - dt, 0.0)
@@ -161,13 +153,6 @@ func step(dt: float) -> void:
 	if eng.spec.assist_kw > 0.0 and throttle > 0.3 and gear > 0:
 		assist = minf(eng.spec.assist_nm, eng.spec.assist_kw * 1000.0 / maxf(we, 30.0)) * throttle
 	var t_wheels := (tc + assist) * ratio * 0.92
-
-	# --- pneus
-	var delta := steer * 0.55 / (1.0 + maxf(vx, 0.0) * maxf(vx, 0.0) * 0.0035) + align * 0.07
-	var spd := maxf(absf(vx), 2.5)
-	var alf := atan2(vy + a * yaw_rate, spd) - delta * signf(vx + 0.001)
-	var alr := atan2(vy - b * yaw_rate, spd)
-	var muz := mu * surface * (1.0 - 0.25 * absf(align))
 	var tf := 0.0
 	var trr := 0.0
 	match drv:
@@ -178,6 +163,28 @@ func step(dt: float) -> void:
 			trr = t_wheels * 0.6
 			var visc := clampf((wf - wr) * 600.0, -1500.0, 1500.0)
 			tf -= visc; trr += visc
+	return Vector2(tf, trr)
+
+func step(dt: float) -> void:
+	var g := 9.81
+	var wb := a + b
+	var df := 0.5 * 1.2 * vx * vx * build.wing * 1.1
+	_axf = lerpf(_axf, ax, dt * 9.0)
+	var tr := m * _axf * h / wb
+	var fzf := maxf(m * g * b / wb - tr + df * 0.35, 60.0)
+	var fzr := maxf(m * g * a / wb + tr + df * 0.65, 60.0)
+	var driven := wf if drv == "FWD" else (wr if drv == "RWD" else wf * 0.4 + wr * 0.6)
+
+	var tq := _drive(dt, driven)
+
+	# --- pneus
+	var delta := steer * 0.55 / (1.0 + maxf(vx, 0.0) * maxf(vx, 0.0) * 0.0035) + align * 0.07
+	var spd := maxf(absf(vx), 2.5)
+	var alf := atan2(vy + a * yaw_rate, spd) - delta * signf(vx + 0.001)
+	var alr := atan2(vy - b * yaw_rate, spd)
+	var muz := mu * surface * (1.0 - 0.25 * absf(align))
+	var tf := tq.x
+	var trr := tq.y
 	var bk := brake if not launch_hold else 1.0
 	var brk := bk * m * g * 1.25 * radius
 	_eff_i = 0.0

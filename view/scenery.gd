@@ -4,6 +4,10 @@ extends RefCounted
 var world: Node3D
 var when := "jour"
 var boxes: Array = []       ## obstacles fixes : {c, a, h, r (demi-largeur d'écrasement)}
+var ramps: Array = []       ## boîtes inclinées de la physique souple : {t, h}
+var rails: Array = []       ## tronçons de glissière : [a, b] en plan
+var press: Node3D
+var soft := false
 var rng := RandomNumberGenerator.new()
 var _w := {}
 
@@ -79,15 +83,15 @@ func tufts(pts: Array) -> void:
 
 func block(c: Vector2, a: float, h: Vector2, height: float, m: Material, crush := 1.2) -> void:
 	Kit.add(world, Kit.box(Vector3(h.x * 2.0, height, h.y * 2.0), 0.02), m, to3(c, height * 0.5), Vector3(0, a, 0))
-	boxes.append({"c": c, "a": a, "h": h, "r": crush})
+	boxes.append({"c": c, "a": a, "h": h, "r": crush, "y": height})
 
 func barrier(c: Vector2, a: float) -> void:
 	Gfx.prop(world, "concrete_road_barrier", to3(c), a)
-	boxes.append({"c": c, "a": a, "h": Vector2(0.78, 0.32), "r": 0.8})
+	boxes.append({"c": c, "a": a, "h": Vector2(0.78, 0.32), "r": 0.8, "y": 0.83})
 
 func pole(c: Vector2, r := 0.16, height := 5.0) -> void:
 	Kit.add(world, Geo.cyl(r, height, 24), Gfx.flat(Color(0.75, 0.55, 0.05), 0.5, 0.3), to3(c, height * 0.5))
-	boxes.append({"c": c, "a": 0.0, "h": Vector2(r, r), "r": r})
+	boxes.append({"c": c, "a": 0.0, "h": Vector2(r, r), "r": r, "y": height})
 
 ## Objet mobile : il s'envole au passage de la voiture.
 func toy(id: String, c: Vector2, y: float, size: Vector3, kg: float, yaw := 0.0) -> RigidBody3D:
@@ -109,6 +113,48 @@ func toy(id: String, c: Vector2, y: float, size: Vector3, kg: float, yaw := 0.0)
 	b.sleeping = true
 	world.add_child(b)
 	return b
+
+## Rampe : c est le bas de la pente, a le sens de montée.
+func ramp(c: Vector2, a: float, length: float, width: float, height: float, m: Material) -> void:
+	var slope := atan2(height, length)
+	var hyp := length / cos(slope)
+	var th := 0.5
+	# repère : -x vers l'avant de la montée
+	var b := Basis(Vector3.UP, a) * Basis(Vector3(0, 0, 1), -slope)
+	var d := Vector2.from_angle(a)
+	var mid := to3(c + d * length * 0.5, height * 0.5) - b.y * th * 0.5
+	ramps.append({"t": Transform3D(b, mid), "h": Vector3(hyp, th, width) * 0.5})
+	var p := PrismMesh.new()
+	p.left_to_right = 0.0
+	p.size = Vector3(length, height, width)
+	Kit.add(world, p, m, to3(c + d * length * 0.5, height * 0.5), Vector3(0, a, 0))
+	for z: float in [-0.5, 0.5]:
+		var s := Kit.add(world, Kit.box(Vector3(hyp, 0.03, 0.12), 0.004), _paint(Color(0.92, 0.60, 0.03)), Vector3.ZERO)
+		s.transform = Transform3D(b, to3(c + d * length * 0.5, height * 0.5) + b.z * (width * z - 0.08 * signf(z)) + b.y * 0.012)
+
+## Terrain de cascade de la physique souple : tremplin, rampe à tonneau, ralentisseurs, presse hydraulique.
+func _stunts(con: Material, yel: Material) -> void:
+	var st := Gfx.mat("box_profile_metal_sheet", 0.6, Color(0.42, 0.44, 0.47), 0.7, 0.6)
+	ramp(Vector2(20, -84), 0.0, 13.0, 5.0, 2.1, st)
+	ramp(Vector2(76, -84), PI, 17.0, 7.0, 2.1, st)
+	ramp(Vector2(10, 40), 0.0, 8.0, 1.0, 1.35, st)
+	for k in 6:
+		var c := Vector2(-20.0 + k * 5.0, -10.0)
+		Kit.add(world, Kit.box(Vector3(0.7, 0.10, 6.0), 0.045), yel if k % 2 == 0 else Gfx.flat(Color(0.03, 0.03, 0.03), 0.6), to3(c, 0.03))
+		ramps.append({"t": Transform3D(Basis(Vector3(0, 0, 1), 0.22), to3(c - Vector2(0.16, 0), 0.0)), "h": Vector3(0.18, 0.075, 3.0)})
+		ramps.append({"t": Transform3D(Basis(Vector3(0, 0, 1), -0.22), to3(c + Vector2(0.16, 0), 0.0)), "h": Vector3(0.18, 0.075, 3.0)})
+	# presse : quatre colonnes et un plateau de fonte
+	var o := PRESS
+	for x: float in [-3.1, 3.1]:
+		for y: float in [-1.75, 1.75]: Kit.add(world, Geo.cyl(0.14, 4.6, 24), Gfx.flat(Color(0.75, 0.77, 0.80), 0.18, 0.95), to3(o + Vector2(x, y), 2.3))
+	Kit.add(world, Kit.box(Vector3(7.0, 0.5, 4.1), 0.06), yel, to3(o, 4.7))
+	press = Node3D.new()
+	world.add_child(press)
+	Kit.add(press, Kit.box(Vector3(5.8, 0.42, 3.0), 0.04), Gfx.flat(Color(0.20, 0.21, 0.23), 0.35, 0.8), Vector3(0, 0.21, 0))
+	Kit.add(press, Geo.cyl(0.32, 3.4, 32), Gfx.flat(Color(0.85, 0.87, 0.9), 0.12, 1.0), Vector3(0, 2.1, 0))
+	press.position = to3(o, 3.6)
+
+const PRESS := Vector2(-70, 62)
 
 func mast(c: Vector2, a: float) -> void:
 	Kit.add(world, Geo.cyl(0.16, 14.0, 16, 0.09), Gfx.flat(Color(0.5, 0.52, 0.55), 0.4, 0.8), to3(c, 7.0))
@@ -167,6 +213,7 @@ func track(t: Track, ribbon: Callable, billboards: Callable) -> void:
 					var nr := (to3(-na) * (r.y - q.y) + Vector3.UP * (q.x - r.x)).normalized()
 					for x in [0, 1, 2, 0, 2, 3]: st.set_normal(nr); st.add_vertex(v[x])
 				posts.append(to3(a + na * 0.06, 0.4))
+				rails.append([a, b])
 				if t.curvature(i) * sg < -0.011:
 					for q in 5: tyres.append(to3(a.lerp(b, q / 5.0) - na * 0.55, 0.0))
 			for q in 5:
@@ -298,6 +345,7 @@ func zone(billboards: Callable) -> void:
 	for r in 4: for k in 5 - r: toy("cardboard_box_01", Vector2(60, 10.6 + k * 0.62 + r * 0.31), r * 0.34, Vector3(0.39, 0.33, 0.52), 2.0)
 	for r in 3: for k in 4 - r: toy("Barrel_01", Vector2(86, -13.0 + k * 0.72 + r * 0.36), r * 0.89, Vector3(0.58, 0.88, 0.58), 14.0)
 	for r in 3: for k in 4: toy("wooden_crate_02", Vector2(30, -20.0 + k * 0.62), r * 0.49, Vector3(0.53, 0.49, 1.17), 9.0, PI / 2)
+	if soft: _stunts(con, yel)
 	# clôture et éclairage
 	for k in 9:
 		mast(Vector2(-110 + k * 50.0, 146), -PI / 2)

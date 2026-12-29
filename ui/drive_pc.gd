@@ -27,6 +27,16 @@ var tv := Vector3.ZERO
 var _cool := 0.0
 var _auto := 0.0             ## crash-test en cours : vitesse tenue
 var worst := 0.0
+var soft := false           ## structure souple active
+var wd: RefCounted          ## MondeSouple
+var view: SoftView
+var me: SoftCar
+var props: Array = []        ## figurants : {car, view, id, home}
+var _press := -1
+var _press_y := 3.6
+var _press_on := false
+var _film := false
+var card: Control            ## rapport de choc
 
 func _init(s: Control) -> void: d = s
 
@@ -34,6 +44,8 @@ func build() -> void:
 	var when: String = Game.data.when if WHEN.has(Game.data.when) else "jour"
 	Gfx.outdoor(d.world, when)
 	sc = Scenery.new(d.world, when)
+	soft = d.mode in ["track", "zone"] and Game.data.soft and SoftCar.available()
+	sc.soft = soft
 	match d.mode:
 		"track": sc.track(d.track, d._ribbon, d._trees)
 		"zone": sc.zone(d._trees)
@@ -45,7 +57,8 @@ func ready_car() -> void:
 	var s: Vector3 = Game.build.car().size
 	half = Vector2(s.x * 0.5, s.y * 0.5)
 	crush = Vector2.ZERO
-	dmg = Damage.new(d.car)
+	if soft: _soft_world()
+	else: dmg = Damage.new(d.car)
 	if d.mode == "zone":
 		body = AnimatableBody3D.new()
 		body.sync_to_physics = false
@@ -172,7 +185,8 @@ func hud() -> void:
 	cluster.red = s.redline + Game.build.tune.rev
 	cluster.top = ceilf(cluster.red * 1.1 / 1000.0) * 1000.0
 	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   T ralenti   R redresser   F12 photo"
-	if d.mode == "zone": t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
+	if d.mode == "zone" and not soft: t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
+	if d.mode == "zone" and soft: _menu()
 	Pc.hint(d, t).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d.lbl_info.offset_top += 74; d.lbl_info.offset_bottom += 74
 	for q in d.pads.values(): q.hide()
@@ -182,6 +196,7 @@ func restart() -> void:
 	worst = 0.0
 	_auto = 0.0
 	d.sim.surface = grip()
+	if soft: _soft_restart()
 
 func grip() -> float: return 0.70 if sc.wet() else 1.0
 
@@ -194,6 +209,9 @@ func drive_zone(dt: float, gas: float, brk: float) -> void:
 	var s: CarSim = d.sim
 	steer(dt)
 	s.throttle = gas; s.brake = brk
+	if _film:
+		s.throttle = 0.0; s.brake = 0.0; s.steer = 0.0
+	if soft: _machines(dt)
 	if _auto > 0.0:
 		s.throttle = 0.0; s.brake = 0.0; s.steer = 0.0
 		s.vx = _auto; s.vy = 0.0; s.yaw_rate = 0.0
@@ -227,6 +245,7 @@ func reverse(gas: float, brk: float) -> void:
 func collide(dt: float) -> void:
 	_cool = maxf(_cool - dt, 0.0)
 	var s: CarSim = d.sim
+	if soft: _soft_hits(); return
 	for b in sc.boxes:
 		var o := Crash.overlap(s.pos + Vector2((crush.y - crush.x) * 0.5, 0).rotated(s.yaw), s.yaw, half - Vector2((crush.x + crush.y) * 0.5, 0), b.c, b.a, b.h)
 		if not o.is_empty(): _hit(o.n, o.p, o.depth, b.r)
@@ -301,6 +320,7 @@ func _exit_tree() -> void:
 		Game.save()
 
 func test(kmh: float) -> void:
+	if soft: play("mur%d" % kmh); return
 	d.restart()
 	d.rebuild_car()
 	var s: CarSim = d.sim
@@ -339,6 +359,12 @@ func input(e: InputEvent) -> void:
 			KEY_1, KEY_KP_1: test(50)
 			KEY_2, KEY_KP_2: test(80)
 			KEY_3, KEY_KP_3: test(120)
+			KEY_4, KEY_KP_4: play("poteau")
+			KEY_5, KEY_KP_5: play("face")
+			KEY_6, KEY_KP_6: play("tonneau")
+			KEY_7, KEY_KP_7: play("tremplin")
+			KEY_8, KEY_KP_8: play("chute")
+			KEY_9, KEY_KP_9: play("presse")
 
 func _shift(by: int) -> void:
 	if not Game.data.auto: d.sim.shift(clampi(d.sim.gear + by, 1, 9))
@@ -353,7 +379,8 @@ func _physics_process(_dt: float) -> void:
 
 func show(dt: float) -> void:
 	var s: CarSim = d.sim
-	dmg.update()
+	if dmg: dmg.update()
+	var h: float = s.y if soft else 0.0
 	shake = lerpf(shake, 0.0, clampf(dt * 5.0, 0.0, 1.0))
 	if Input.get_mouse_button_mask() == 0 and s.vx > 3.0: look = look.lerp(Vector2.ZERO, clampf(dt * 2.0, 0.0, 1.0))
 	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
@@ -368,28 +395,28 @@ func show(dt: float) -> void:
 	match int(Game.data.camera):
 		0:
 			var f := Vector2.from_angle(d.cam_yaw + look.x)
-			var at := Scenery.to3(s.pos - f * (5.3 + v * 0.9), 1.65 + look.y * 2.0)
-			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 2.6, 0.80))
+			var at := Scenery.to3(s.pos - f * (5.3 + v * 0.9), 1.65 + look.y * 2.0 + maxf(h, 0.0))
+			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 2.6, 0.80 + h))
 			cam.fov = 56.0 + v * 20.0
 		1: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.06 + look.y), Vector3(-half.x * 0.42, sz.z * 0.80, 0)), jit, 68.0 + v * 12.0)
 		2: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.05 + look.y), Vector3(half.x * 0.09, sz.z * 0.83, half.y * 0.42)), jit * 0.6, 70.0)
 		3: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + 0.30 + look.x) * Basis(Vector3.RIGHT, -0.10 + look.y), Vector3(half.x * 0.05, 0.55, half.y + 0.55)), jit, 62.0)
 		4:
-			var me := Scenery.to3(s.pos, 0.6)
+			var me := Scenery.to3(s.pos, 0.6 + h)
 			if tv == Vector3.ZERO or tv.distance_to(me) > 75.0:
 				var f := Vector2.from_angle(s.yaw)
 				tv = Scenery.to3(s.pos + f * 45.0 + f.orthogonal() * (9.5 if randf() < 0.5 else -9.5), randf_range(1.0, 4.5))
 			cam.look_at_from_position(tv, me)
 			cam.fov = clampf(rad_to_deg(2.0 * atan(4.2 / maxf(tv.distance_to(me), 4.0))), 7.0, 65.0)
 		_:
-			var me := Scenery.to3(s.pos, 0.7)
+			var me := Scenery.to3(s.pos, 0.7 + h)
 			var dir := Vector3(sin(free[0]) * cos(free[1]), sin(free[1]), cos(free[0]) * cos(free[1]))
 			var at: Vector3 = me + dir * free[2]
 			# un obstacle entre la voiture et l'œil : la caméra passe devant
 			var q := PhysicsRayQueryParameters3D.create(me, at)
 			if body: q.exclude = [body.get_rid()]
-			var h := (d.world as Node3D).get_world_3d().direct_space_state.intersect_ray(q)
-			if h and h.collider is StaticBody3D: at = me + dir * maxf(me.distance_to(h.position) - 0.25, 1.2)
+			var hit := (d.world as Node3D).get_world_3d().direct_space_state.intersect_ray(q)
+			if hit and hit.collider is StaticBody3D: at = me + dir * maxf(me.distance_to(hit.position) - 0.25, 1.2)
 			cam.look_at_from_position(at + jit, me)
 			cam.fov = 45.0
 	if rain: rain.position = cam.position + Vector3(0, 6.5, 0) + Scenery.to3(Vector2.from_angle(s.yaw) * s.vx * 0.35)
@@ -400,6 +427,224 @@ func _mount(cam: Camera3D, t: Transform3D, jit: Vector3, fov: float) -> void:
 	cam.global_transform = Transform3D(t.basis.orthonormalized(), t.origin + jit * 0.5)
 	cam.fov = fov
 
+# --- structure souple
+
+func _box(t: Transform3D, h: Vector3, mu := 0.35) -> int: return wd.boite(t, h, mu)
+
+func _soft_world() -> void:
+	wd = SoftCar.new_world()
+	for b in sc.boxes:
+		var y: float = b.get("y", 2.0)
+		_box(Transform3D(Basis(Vector3.UP, b.a), Scenery.to3(b.c, y * 0.5)), Vector3(b.h.x, y * 0.5, b.h.y))
+	for r in sc.ramps: _box(r.t, r.h, 0.8)
+	for r in sc.rails:
+		var a: Vector2 = r[0]
+		var b: Vector2 = r[1]
+		var out: Vector2 = (b - a).orthogonal().normalized()
+		var mid := (a + b) * 0.5
+		# l'épaisseur part vers l'extérieur de la piste
+		if (d.track.pts[_near(mid)] - mid).dot(out) > 0.0: out = -out
+		_box(Transform3D(Basis(Vector3.UP, (b - a).angle()), Scenery.to3(mid + out * 0.22, 0.41)), Vector3(a.distance_to(b) * 0.5 + 0.05, 0.42, 0.24), 0.22)
+	if sc.press:
+		_press = _box(Transform3D(Basis(), sc.press.position + Vector3(0, 0.5, 0)), Vector3(2.9, 0.5, 1.5), 0.6)
+	me = SoftCar.new(Game.build)
+	me.attach(wd, SoftView.vertices(d.car), SoftView.hubs(d.car))
+	view = SoftView.new(d.car, wd, me.id)
+	if d.mode == "zone":
+		for p in [["break", Vector2(96, 34), 1.35], ["cita", Vector2(99, 34.2), 1.42], ["berline", Vector2(102.2, 34), 1.30], ["compacte", Vector2(46, -84), 1.57], ["electrique", Vector2(42.6, -84), 1.57], ["berline", Vector2(170, 70), PI]]: _prop(p[0], p[1], p[2])
+
+func _near(p: Vector2) -> int:
+	var bi := 0
+	var bd := INF
+	for i in d.track.pts.size():
+		var q: float = p.distance_squared_to(d.track.pts[i])
+		if q < bd: bd = q; bi = i
+	return bi
+
+func _prop(cid: String, p: Vector2, yaw: float) -> void:
+	var b := Build.new()
+	b.car_id = cid
+	b.engine_id = CarDB.C[cid].engine
+	b.paint = ["7a7d80", "a31515", "e8e6df", "1b3a5c", "2c2f33", "c98a12"][props.size() % 6]
+	var c := CarView.new()
+	d.world.add_child(c)
+	c.setup(b)
+	c.wear(0.55, 0.4, props.size() + 3)
+	var s := SoftCar.new(b)
+	s.attach(wd, SoftView.vertices(c), SoftView.hubs(c), true)
+	var o := {"car": c, "view": SoftView.new(c, wd, s.id), "id": s.id, "home": Transform3D(Basis(Vector3.UP, yaw), Scenery.to3(p))}
+	props.append(o)
+	_home(o)
+
+func _home(o: Dictionary) -> void:
+	wd.repare(o.id)
+	wd.place(o.id, o.home, Vector3.ZERO)
+	wd.dort(o.id, true)
+	o.view.mend()
+
+func new_sim() -> SoftCar:
+	# le moteur repart à neuf, la structure est réparée sans être recréée
+	var s := SoftCar.new(Game.build)
+	s.world = wd
+	s.id = me.id
+	me = s
+	return s
+
+func _soft_restart() -> void:
+	if card: card.queue_free(); card = null
+	me.repair()
+	view.mend()
+	for o in props: _home(o)
+	_film = false
+	_slow(false)
+	_press_on = false
+	_press_y = 3.6
+	put(me.pos, me.yaw)
+
+## Pose la voiture sur ses roues, à l'arrêt ou lancée.
+func put(p: Vector2, yaw: float, v := 0.0, y := 0.0, b := Basis()) -> void:
+	me.yaw = yaw
+	var f := Vector2.from_angle(yaw) * v
+	me.place(Transform3D(Basis(Vector3.UP, yaw) * b, Scenery.to3(p, y)), Vector3(-f.x, 0, f.y))
+	d.cam_yaw = yaw
+
+func show_soft() -> void:
+	view.update()
+	for o in props:
+		if not wd.etat(o.id).dort or o.get("fresh", true): o.view.update(); o.fresh = false
+
+const PLAYS := {"mur50": ["1", "Mur 50"], "mur80": ["2", "Mur 80"], "mur120": ["3", "Mur 120"], "poteau": ["4", "Poteau"], "face": ["5", "Face-à-face"], "tonneau": ["6", "Tonneau"], "tremplin": ["7", "Tremplin"], "chute": ["8", "Chute 12 m"], "presse": ["9", "Presse"]}
+
+func _menu() -> void:
+	var h := UI.hbox(6)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d.add_child(UI.place(h, [0, 0, 1, 0], [24, 116, -24, 156]))
+	d.set_meta("toast_y", 172.0)
+	for k in PLAYS:
+		var b := UI.button("%s  %s" % PLAYS[k], play.bind(k), false, 38)
+		b.focus_mode = Control.FOCUS_NONE
+		h.add_child(b)
+	UI.solid(h)
+
+## Scénarios : la voiture part toute seule, le ralenti s'enclenche au moment du choc.
+func play(what: String) -> void:
+	d.restart()
+	me.gear = 0
+	_film = true
+	Game.data.camera = 5
+	free = [0.15, 0.17, 6.3]
+	match what:
+		"poteau": put(Vector2(126, -22) - Vector2(80 / 3.6 * 1.5, 0), 0.0, 80 / 3.6)
+		"tonneau":
+			free = [0.9, 0.22, 8.5]
+			put(Vector2(-12, 39.15), 0.0, 85 / 3.6)
+		"tremplin":
+			free = [0.35, 0.10, 9.0]
+			put(Vector2(-14, -84), 0.0, 78 / 3.6)
+		"chute":
+			free = [0.4, 0.12, 8.0]
+			put(Vector2(0, -20), 0.0, 0.0, 12.0, Basis(Vector3(0, 0, 1), 0.55))
+		"presse":
+			free = [0.5, 0.22, 7.5]
+			put(Scenery.PRESS, 0.0)
+			_press_on = true
+		"face":
+			var o: Dictionary = props[5]
+			var v := 60 / 3.6
+			put(Vector2(40, 74) - Vector2(v * 1.5, 0.35), 0.0, v)
+			wd.repare(o.id)
+			wd.place(o.id, Transform3D(Basis(Vector3.UP, PI), Scenery.to3(Vector2(44, 74.35) + Vector2(v * 1.5, 0))), Vector3(v, 0, 0))
+		_:
+			var v := float(what.trim_prefix("mur")) / 3.6
+			put(Vector2(128.8 - half.x - v * 1.5, 0), 0.0, v)
+	if what != "presse": _slow_at = {"chute": 1.35, "tonneau": 1.0, "tremplin": 2.05}.get(what, 1.32)
+
+var _slow_at := -1.0
+
+## Rapport affiché après un choc sérieux.
+func _report(r: Dictionary) -> void:
+	if card: card.queue_free()
+	var c: PackedFloat32Array = wd.ecrasement(me.id)
+	var side := 0
+	for i in 5: if c[i] > c[side]: side = i
+	var lost := me.lost.count(true)
+	var rows := [["Vitesse d'impact", "%d km/h" % ((r.v0 as Vector3).length() * 3.6)], ["Variation de vitesse", "%d km/h" % (r.dv * 3.6)], ["Décélération maximale", "%d g" % r.g], ["Durée du choc", "%d ms" % (r.len * 1000.0)],
+		["Énergie absorbée", "%d kJ" % r.kj], ["Enfoncement %s" % ["avant", "arrière", "gauche", "droit", "du toit"][side], "%d cm" % (c[side] * 100.0)]]
+	if lost > 0: rows.append(["Roues arrachées", str(lost)])
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.box(Color(0.03, 0.035, 0.045, 0.90), 10, Color(1, 1, 1, 0.10), 16))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := UI.vbox(6)
+	p.add_child(v)
+	v.add_child(UI.label("Rapport de choc", 24, UI.ACC))
+	for x in rows:
+		var h := UI.hbox(18)
+		var l := UI.label(x[0], 19, UI.DIM)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		h.add_child(UI.label(x[1], 20, UI.TXT))
+		v.add_child(h)
+	d.add_child(UI.place(p, [0, 0, 0, 0], [24, 172, 380, 172]))
+	card = p
+
+func _machines(dt: float) -> void:
+	if _slow_at > 0.0:
+		_slow_at -= dt
+		if _slow_at <= 0.0: _slow(true)
+	if _film and (Keys.gas() > 0.1 or Keys.brake() > 0.1):
+		# le joueur reprend la main
+		_film = false
+		_slow(false)
+		if me.gear == 0: me.gear = 1
+	if sc.press == null: return
+	var v := 0.0
+	if _press_on and _press_y > 0.55: v = -0.32
+	elif not _press_on and _press_y < 3.6: v = 0.6
+	_press_y = clampf(_press_y + v * dt, 0.5, 3.6)
+	if _press_on and _press_y <= 0.56: _press_on = false
+	sc.press.position.y = _press_y
+	wd.bouge_boite(_press, Transform3D(Basis(), sc.press.position + Vector3(0, 0.5, 0)), Vector3(0, v, 0))
+
+func _soft_hits() -> void:
+	var s := me
+	if not s.rec.is_empty():
+		worst = maxf(worst, s.rec.dv)
+		if s.rec.done and not s.rec.has("shown"):
+			s.rec.shown = true
+			if s.rec.dv > 4.0: _report(s.rec)
+	var dv := 0.0
+	var at := Vector3.ZERO
+	for h in s.hits:
+		dv += h.dv
+		at += h.p * h.dv
+	s.hits.clear()
+	if dv > 0.4:
+		at /= dv
+		shake = minf(shake + dv * 0.03, 0.35)
+		if _cool <= 0.0:
+			_cool = 0.10
+			snd_hit.volume_db = clampf(-24.0 + dv * 5.0, -24.0, 3.0)
+			snd_hit.pitch_scale = clampf(1.35 - dv * 0.06, 0.7, 1.4) * randf_range(0.94, 1.06)
+			snd_hit.play()
+			sparks.position = at; sparks.restart()
+			if dv > 1.4: bits.position = at; bits.restart()
+	for o in props: wd.chocs(o.id)
+	# dégâts lus dans la structure elle-même
+	var c: PackedFloat32Array = wd.ecrasement(s.id)
+	crush = Vector2(c[0], c[1])
+	var i := 0
+	for k in ["avant", "arriere", "gauche", "droite"]:
+		var now := clampf(c[i] / (0.55 if i < 2 else 0.30), 0.0, 1.0)
+		if now > s.hurt[k] + 0.04:
+			s.hurt[k] = now
+			Crash.effects(s, k)
+		i += 1
+	s.hurt.toit = maxf(s.hurt.toit, clampf(c[4] / 0.40, 0.0, 1.0))
+	if maxf(maxf(c[0], c[1]) * 0.6, maxf(maxf(c[2], c[3]), c[4]) * 1.6) > 0.14: view.crack()
+	for o in props:
+		var q: Dictionary = wd.etat(o.id)
+		if not q.dort and q.plastique > 45.0: o.view.crack()
+
 ## Dépose de gomme sous chaque roue qui glisse.
 func _skids() -> void:
 	var s: CarSim = d.sim
@@ -409,6 +654,7 @@ func _skids() -> void:
 		var front := i < 2
 		var p: Vector2 = s.pos + Vector2(s.a if front else -s.b, half.y * (0.84 if i % 2 == 0 else -0.84)).rotated(s.yaw)
 		var old: Vector2 = _skp[i]
+		if soft and not wd.roue_etat(me.id, i).contact: _skp[i] = Vector2.INF; continue
 		if not (ff if front else rr) or s.surface < 0.6 or absf(s.vx) < 0.8: _skp[i] = Vector2.INF; continue
 		if old == Vector2.INF: _skp[i] = p; continue
 		var g := p - old

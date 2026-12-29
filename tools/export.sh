@@ -11,9 +11,9 @@ pc)
   godot --headless --path . --export-release Windows build/pc/MecanoSimulateur.exe
   godot --headless --path . --export-pack Textures build/pc/textures.pck
   cp docs/LISEZMOI.txt build/pc/
-  rm -rf build/zip build/MecanoSimulateur-[12].zip; mkdir -p build/zip/MecanoSimulateur
+  rm -rf build/zip build/MecanoSimulateur*.zip; mkdir -p build/zip/MecanoSimulateur
   ln build/pc/* build/zip/MecanoSimulateur/
-  (cd build/zip && zip -q -9 ../MecanoSimulateur-1.zip MecanoSimulateur/MecanoSimulateur.* MecanoSimulateur/LISEZMOI.txt && zip -q -9 ../MecanoSimulateur-2.zip MecanoSimulateur/textures.pck)
+  (cd build/zip && zip -q -6 ../MecanoSimulateur-Windows.zip MecanoSimulateur/*)
   rm -r build/zip ;;
 android)
   T=$(mktemp -d)

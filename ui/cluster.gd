@@ -73,6 +73,7 @@ func _draw() -> void:
 	draw_style_box(UI.box(dc.call(sim.hurt.arriere), 9), Rect2(o + Vector2(-20, 26), Vector2(40, 26)))
 	draw_style_box(UI.box(dc.call(sim.hurt.gauche), 3), Rect2(o + Vector2(-20, -20), Vector2(9, 44)))
 	draw_style_box(UI.box(dc.call(sim.hurt.droite), 3), Rect2(o + Vector2(11, -20), Vector2(9, 44)))
+	if sim.hurt.has("toit"): draw_style_box(UI.box(dc.call(sim.hurt.toit), 4), Rect2(o + Vector2(-6, -14), Vector2(14, 32)))
 	for i in 4:
 		var s := absf(sim.slip_f if i < 2 else sim.slip_r)
 		draw_style_box(UI.box(Color(0.25, 0.75, 0.42).lerp(UI.BAD, clampf(s * 4.0 - 0.3, 0.0, 1.0)), 3), Rect2(o + Vector2(-34 if i % 2 == 0 else 24, -46 if i < 2 else 26), Vector2(10, 24)))

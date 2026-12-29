@@ -37,6 +37,7 @@ func _pc(v: VBoxContainer, d: Dictionary) -> void:
 	v.add_child(UI.toggle("Plein écran (F11)", d.fullscreen, func(on): d.fullscreen = on; Game.apply_settings()))
 	v.add_child(UI.toggle("Synchronisation verticale", d.vsync, func(on): d.vsync = on; Game.apply_settings()))
 	v.add_child(UI.toggle("Démontage boulon par boulon", d.real_bolts, func(on): d.real_bolts = on))
+	if SoftCar.available(): v.add_child(UI.toggle("Carrosserie souple en conduite (plus de calcul)", d.soft, func(on): d.soft = on))
 
 func back() -> void:
 	Game.save()

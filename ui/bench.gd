@@ -123,6 +123,16 @@ func load_engine(id: String) -> void:
 	ev.floor_y = -0.86
 	stand = Kit.stand(world, ev, 0.86)
 	smoke.position = Vector3(ev.length * 0.5 + 0.35, 0.80, 0.25)
+	if Game.pc() and not ev.line_starts.is_empty():
+		# ligne d'échappement du modèle, posée sur deux tréteaux ; la fumée sort au bout
+		ev.add_line()
+		var a: Vector3 = ev.line_starts[0]
+		var ly := 0.86 - ev._r * 1.3 - 0.15
+		smoke.position = Vector3(a.x + (0.95 if ev.look.line == "moto" else (1.40 if ev.look.line == "lateral" else 2.10)), ly, 0.2)
+		for x: float in ([0.55] if ev.look.line == "moto" else [0.55, 1.62]):
+			Kit.add(stand, Kit.box(Vector3(0.05, 0.05, 0.86), 0.006), Kit.mat("rouge"), Vector3(a.x + x, ly - 0.115, 0))
+			for e: float in [-1.0, 1.0]:
+				for q: float in [-1.0, 1.0]: Kit.add(stand, Kit.box(Vector3(0.028, ly - 0.10, 0.028), 0.004), Kit.mat("rouge"), Vector3(a.x + x + q * 0.09, (ly - 0.13) * 0.5, e * 0.36), Vector3(0, 0, q * 0.17))
 	cam.target = Vector3(-0.05, 0.98, 0)
 	cam.dist = 1.75 + ev.length * 0.75
 	cam.shift_x = 0.13

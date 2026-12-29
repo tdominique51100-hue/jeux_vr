@@ -23,6 +23,9 @@ var _fire := PackedFloat32Array()
 var _last_hl := ""
 var _rotors: Array = []
 var length := 0.5
+var look := {}              ## aspect propre au modèle (EngineLook)
+var line_starts: Array = []
+var alt_at := Vector3.ZERO
 var deck := 0.2
 
 var _mats := {}
@@ -44,6 +47,7 @@ var _ao_box := AABB()
 
 func setup(s: EngineSpec, bake := false) -> void:
 	spec = s
+	look = EngineLook.of(s.id)
 	screws.clear()
 	for c in get_children(): c.free()
 	Geo.trim_cache()
@@ -151,19 +155,8 @@ func _m(n: String) -> Material:
 	return _mats[n]
 
 func _body_mat() -> String:
+	if look.get("block", "") != "": return look.block
 	return "fonte" if spec.mass / maxf(spec.cc, 1.0) > 0.075 or spec.maker in ["Cummins"] else "alu"
-
-func _cover_mat() -> String:
-	match spec.maker:
-		"Honda": return "rouge" if spec.id != "h_b16" else "noir_craquele"
-		"Ferrari", "Alfa Romeo": return "rouge" if spec.id != "a_bus" else "alu_brut"
-		"Subaru", "Mitsubishi": return "rouge" if spec.id == "i_4g63" else "noir_craquele"
-		"Dodge": return "orange" if spec.id == "d_hel" else "rouge"
-		"Ford-Cosworth", "Lancia": return "rouge"
-		"Ford": return "bleu"
-		"Volkswagen", "Peugeot", "PSA-BMW": return "noir_craquele"
-		"Nissan": return "noir_craquele" if spec.id != "n_vr38" else "rouge"
-	return "alu_brut"
 
 ## Pose un maillage dans le repère d'un banc de cylindres.
 func _on(n: Node3D, mesh: Mesh, m: String, bas: Basis, pos: Vector3, rot := Vector3.ZERO, shell := false) -> MeshInstance3D:
@@ -241,9 +234,6 @@ func _build_piston() -> void:
 	var injs := _part("injecteurs", Vector3(0, 0.45, -0.25)) if _has("injecteurs") else null
 	var runners: Array = []
 	var dual := s.valvetrain == "DACT"
-	var iron := s.is_boosted() and s.induction != "compresseur"
-	var sporty := s.maker in ["Ferrari", "Honda", "BMW-McLaren", "Lexus", "Porsche", "Lamborghini", "Bugatti"] or s.hp > 300
-	var ex_mat := "rouille" if (s.year0 < 2000 and not sporty) or (iron and not sporty) else "inox"
 	for bk in nb:
 		var bas := _bank[bk].transform.basis
 		var side := 1.0 if bk == 0 else -1.0
@@ -252,7 +242,7 @@ func _build_piston() -> void:
 		if gasket and pitch > bore: _on(gasket, Geo.deck(length * 1.004, wide * 1.03, _bores(x0, pitch, per, bk), bore * 0.515, 0.0032, 0.0032, true), "acier", bas, Vector3(0, deck + 0.0032, 0))
 		elif gasket: _on(gasket, Geo.extr(_scallop(wide * 1.03, length * 1.004, x0, pitch, per, 0.06), 0.0032, 0.0006, 1), "acier", bas, Vector3(0, deck + 0.0016, 0), UPRIGHT)
 		_head(head, bas, wide, head_h, per, x0, pitch, bore, out_z)
-		_cover(cover, bas, bk, wide, head_h, per, x0, pitch, dual)
+		EngineSkin.cover(self, cover, bas, bk, wide, head_h, per, x0, pitch)
 		# arbres à cames
 		for sg: float in ([-1.0, 1.0] if dual else [0.0]):
 			if s.valvetrain == "Culbuté": continue
@@ -294,29 +284,15 @@ func _build_piston() -> void:
 			var port_e := bas * Vector3(x, deck + head_h * 0.4, out_z * wide * 0.565)
 			runners.append([port_i, bas, bk, x, out_z])
 			var rad := clampf(bore * 0.21, 0.014, 0.026)
-			_flange(exh, port_e, bas, out_z, rad)
-			var o1 := port_e + bas * Vector3(0, -0.004, out_z * 0.05)
-			if iron:
-				var l := bas * Vector3(lerpf(x, 0.0, 0.0), deck + head_h * 0.4 - 0.022, out_z * (wide * 0.565 + 0.066))
-				log_pts.append(l)
-				Kit.add(exh, Geo.tube([port_e, o1, l], [rad * 1.05, rad * 1.0, rad * 1.1], 12), _m(ex_mat))
-			else:
-				var colx := lerpf(x, length * 0.12, 0.70)
-				var fan_ := (float(k) / maxi(per - 1, 1) - 0.5) * rad * 2.0
-				var end := Vector3(colx + rad, port_e.y - (0.17 if nb == 1 else 0.10), port_e.z + out_z * ((0.085 if nb == 1 else 0.045) + fan_ * 0.6))
-				if s.layout == "F": end = Vector3(colx, port_e.y - 0.13, port_e.z - out_z * 0.05)
-				var dn := bas * Vector3(0, -0.12, out_z * 0.10)
-				Kit.add(exh, Geo.tube([port_e, o1, (o1 + end) * 0.5 + dn * 0.25, end], rad, 12), _m(ex_mat))
-				# cordon de soudure au ras de la bride
-				var w := Kit.add(exh, Geo.torus(rad, 0.0022, 18, 6), _m("acier"))
-				w.transform = Transform3D(Pieces.axis(bas * Vector3(0, 0, out_z)), port_e + bas * Vector3(0, 0, out_z * 0.010))
-				log_pts.append(end)
-		_collect(exh, log_pts, bas, out_z, clampf(bore * 0.21, 0.014, 0.026), ex_mat, iron, nb)
+			if look.exh != "integre": _flange(exh, port_e, bas, out_z, rad)
+			log_pts.append(port_e)
+		EngineSkin.manifold(self, exh, log_pts, bas, out_z, clampf(bore * 0.21, 0.014, 0.026), nb)
 	var sidez := wide * 0.54 + 0.19
 	_build_intake(intake, injs, runners, nb, wide, head_h)
 	if s.is_boosted(): _build_boost(nb, wide, head_h, sidez)
 	_accessories(nb, wide, head_h, cw)
-	_top_cover(cache, nb, wide, head_h)
+	EngineSkin.cap(self, cache, nb, wide, head_h)
+	if s.cooling == "air": EngineSkin.blower(self, self, head_h)
 	_loom(nb, wide, head_h)
 
 ## Bas moteur : carter nervuré, chapeau de volant et supports.
@@ -444,56 +420,6 @@ func _head(n: Node3D, bas: Basis, wide: float, hh: float, per: int, x0: float, p
 	_on(n, Geo.extr(Geo.fillet([Vector3(-0.012, 0, 0.002), Vector3(0.012, 0, 0.002), Vector3(0.014, 0.05, 0.012), Vector3(-0.014, 0.05, 0.012)], 4), 0.005, 0.001), "zinc", bas, Vector3(length * 0.5 + 0.004, y + hh * 0.75, w * 0.6 * out_z))
 	_on(n, Geo.lathe(Pieces.P([0, 0, 0.009, 0, 0.009, 0.006, 0.006, 0.007, 0.006, 0.024, 0, 0.024]), 6), "or", bas, Vector3(-length * 0.44, y + hh * 0.5, -w * 1.08 * out_z), Vector3(-PI / 2 * out_z, 0, 0))
 
-func _cover(n: Node3D, bas: Basis, bk: int, wide: float, head_h: float, per: int, x0: float, pitch: float, dual: bool) -> void:
-	var s := spec
-	var y := deck + head_h + 0.003
-	var w := wide * 0.5
-	var cm := _cover_mat()
-	var modern := s.year0 >= 2002 and not s.maker in ["Ferrari", "Honda"]
-	var hy := 0.055 if dual else 0.064
-	_on(n, Geo.extr(Geo.rect(wide * 1.05, 0.009, 0.003, 2), length * 0.99, 0.002), cm, bas, Vector3(0, y + 0.0045, 0), Vector3.ZERO, true)
-	_on(n, Geo.extr(Geo.rect(wide * 1.035, 0.003, 0.001, 1), length * 0.985, 0.0005, 1), "caoutchouc", bas, Vector3(0, y - 0.0005, 0))
-	if dual and not modern:
-		# deux bosses d'arbres à cames et vallée des bougies
-		var o := Geo.fillet([Vector3(-w * 0.98, 0, 0.001), Vector3(w * 0.98, 0, 0.001), Vector3(w * 0.96, 0.034, 0.016), Vector3(w * 0.78, 0.054, 0.016), Vector3(w * 0.42, 0.054, 0.016), Vector3(w * 0.25, 0.020, 0.010),
-			Vector3(-w * 0.25, 0.020, 0.010), Vector3(-w * 0.42, 0.054, 0.016), Vector3(-w * 0.78, 0.054, 0.016), Vector3(-w * 0.96, 0.034, 0.016)], 5)
-		_on(n, Geo.extr(o, length * 0.965, 0.010, 4), cm, bas, Vector3(0, y, 0), Vector3.ZERO, true)
-		for sg: float in [-1.0, 1.0]:
-			for e: float in [-1.0, 1.0]: _on(n, Geo.lathe(Pieces.P([0, 0, w * 0.27, 0, w * 0.26, 0.006, w * 0.19, 0.008, w * 0.18, 0.005, 0, 0.005]), 28), cm, bas, Vector3(e * length * 0.481, y + 0.030, sg * w * 0.60), Vector3(0, 0, -PI / 2 * e))
-	elif dual:
-		var o := Geo.fillet([Vector3(-w * 0.98, 0, 0.001), Vector3(w * 0.98, 0, 0.001), Vector3(w * 0.94, 0.040, 0.014), Vector3(w * 0.55, 0.050, 0.02), Vector3(-w * 0.55, 0.050, 0.02), Vector3(-w * 0.94, 0.040, 0.014)], 5)
-		_on(n, Geo.extr(o, length * 0.965, 0.009, 3), cm, bas, Vector3(0, y, 0), Vector3.ZERO, true)
-		for k in per + 1:
-			var x := clampf(x0 + pitch * (k - 0.5), -length * 0.47, length * 0.47)
-			_on(n, Geo.extr(Geo.rect(w * 0.60, 0.006, 0.0025, 2), 0.005, 0.002), cm, bas, Vector3(x, y + 0.051, -w * 0.52), Vector3.ZERO, true)
-		for k in per: _on(n, Geo.lathe(Pieces.P([0.023, 0.0, 0.021, 0.014, 0.018, 0.015]), 22), cm, bas, Vector3(x0 + pitch * k, y + 0.042, 0), Vector3.ZERO, true)
-	else:
-		var o := Geo.fillet([Vector3(-w * 0.82, 0, 0.001), Vector3(w * 0.82, 0, 0.001), Vector3(w * 0.80, 0.044, 0.018), Vector3(w * 0.60, 0.062, 0.020), Vector3(-w * 0.60, 0.062, 0.020), Vector3(-w * 0.80, 0.044, 0.018)], 5)
-		_on(n, Geo.extr(o, length * 0.96, 0.012, 4), cm, bas, Vector3(0, y, 0), Vector3.ZERO, true)
-		if s.valvetrain == "Culbuté" and s.maker in ["Ford", "Chevrolet", "Dodge"]:
-			for k in 7: _on(n, Geo.extr(Geo.rect(0.0035, 0.007, 0.001, 1), length * 0.80, 0.001, 1), "alu_usine", bas, Vector3(0, y + 0.063, lerpf(-w * 0.52, w * 0.52, k / 6.0) if k != 3 else w * 0.52), Vector3.ZERO, true)
-	var c := maxi(int(length / 0.075), 3)
-	for i in c + 1:
-		for sg: float in [-1.0, 1.0]: Pieces.bolt(self, n, bas * Vector3(lerpf(-length * 0.47, length * 0.47, float(i) / c), y + 0.009, sg * w * 1.0), bas, 0.75)
-	if bk == 0:
-		_on(n, Geo.lathe(Pieces.P([0.020, 0, 0.020, 0.010, 0.026, 0.011, 0.027, 0.014, 0.027, 0.024, 0.024, 0.027, 0, 0.027]), 48, 12, 0.07), "plastique", bas, Vector3(length * 0.36, y + hy - 0.010, w * 0.58))
-		_on(n, Kit.box(Vector3(0.036, 0.008, 0.009), 0.003), "plastique", bas, Vector3(length * 0.36, y + hy + 0.020, w * 0.58))
-	# reniflard
-	var rz := -w * 0.55
-	_on(n, Geo.lathe(Pieces.P([0, 0, 0.012, 0, 0.011, 0.012, 0.0075, 0.014, 0.0075, 0.030, 0, 0.030]), 16), cm, bas, Vector3(-length * 0.36, y + hy - 0.006, rz))
-	var a := bas * Vector3(-length * 0.36, y + hy + 0.020, rz)
-	# il recycle les vapeurs d'huile dans l'admission
-	var to := Vector3(-length * 0.30, deck + head_h * 0.6 + 0.045, -(wide * 0.55 + 0.17))
-	if _bank.size() > 1: to = Vector3(-length * 0.30, (deck * 0.95 if s.layout == "F" else (bas * Vector3(0, deck + head_h * 0.45, -wide * 0.55 * (1.0 if bk == 0 else -1.0))).y + 0.13), 0.06 if bk == 0 else -0.06)
-	Pieces.hose(self, n, [a, a + bas * Vector3(0.0, 0.026, 0.0), a.lerp(to, 0.45) + Vector3(0, 0.045, 0), to + Vector3(0, 0.02, 0), to], 0.0085, "caoutchouc", false)
-	var txt := TextMesh.new()
-	txt.text = s.maker.to_upper()
-	txt.font = load("res://assets/fonts/BarlowCondensed-SemiBold.ttf") if ResourceLoader.exists("res://assets/fonts/BarlowCondensed-SemiBold.ttf") else null
-	txt.font_size = 16
-	txt.pixel_size = minf(length * 0.52 / maxf(txt.text.length() * 7.0, 1.0), wide * (0.30 if dual else 0.55) / 12.0)
-	txt.depth = 0.003
-	_on(n, txt, "noir" if cm in ["alu", "alu_brut", "acier"] else "alu_usine", bas, Vector3(-length * 0.04, y + (hy if dual else 0.0665) - (0.004 if modern and dual else 0.0), w * (0.60 if dual else 0.0)), Vector3(-PI / 2, 0, 0))
-
 func _flange(n: Node3D, p: Vector3, bas: Basis, out_z: float, rad: float) -> void:
 	var o := Geo.hull([[Vector2.ZERO, rad + 0.005], [Vector2(rad + 0.012, rad * 0.55), 0.0085], [Vector2(-rad - 0.012, -rad * 0.55), 0.0085]], 24)
 	var i := Kit.add(n, Geo.extr(o, 0.009, 0.0018), _m("fonte"))
@@ -503,29 +429,6 @@ func _flange(n: Node3D, p: Vector3, bas: Basis, out_z: float, rad: float) -> voi
 		Pieces.bolt(self, n, p + b, bas * Basis(Vector3.RIGHT, PI / 2 * out_z), 0.85)
 
 var _logs := []       ## sorties de collecteur, une par banc : [position, direction]
-
-## Collecteur : log en fonte côté turbo, quatre-en-un tubulaire sinon.
-func _collect(n: Node3D, pts: Array, bas: Basis, out_z: float, rad: float, m: String, iron: bool, nb: int) -> void:
-	if iron:
-		var a: Vector3 = pts[0] - Vector3(rad * 1.2, 0, 0)
-		var b: Vector3 = pts[-1] + Vector3(rad * 1.2, 0, 0)
-		var twin1 := nb == 1 and spec.induction == "biturbo"
-		for seg in ([[a, pts[pts.size() / 2 - 1] + Vector3(rad * 1.2, 0, 0)], [pts[pts.size() / 2] - Vector3(rad * 1.2, 0, 0), b]] if twin1 else [[a, b]]):
-			var A: Vector3 = seg[0]; var B: Vector3 = seg[1]
-			Kit.add(n, Geo.tube([A, A.lerp(B, 0.04), A.lerp(B, 0.5), A.lerp(B, 0.96), B], [rad * 0.7, rad * 1.3, rad * 1.55, rad * 1.3, rad * 0.7], 16), _m(m))
-			_logs.append(A.lerp(B, 0.5))
-		return
-	var c := Vector3.ZERO
-	for p: Vector3 in pts: c += p
-	c /= pts.size()
-	var r := rad * (1.15 + 0.22 * pts.size())
-	var e := Vector3(length * 0.5 - 0.02, c.y - 0.045, c.z)
-	var s := c + Vector3(-rad, 0.006, 0)
-	Kit.add(n, Geo.tube([s, c + Vector3(rad * 1.5, -0.012, 0), c.lerp(e, 0.6), e], [r * 0.95, r, rad * 1.7, rad * 1.6], 18), _m(m))
-	Kit.add(n, Geo.torus(rad * 1.72, 0.0022, 20, 6), _m("acier"), c.lerp(e, 0.62), Pieces.X)
-	Kit.add(n, Geo.extr(Geo.hull([[Vector2.ZERO, rad * 1.9], [Vector2(rad * 2.3, 0), 0.010], [Vector2(-rad * 2.3, 0), 0.010]], 24), 0.010, 0.002), _m("fonte"), e)
-	for q: float in [-1.0, 1.0]: Pieces.bolt(self, n, e + Vector3(-0.005, 0, q * rad * 2.3), Basis(Vector3.BACK, PI / 2))
-	_logs.append(e)
 
 func _top_cover(n: Node3D, nb: int, wide: float, head_h: float) -> void:
 	var s := spec
@@ -634,7 +537,7 @@ func _build_intake(intake: Node3D, injs: Node3D, runners: Array, nb: int, wide: 
 	var s := spec
 	var bore := s.bore * 0.001
 	var rad := clampf(bore * 0.22, 0.014, 0.027)
-	var mt := "plastique" if s.year0 >= 1998 and s.hp < 330 else "alu_brut"
+	var mt: String = look.intake_mat if look.get("intake_mat", "") != "" else "alu_brut"
 	var turbo := s.is_boosted() and s.induction != "compresseur"
 	var thr := _part("papillon", Vector3(-0.35, 0.2, -0.2)) if _has("papillon") else null
 	var maf := _part("debitmetre", Vector3(-0.6, 0.15, -0.25)) if _has("debitmetre") else null
@@ -655,7 +558,9 @@ func _build_intake(intake: Node3D, injs: Node3D, runners: Array, nb: int, wide: 
 		i.transform = Transform3D(b * Basis(Vector3.UP, PI / 2), (r[0] as Vector3) + b * Vector3(0, 0, o * 0.006))
 		for q: float in [-1.0, 1.0]: Pieces.bolt(self, intake, (r[0] as Vector3) + b * Vector3(q * rad * 1.35, q * rad * 1.0, o * 0.010), b * Basis(Vector3.RIGHT, PI / 2 * o), 0.75)
 	for r in runners: foot.call(r)
-	if nb == 1:
+	var own: Variant = EngineSkin.intake(self, intake, runners, nb, wide, head_h, rad)
+	if own != null: tb = own
+	elif nb == 1:
 		var y := deck + head_h * 0.6
 		var z := -(wide * 0.55 + 0.17)
 		if s.feed == "carbu": z = -(wide * 0.55 + 0.10)
@@ -723,7 +628,9 @@ func _build_boost(nb: int, wide: float, head_h: float, sidez: float) -> void:
 	if nb == 1:
 		var y := deck - 0.055
 		if twin: spots = [Vector3(-length * 0.20, y, sidez), Vector3(length * 0.26, y, sidez)]
-		else: spots = [Vector3(length * 0.12, y, sidez)]
+		else:
+			var q: Array = look.turbo if look.get("turbo", []).size() > 1 else [0.12, 0.0]
+			spots = [Vector3(length * q[0], y + q[1], sidez)]
 	else:
 		var e := _bank[0].transform.basis * Vector3(0, deck * 0.65, wide * 0.54)
 		spots = [Vector3(length * 0.25, e.y - 0.11, absf(e.z) + 0.11)]
@@ -843,6 +750,27 @@ func _chain(bk: int, cams: Array, x: float) -> void:
 	_inner.append(n)
 	Kit.merge(n, [], [])
 
+func _near(ends: Array, c: Vector3, sg: float) -> Vector3:
+	var o := c + Vector3(-0.2, 0, 0)
+	var bd := INF
+	for e: Vector3 in ends:
+		if (sg == 0.0 or e.z * sg > 0.0) and e.distance_to(c) < bd: bd = e.distance_to(c); o = e
+	return o
+
+## Ligne d'échappement complète derrière le moteur, silencieux et sorties propres au modèle.
+func add_line(xe := 0.0, y := NAN, half := 0.42) -> Node3D:
+	if line_starts.is_empty(): return null
+	var n := Node3D.new()
+	n.name = "ligne"
+	add_child(n)
+	var a: Vector3 = line_starts[0]
+	EngineSkin.line(self, n, line_starts, a.x + 2.05 if xe == 0.0 else xe, -_r * 1.3 - 0.15 if is_nan(y) else y, half)
+	Kit.merge(n, [], [])
+	_line = n
+	return n
+
+var _line: Node3D
+
 func broken_drive() -> bool: return _snap >= 0.0
 
 func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
@@ -876,6 +804,11 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 				ci.append([Vector2(tp.z, tp.y), 0.026])
 				Kit.add(d, Geo.lathe(Pieces.P([0, -0.013, 0.010, -0.013, 0.011, -0.008, 0.024, -0.008, 0.026, -0.011, 0.026, 0.011, 0, 0.011]), 28), _m("acier"), Vector3(fx_ - 0.020, tp.y, tp.z), Pieces.X)
 				_shell.append(Kit.add(d, Geo.extr(Geo.hull(bp, 32), 0.004, 0.001, 1), _m("zinc"), Vector3(fx_ - 0.004, 0, 0)))
+				# carter plastique du bas ; celui du haut est déposé pour laisser voir la courroie
+				var low := [[Vector2.ZERO, 0.052]]
+				for c: Vector2 in cams: low.append([c * 0.36, pr + 0.012])
+				_shell.append(Kit.add(d, Geo.extr(Geo.hull(low, 30), 0.030, 0.006, 3), _m("plastique"), Vector3(fx_ - 0.030, 0, 0)))
+				for k in 3: Kit.add(d, Geo.extr(Geo.rect(0.052 - k * 0.012, 0.004, 0.0015, 2), 0.004, 0.001, 1), _m("plastique"), Vector3(fx_ - 0.046, 0.070 + k * 0.014, 0))
 				var whole := Kit.add(d, Geo.belt(ci, 0.018, 0.0032, true), _m("caoutchouc"), Vector3(fx_ - 0.020, 0, 0))
 				whole.set_meta("solo", true)
 				_cam_drive.append([whole, _torn(d, cams[-1], pr, fx_ - 0.020, false)])
@@ -922,10 +855,13 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 	Pieces.pulley(self, self, crank_p, 0.068, 0.030, 1.0, 6, "fonte*")
 	var ring := Kit.add(self, Geo.lathe(Pieces.P([0.049, -0.002, 0.054, -0.002]), 32), _m("caoutchouc"), crank_p + Vector3(-0.012, 0, 0), Pieces.X)
 	_spin.append([ring, 1.0])
-	var alt_p := Vector3(fx_ + 0.06, _r * 1.4 + 0.05, sidez + 0.035)
+	var al: Array = look.get("alt", [1, 0.0])
+	var ag := float(al[0]) if al.size() > 1 else 1.0
+	var alt_p := Vector3(fx_ + 0.06, _r * 1.4 + 0.05 + float(al[1]), ag * (sidez + 0.035))
+	alt_at = alt_p
 	var alt := _part("alternateur", Vector3(-0.25, 0.05, 0.5))
 	Pieces.alternator(self, alt, alt_p)
-	Kit.add(alt, Geo.extr(Geo.hull([[Vector2(alt_p.z - 0.030, alt_p.y - 0.072), 0.013], [Vector2(cw * 0.42, -_r * 0.3), 0.016]], 16), 0.010, 0.002), _m("fonte"), Vector3(fx_ + 0.008, 0, 0))
+	Kit.add(alt, Geo.extr(Geo.hull([[Vector2(alt_p.z - 0.030 * ag, alt_p.y - 0.072), 0.013], [Vector2(ag * cw * 0.42, -_r * 0.3), 0.016]], 16), 0.010, 0.002), _m("fonte"), Vector3(fx_ + 0.008, 0, 0))
 	Kit.add(alt, Geo.cyl(0.012, 0.05, 14), _m("acier"), Vector3(fx_ - 0.03, alt_p.y, alt_p.z), Pieces.X)
 	Pieces.pulley(self, alt, Vector3(crank_p.x, alt_p.y, alt_p.z), 0.028, 0.026, 2.4)
 	var wp_p := Vector3(crank_p.x, minf(deck * 0.6, 0.18), 0.0)
@@ -938,7 +874,7 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 		for k in 6: Pieces.bolt(self, wp, wp_p + Vector3(0.028, cos(TAU * k / 6) * 0.044, sin(TAU * k / 6) * 0.044), Basis(Vector3.BACK, PI / 2), 0.7)
 		Pieces.pulley(self, wp, wp_p, 0.046, 0.026, 1.3, 4)
 	# compresseur de climatisation, à partir de sa généralisation
-	var pump_side := s.year0 >= 1993 and s.hp > 80 and nb == 1 and not s.is_rotary() and not (s.maker in ["Ferrari"])
+	var pump_side := s.year0 >= 1993 and s.hp > 80 and nb == 1 and not s.is_rotary() and not s.id in ["u_1340", "x_niva"] and not (s.maker in ["Ferrari"])
 	if pump_side:
 		var ac := Vector3(fx_ + 0.055, -_r * 0.35, -sidez - 0.018)
 		Pieces.compressor(self, self, ac)
@@ -947,11 +883,11 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 		bc.append([Vector2(ac.z, ac.y), 0.052])
 	Kit.add(belt, Geo.belt(bc, 0.021, 0.0040), _m("caoutchouc"), Vector3(crank_p.x, 0, 0))
 	# galet tendeur, à l'extérieur du brin alternateur
-	var t0 := Vector2(alt_p.z, alt_p.y); var td := t0.normalized(); var tn := Vector2(td.y, -td.x)
+	var t0 := Vector2(alt_p.z, alt_p.y); var td := t0.normalized(); var tn := Vector2(td.y, -td.x) * ag
 	var tc := t0 * 0.52 + tn * (0.068 * 0.48 + 0.028 * 0.52 + 0.004 + 0.027)
 	Kit.add(belt, Geo.lathe(Pieces.P([0, -0.013, 0.010, -0.013, 0.011, -0.007, 0.022, -0.006, 0.0245, -0.012, 0.0265, -0.012, 0.0265, 0.012, 0, 0.012]), 28), _m("plastique"), Vector3(crank_p.x, tc.y, tc.x), Pieces.X)
 	Pieces.bolt(self, belt, Vector3(crank_p.x - 0.011, tc.y, tc.x), Basis(Vector3.BACK, PI / 2), 1.1)
-	Kit.add(belt, Geo.extr(Geo.hull([[tc, 0.013], [Vector2(cw * 0.44, -_r * 0.2), 0.020]], 18), 0.014, 0.003), _m("alu_brut"), Vector3(crank_p.x + 0.022, 0, 0))
+	Kit.add(belt, Geo.extr(Geo.hull([[tc, 0.013], [Vector2(ag * cw * 0.44, -_r * 0.2), 0.020]], 18), 0.014, 0.003), _m("alu_brut"), Vector3(crank_p.x + 0.022, 0, 0))
 	Pieces.starter(self, _part("demarreur", Vector3(0.45, -0.1, -0.35)), Vector3(length * 0.5 - 0.075, -_r * 0.6, -sidez - 0.02))
 	Pieces.battery(self, _part("batterie", Vector3(0.25, 0, -0.5), Vector3(length * 0.5 + 0.22, deck * 0.5, -0.32)))
 	# refroidissement
@@ -1011,22 +947,51 @@ func _accessories(nb: int, wide: float, head_h: float, cw: float) -> void:
 	# échappement
 	var ez := wide * 0.54 + 0.20 if nb == 1 else absf((_bank[0].transform.basis * Vector3(0, deck * 0.6, wide * 0.54)).z) + 0.05
 	var cat_p := Vector3(length * 0.5 + 0.19, -_r * 0.6 - 0.02, ez)
+	var ends := []
+	for e in _turbo_out: ends.append(e[0])
+	if ends.is_empty(): ends = _logs
+	line_starts = []
+	# diesels et petits moteurs récents : catalyseur vertical, collé à la sortie
+	var upright: bool = nb == 1 and not s.is_rotary() and s.year0 >= 2001 and look.exh in ["cat", "integre", "ram", "log"] and s.cyl < 6
 	if _has("catalyseur"):
 		var ca := _part("catalyseur", Vector3(0.45, -0.2, 0.45))
-		var ends := []
-		for e in _turbo_out: ends.append(e[0])
-		if ends.is_empty(): ends = _logs
-		for sg: float in ([1.0] if nb == 1 else [1.0, -1.0]):
-			if s.is_rotary(): sg = -1.0
-			var c := Vector3(cat_p.x, cat_p.y, cat_p.z * sg)
-			Kit.add(ca, Geo.lathe(Pieces.P([0.024, -0.13, 0.027, -0.12, 0.055, -0.078, 0.058, -0.070, 0.058, 0.070, 0.055, 0.078, 0.027, 0.12, 0.024, 0.13, 0.024, 0.20]), 30), _m("inox"), c, Pieces.X)
-			for x: float in [-0.07, 0.07]: Kit.add(ca, Geo.torus(0.058, 0.0022, 30, 6), _m("acier"), c + Vector3(x, 0, 0), Pieces.X)
-			var from := c + Vector3(-0.2, 0, 0)
-			var bd := INF
-			for e: Vector3 in ends:
-				if (e.z * sg > 0.0 or nb == 1) and e.distance_to(c) < bd: bd = e.distance_to(c); from = e
-			var inl := c + Vector3(-0.125, 0, 0)
-			Kit.add(ca, Geo.tube([from, from + Vector3(0.022, -0.002, 0), from.lerp(inl, 0.6) + Vector3(0.02, 0, 0), inl + Vector3(-0.012, 0, 0), inl], 0.0245, 16, 0.0, 0.26), _m("inox"))
+		if upright:
+			var from: Vector3 = ends[0]
+			var direct: bool = look.exh == "cat"
+			var c := from + (Vector3(0.0, -0.115, 0.004) if direct else Vector3(0.082, -0.150, 0.0))
+			var dpf := s.is_diesel() and s.year0 >= 2004
+			var R := 0.066 if dpf else 0.054
+			var hh := 0.105 if dpf else 0.070
+			Kit.add(ca, Geo.lathe(Pieces.P([0.026, -hh - 0.045, R * 0.96, -hh - 0.008, R, -hh, R, hh, R * 0.96, hh + 0.008, 0.030, hh + 0.036]), 36), _m("inox"), c)
+			for q: float in [-0.8, 0.0, 0.8]: Kit.add(ca, Geo.torus(R, 0.0024, 32, 6), _m("acier"), c + Vector3(0, q * hh, 0))
+			Kit.add(ca, Geo.lathe(Pieces.P([R + 0.004, -hh * 0.62, R + 0.008, -hh * 0.60, R + 0.008, hh * 0.60, R + 0.004, hh * 0.62]), 36, 18, 0.02), _m("alu_brut"), c)
+			if not direct: Kit.add(ca, Geo.tube([from, from + Vector3(0.050, 0.0, 0), c + Vector3(0.010, hh + 0.060, 0), c + Vector3(0, hh + 0.030, 0)], 0.030, 18, 0.0, 0.26), _m("inox"))
+			var o := c + Vector3(0, -hh - 0.040, 0)
+			var e := Vector3(length * 0.5 + 0.10, minf(o.y - 0.055, -_r * 1.3 - 0.10), o.z * 0.80)
+			Kit.add(ca, Geo.tube([o, o + Vector3(0.006, -0.040, 0), e + Vector3(-0.12, 0.0, 0), e], 0.0265, 16), _m("inox"))
+			# flexible tressé
+			Kit.add(ca, Geo.tube([e + Vector3(-0.09, 0, 0), e + Vector3(-0.01, 0, 0)], 0.033, 18, 0.006), _m("tresse"))
+			if dpf:
+				for q: float in [-0.7, 0.7]: Kit.add(ca, Geo.tube([c + Vector3(-R, q * hh, 0), c + Vector3(-R - 0.03, q * hh + 0.01, 0), c + Vector3(-R - 0.05, hh + 0.05, -0.02)], 0.0045, 7), _m("acier"))
+			line_starts.append(e)
+			cat_p = c + Vector3(0, hh * 0.1, R - 0.054)
+		else:
+			for sg: float in ([1.0] if nb == 1 else ([signf((ends[0] as Vector3).z)] if ends.size() == 1 else [1.0, -1.0])):
+				if s.is_rotary(): sg = -1.0
+				var c := Vector3(cat_p.x, cat_p.y, cat_p.z * sg)
+				Kit.add(ca, Geo.lathe(Pieces.P([0.024, -0.13, 0.027, -0.12, 0.055, -0.078, 0.058, -0.070, 0.058, 0.070, 0.055, 0.078, 0.027, 0.12, 0.024, 0.13, 0.024, 0.20]), 30), _m("inox"), c, Pieces.X)
+				for x: float in [-0.07, 0.07]: Kit.add(ca, Geo.torus(0.058, 0.0022, 30, 6), _m("acier"), c + Vector3(x, 0, 0), Pieces.X)
+				var from := _near(ends, c, sg if nb > 1 else 0.0)
+				var inl := c + Vector3(-0.125, 0, 0)
+				Kit.add(ca, Geo.tube([from, from + Vector3(0.022, -0.002, 0), from.lerp(inl, 0.6) + Vector3(0.02, 0, 0), inl + Vector3(-0.012, 0, 0), inl], 0.0245, 16, 0.0, 0.26), _m("inox"))
+				line_starts.append(c + Vector3(0.20, 0, 0))
+	elif not ends.is_empty():
+		# sans catalyseur : simple tube de descente
+		for sg: float in ([1.0] if nb == 1 or ends.size() < 2 else [1.0, -1.0]):
+			var from := _near(ends, Vector3(cat_p.x, cat_p.y, cat_p.z * sg), sg if nb > 1 else 0.0)
+			var e := Vector3(length * 0.5 + 0.20, -_r * 1.3 - 0.09, absf(from.z) * signf(from.z) * 0.85)
+			Kit.add(parts["echappement"], Geo.tube([from, from + Vector3(0.03, -0.01, 0), Vector3(e.x - 0.12, e.y + 0.02, e.z), e], 0.0245, 16), _m("rouille" if s.year0 < 1994 else "inox"))
+			line_starts.append(e)
 	if _has("sonde_lambda"):
 		var so := _part("sonde_lambda", Vector3(0.45, 0.15, 0.7))
 		var c := cat_p * Vector3(1, 1, -1 if s.is_rotary() else 1) + Vector3(-0.02, 0.054, 0)
@@ -1127,7 +1092,7 @@ func _build_rotary() -> void:
 	var intake := _part("admission", Vector3(0, 0.35, -0.4))
 	var exh := _part("echappement", Vector3(0, -0.1, -0.5))
 	_part("cache", Vector3(0, 0.8, 0))
-	Kit.add(parts["cache"], Geo.extr(Geo.fillet([Vector3(-0.1, -0.014, 0.002), Vector3(0.1, -0.014, 0.002), Vector3(0.09, 0.012, 0.012), Vector3(-0.09, 0.012, 0.012)], 4), length * 0.8, 0.008, 3), _m("plastique"), Vector3(0, 0.29, 0.02))
+	Kit.add(parts["cache"], Geo.extr(Geo.fillet([Vector3(-0.1, -0.014, 0.002), Vector3(0.1, -0.014, 0.002), Vector3(0.09, 0.012, 0.012), Vector3(-0.09, 0.012, 0.012)], 4), length * 0.8, 0.008, 3), _m("plastique"), Vector3(0, 0.258, 0.02))
 	var runners := []
 	for i in s.cyl:
 		var x := -length * 0.5 + 0.07 + i * (w + 0.05)
@@ -1240,6 +1205,7 @@ func animate(theta: float, sim: EngineSim, dt: float) -> void:
 	var tc := _snap if dead else theta
 	for s in _spin: (s[0] as Node3D).transform = _spun(s[0], th * (s[1] as float) if s[1] != 0.5 else deg_to_rad(tc) * 0.5)
 	if leaks and sim: leaks.update(sim, dt)
+	if _line: _line.visible = explode < 0.02 and not removed.has("catalyseur") and not removed.has("echappement")
 	var hot := sim != null and sim.running
 	for p in _pist:
 		var c: int = p[5]

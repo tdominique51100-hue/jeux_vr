@@ -81,6 +81,34 @@ func setup(bd: Build, open_bay := false) -> void:
 		if hood: hood.visible = false
 		engine = mount(bd.spec())
 	if bd.wing > 0.05: _wing(shell, bx, bd.wing)
+	if Gfx.on and not open_bay: _exhaust(bd, bx, axle)
+
+## Ligne d'échappement du moteur monté : un swap change aussi le pot et ses sorties.
+var pot: Node3D
+func _exhaust(bd: Build, bx: AABB, axle: Vector2) -> void:
+	# ces modèles ont déjà les sorties d'origine sculptées : la nôtre n'arrive qu'avec un autre moteur
+	if bd.spec().is_ev() or bd.engine_id == CarDB.C[bd.car_id].engine and bd.car_id in ["supercar", "muscle", "rallye", "berline", "arriere", "pickup"]: return
+	var low := 9.0
+	var rear := -9.0
+	for m: MeshInstance3D in body.get_children().filter(func(n): return n is MeshInstance3D and n.mesh is ArrayMesh):
+		for s in m.mesh.get_surface_count():
+			for q in (m.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				if absf(q.z) < bx.size.z * 0.36 and q.x > bx.end.x - 0.22 and q.y < 0.75:
+					low = minf(low, q.y)
+					if q.y < 0.60: rear = maxf(rear, q.x)
+	if low > 5.0 or rear < 0.0: return
+	pot = Node3D.new()
+	body.add_child(pot)
+	var v := EngineView.new()
+	v.spec = bd.spec()
+	v.look = EngineLook.of(v.spec.id)
+	var y := maxf(low + (0.050 if v.look.line in ["transverse", "scr"] else 0.022), 0.165)
+	var x0 := bay_center.x + (0.30 if CarDB.C[bd.car_id].pos == 0 else 0.22)
+	var two: bool = v.spec.banks() > 1 and not (v.spec.layout == "V" and v.spec.angle < 20.0) and v.spec.cyl > 4
+	var st: Array = [Vector3(x0, y + 0.05, 0.16), Vector3(x0, y + 0.05, -0.16)] if two else [Vector3(x0, y + 0.05, 0.12)]
+	EngineSkin.line(v, pot, st, rear + 0.012, y, bx.size.z * 0.40)
+	v.free()
+	Kit.merge(pot, [], [])
 
 ## Pose un moteur dans la baie ; les organes déportés de l'établi restent cachés.
 var _bd_level := 0

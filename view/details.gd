@@ -85,7 +85,7 @@ static func _mounts(v: EngineView, cw: float, l: float, nb: int) -> void:
 ## Tôle emboutie au-dessus du collecteur d'échappement.
 static func _shield(v: EngineView, wide: float, hh: float, nb: int) -> void:
 	var s := v.spec
-	if nb != 1 or s.year0 < 1994 or s.cooling == "air" or s.maker in ["Ferrari", "Honda", "Porsche"] or s.valvetrain != "DACT" and not s.is_diesel(): return
+	if nb != 1 or s.year0 < 1994 or not v.look.exh in ["log", "ram"] or s.cyl > 5: return
 	var n: Node3D = v.parts["echappement"]
 	var c := Vector3(-v.length * 0.06, v.deck + hh * 0.4 - 0.012, wide * 0.565 + 0.052)
 	var len_ := v.length * 0.70
@@ -115,7 +115,7 @@ static func _front_loom(v: EngineView, wide: float, hh: float, nb: int, cw: floa
 		Kit.add(v, Geo.lathe(Pieces.P([0.0072, -0.004, 0.0084, -0.004, 0.0084, 0.004, 0.0072, 0.004]), 14), v._m("noir"), p, Pieces.X)
 		Kit.add(v, Kit.box(Vector3(0.007, 0.016, 0.002), 0.0006), v._m("zinc"), p + Vector3(0, -0.011, -0.006))
 	# fil de puissance de l'alternateur, capuchon rouge
-	var alt := Vector3(-l * 0.5 + 0.12, v._r * 1.4 + 0.05, cw * 0.5 + 0.11)
+	var alt := v.alt_at + Vector3(0.06, 0, 0)
 	Kit.add(v, Geo.tube([alt, alt + Vector3(0.03, 0.02, -0.01), Vector3(-l * 0.18, y + 0.012, z0 + 0.018), Vector3(l * 0.12, y + 0.008, z0 + 0.014), a + Vector3(0.06, 0.03, -0.02)], 0.0045, 8), v._m("rouge_gaine"))
 	Kit.add(v, Geo.lathe(Pieces.P([0, 0, 0.0085, 0, 0.0085, 0.010, 0.0055, 0.016, 0, 0.016]), 14), v._m("rouge_gaine"), alt, -Pieces.X)
 
@@ -188,7 +188,7 @@ static func _stickers(v: EngineView, wide: float, hh: float, nb: int, top: float
 		var p := b * Vector3(v.length * 0.36 - 0.052, top + 0.0665 if not (s.valvetrain == "DACT" and s.year0 < 2002) else top + 0.058, wide * 0.5 * 0.40)
 		_plate(v, n, p, b, "HUILE " + oil, 0.042, "jaune")
 	if v.parts.has("alternateur") and s.year0 >= 1985:
-		var c := Vector3(-v.length * 0.5 + 0.075, v._r * 1.4 + 0.05, v._cw * 0.5 + 0.11)
+		var c := v.alt_at + Vector3(0.015, 0, 0)
 		_plate(v, v.parts["alternateur"], c + Vector3(0, 0.0665, 0.012), Basis(Vector3.RIGHT, 0.18), "14V 120A", 0.030, "blanc")
 
 ## Machine électrique en sortie de vilebrequin, boîtier de puissance et câbles orange.

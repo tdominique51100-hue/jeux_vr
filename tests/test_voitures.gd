@@ -1,6 +1,6 @@
 extends RefCounted
 ## 0 à 100 km/h attendu (secondes) pour les voitures d'origine, avec une tolérance large.
-const REF := {"cita": 7.8, "compacte": 7.4, "drift": 8.6, "roadster": 9.0, "berline": 7.8, "muscle": 6.6, "gt": 5.3,
+const REF := {"p5008": 11.1, "cmax2": 11.8, "cita": 7.8, "compacte": 7.4, "drift": 8.6, "roadster": 9.0, "berline": 7.8, "muscle": 6.6, "gt": 5.3,
 	"rallye": 4.9, "break": 11.0, "arriere": 5.6, "supercar": 4.3, "pickup": 13.0, "electrique": 4.6, "deuche": -1.0,
 	"p208": 9.9, "c4": 11.2, "c1": 13.7}
 

@@ -33,3 +33,4 @@ Modifiés pour ce jeu : échelle, roues séparées, maillages fusionnés, textur
 - p208 : « Nouvelle Peugeot 208 - lowpoly » par GrunyStudio, https://sketchfab.com/3d-models/nouvelle-peugeot-208-lowpoly-3d4a1578573645de9a2915e93b7edcf7
 - c4 : « Citroen C4 3D model » par ziedarchi, https://sketchfab.com/3d-models/citroen-c4-3d-model-1d14eaf9cfcb4bed8fcb3b3ce32f9091
 - c1 : « Citroen C1 » par 3DDomino, https://sketchfab.com/3d-models/citroen-c1-334053c217c749c2ab12f664050c9435
+- p5008 (Peugeot 5008 II) et cmax2 (Ford C-Max II) : modèles du projet, sculptés par tools/modele_5008.py et tools/modele_cmax.py d'après les cotes publiées, sans modèle tiers.

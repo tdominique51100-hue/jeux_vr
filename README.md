@@ -3,10 +3,10 @@
 Simulateur de mécanique automobile, hors ligne, fait avec Godot 4.5. Deux éditions partagent le même code :
 téléphone Android (paysage) et PC Windows.
 
-- **Démarrage** : 93 moteurs de 1986 à aujourd'hui, contact, démarreur, gaz, radiographie, vue éclatée.
+- **Démarrage** : 94 moteurs de 1986 à aujourd'hui, contact, démarreur, gaz, radiographie, vue éclatée.
 - **Bac à sable** : une quarantaine de pannes à provoquer, réglages, mesures, dépose des pièces, banc.
 - **Campagne** : 42 clients en 7 chapitres, 7 défis de préparation, puis clients aléatoires sans fin.
-- **Garage et swap** : n'importe quel moteur dans 17 voitures, puis banc, 400 m et circuit.
+- **Garage et swap** : n'importe quel moteur dans 19 voitures, puis banc, 400 m et circuit.
 
 Édition PC, en plus :
 

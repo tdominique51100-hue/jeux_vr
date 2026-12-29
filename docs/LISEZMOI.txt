@@ -1,6 +1,7 @@
 MÉCANO SIMULATEUR 2.1, ÉDITION PC
 
-Décompresser l'archive en entier, puis lancer MecanoSimulateur.exe.
+Décompresser MecanoSimulateur-1.zip et MecanoSimulateur-2.zip au même endroit,
+(ou MecanoSimulateur-Windows.zip, qui contient tout), puis lancer MecanoSimulateur.exe.
 Les fichiers .pck et .dll doivent rester à côté du .exe.
 Windows peut afficher « Windows a protégé votre PC », car le jeu n'est pas signé :
 Informations complémentaires, puis Exécuter quand même.

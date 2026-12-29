@@ -13,7 +13,9 @@ pc)
   cp docs/LISEZMOI.txt build/pc/
   rm -rf build/zip build/MecanoSimulateur*.zip; mkdir -p build/zip/MecanoSimulateur
   ln build/pc/* build/zip/MecanoSimulateur/
-  (cd build/zip && zip -q -6 ../MecanoSimulateur-Windows.zip MecanoSimulateur/*)
+  (cd build/zip && zip -q -6 ../MecanoSimulateur-Windows.zip MecanoSimulateur/*
+   # les mêmes fichiers en deux parties, pour les envois limités en taille
+   zip -q -6 ../MecanoSimulateur-1.zip MecanoSimulateur/* -x '*textures.pck' && zip -q -6 ../MecanoSimulateur-2.zip MecanoSimulateur/textures.pck)
   rm -r build/zip ;;
 android)
   T=$(mktemp -d)

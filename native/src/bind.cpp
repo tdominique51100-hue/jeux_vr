@@ -34,7 +34,7 @@ protected:
 		D(repere, "corps"); D(roue_place, "corps", "roue"); D(roue_etat, "corps", "roue"); D(etat, "corps"); D(chocs, "corps"); D(ecrasement, "corps");
 		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(asperites, "k"); D(relief, "hauteurs", "colonnes", "x", "z", "pas"); D(hauteur, "x", "z"); D(pente, "x", "z"); D(sol_roue, "corps", "roue", "adherence", "rugosite", "trainee", "vibreur"); D(antiblocage, "corps", "oui"); D(gomme, "corps", "temperature", "ideale");
 		D(aero, "corps", "trainee", "avant", "arriere");
-		D(adherence, "corps", "roue", "k"); D(pousse, "corps", "vitesse", "rotation"); D(dort, "corps", "oui"); D(infos, "corps"); D(energie, "corps"); D(repare, "corps"); D(coeurs, "n"); D(decoupe, "tableaux", "maximum"); D(tranche, "tableaux", "plans"); D(rebord, "tableaux", "plans", "sens", "fond"); D(deplacement, "corps", "point"); D(ouvrant, "corps", "reglages"); D(ouvrant_etat, "corps", "ouvrant"); D(ouvre, "corps", "ouvrant", "arrache");
+		D(adherence, "corps", "roue", "k"); D(travers, "corps", "k"); D(pousse, "corps", "vitesse", "rotation"); D(dort, "corps", "oui"); D(infos, "corps"); D(energie, "corps"); D(repare, "corps"); D(coeurs, "n"); D(decoupe, "tableaux", "maximum"); D(tranche, "tableaux", "plans"); D(rebord, "tableaux", "plans", "sens", "fond"); D(deplacement, "corps", "point"); D(ouvrant, "corps", "reglages"); D(ouvrant_etat, "corps", "ouvrant"); D(ouvre, "corps", "ouvrant", "arrache");
 #undef D
 	}
 
@@ -78,6 +78,7 @@ public:
 	}
 	void place(int c, const Transform3D &t, const Vector3 &s) { if (ok(c)) w.place(w.b[c], m(t.basis.orthonormalized()), v(t.origin), v(s)); }
 	void commande(int c, int k, double t, double f, double st, bool l) { if (okw(c, k)) { soft::Wheel &r = w.b[c].w[k]; r.torque = t; r.brake = f; r.steer = st; r.lock = l; } }
+	void travers(int c, double k) { if (ok(c)) for (soft::Wheel &r : w.b[c].w) r.lat = k; }
 	void adherence(int c, int k, double q) { if (okw(c, k)) w.b[c].w[k].grip = q; }
 	void coeurs(int n) { w.cores = n; }
 	void sol(double mu) { w.ground_mu = mu; }

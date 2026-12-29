@@ -2,8 +2,9 @@ extends RefCounted
 ## Structure souple : tenue au repos, comparaison avec le châssis simple, chocs, trains, indépendance au nombre de cœurs.
 const DT := 1.0 / 240.0
 
-func make(id: String, tr: Transform3D, v: Vector3, w: RefCounted = null) -> SoftCar:
+func make(id: String, tr: Transform3D, v: Vector3, w: RefCounted = null, tyres := "route") -> SoftCar:
 	var b := Build.new()
+	b.tyres = tyres
 	b.car_id = id
 	b.engine_id = CarDB.C[id].engine
 	var cv := CarView.new()

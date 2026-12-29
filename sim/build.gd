@@ -20,13 +20,12 @@ var diet := "aucun"
 var paint := ""          ## couleur choisie, en hexadécimal ; vide : teinte d'origine
 var final_k := 1.0        ## multiplicateur du pont
 var wing := 0.0           ## appui aérodynamique 0 à 1
-var tune := {"boost": 0.0, "adv": 0.0, "lambda": 0.88, "rev": 0.0, "octane": 98.0,
-	"forged": false, "cams": 0.0, "turbo_kit": 0.0, "exhaust": false, "cooling": 1.0}
+var tune := Tuning.defaults()
 
 const KEYS := ["car_id", "engine_id", "gearbox", "tyres", "cooler", "drive", "diet", "final_k", "wing", "paint"]
 
 func to_dict() -> Dictionary:
-	var d := {"tune": tune.duplicate()}
+	var d := {"tune": tune.duplicate(true)}
 	for k in KEYS: d[k] = get(k)
 	return d
 
@@ -39,9 +38,7 @@ static func from_dict(d: Dictionary) -> Build:
 	if EngineDB.get_spec(b.engine_id) == null: b.engine_id = "r_c1j"
 	for p in [["gearbox", GEARBOXES], ["tyres", TYRES], ["cooler", COOLERS], ["drive", DRIVES], ["diet", DIETS]]:
 		if not (p[1] as Dictionary).has(b.get(p[0])): b.set(p[0], (p[1] as Dictionary).keys()[0])
-	if d.get("tune") is Dictionary:
-		for k in b.tune:
-			if d.tune.has(k) and typeof(d.tune[k]) == typeof(b.tune[k]): b.tune[k] = d.tune[k]
+	b.tune = Tuning.clean(d.get("tune"))
 	return b
 
 func car() -> Dictionary: return CarDB.C[car_id]
@@ -125,7 +122,7 @@ func cooling_factor() -> float:
 
 func make_engine() -> EngineSim:
 	var e := EngineSim.new(spec())
-	e.tune = tune.duplicate()
+	e.tune = tune.duplicate(true)
 	e.tune.cooling = cooling_factor()
 	return e
 
@@ -136,8 +133,7 @@ func tune_cost() -> int:
 	if tune.forged: c += 1800 + int(k * 9)
 	if tune.exhaust: c += 700
 	if tune.cams > 0.0: c += 900
-	if tune.boost != 0.0 or tune.adv != 0.0 or tune.rev != 0.0: c += 450
-	return c
+	return c + Tuning.cost(spec(), tune)
 
 static func engine_price(s: EngineSpec) -> int:
 	var p := 350.0 + pow(s.hp, 1.45) * 1.6
@@ -167,4 +163,7 @@ func warnings() -> Array[String]:
 	if s.hp / mass() > 0.42 and tyres == "route": o.append("Les pneus route ne passeront jamais cette puissance.")
 	if drivetrain() == "FWD" and s.nm > 420.0: o.append("Traction et %d Nm : énorme patinage à prévoir." % s.nm)
 	if tune.turbo_kit > 0.5 and s.cr > 10.4 and not tune.forged: o.append("Turbo sur un moteur à %.1f:1 sans bas moteur forgé : risque de casse." % s.cr)
+	if tune.turbo_kit > 0.7 and minf(tune.inj, tune.pump) < 1.3 and s.feed != "carbu": o.append("Injecteurs et pompe trop petits pour cette pression : le mélange va s'appauvrir.")
+	if tune.nitrous > s.hp * 0.35 and not tune.forged: o.append("%d ch de protoxyde sans bas moteur forgé : à tes risques." % tune.nitrous)
+	if tune.rev > 600.0 and tune.spring < 1.15 and not s.is_rotary() and not s.is_ev(): o.append("Rupteur relevé sans ressorts renforcés : les soupapes vont s'affoler.")
 	return o

@@ -14,7 +14,7 @@ func run(t) -> void:
 	t.root.add_child(load("res://ui/main.tscn").instantiate())
 	await frames(t, 2)
 	for s in [["menu", {}], ["settings", {}], ["campaign", {}], ["garage", {}], ["atelier", {}], ["design", {}], ["elec", {}], ["market", {}],
-		["bench", {"mode": "sandbox", "engine": "b_m57"}], ["bench", {"mode": "start"}], ["drive", {"mode": "drag"}], ["drive", {"mode": "track"}], ["drive", {"mode": "zone"}]]:
+		["bench", {"mode": "sandbox", "engine": "b_m57"}], ["bench", {"mode": "start"}], ["tune", {"engine": "r_f7p"}], ["tune", {"engine": "ev_ec3"}], ["tune", {"engine": "p_dv5"}], ["drive", {"mode": "drag"}], ["drive", {"mode": "track"}], ["drive", {"mode": "zone"}]]:
 		g.go(s[0], s[1])
 		await frames(t, 5)
 		t.ok(g.current_name == s[0] and g.current.is_inside_tree(), "écran PC %s ouvert" % s[0])
@@ -25,6 +25,10 @@ func run(t) -> void:
 		t.ok(g.current.pc.sc.when == w, "circuit : " + w)
 	t.ok(g.current.pc.grip() == 1.0, "route sèche la nuit")
 	g.data.when = "jour"
+	await _view(t)
+	var was: Build = g.build
+	await _tuner(t)
+	g.build = was
 	# toutes les caméras, puis un crash-test à 50 km/h
 	g.go("drive", {"mode": "zone"})
 	await frames(t, 3)
@@ -93,3 +97,70 @@ func run(t) -> void:
 	await frames(t, 3)
 	t.ok(car.body < 0.8, "carrosserie abîmée au retour : %.2f" % car.body)
 	t.ok(Engine.time_scale == 1.0, "le ralenti ne reste pas actif")
+
+## Barre espace réservée au frein à main, vue réglable.
+func _view(t) -> void:
+	g.go("drive", {"mode": "zone"})
+	await frames(t, 3)
+	var d = g.current
+	var btns: Array = d.find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree())
+	for b in btns:
+		if b.focus_mode != Control.FOCUS_NONE: b.grab_focus()
+		await t.process_frame
+	await frames(t, 2)
+	t.ok(t.root.gui_get_focus_owner() == null, "aucun bouton ne garde la sélection en conduite")
+	var s0 = d.sim
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_SPACE; e.physical_keycode = KEY_SPACE; e.pressed = down
+		Input.parse_input_event(e)
+		await frames(t, 2)
+	t.ok(d.sim == s0, "espace ne recommence pas")
+	var k := InputEventKey.new()
+	k.keycode = KEY_BACKSPACE; k.pressed = true
+	Input.parse_input_event(k)
+	await frames(t, 3)
+	t.ok(d.sim != s0, "retour arrière recommence")
+	d.pc._view_panel()
+	for m in 6:
+		g.data.camera = m
+		for q in ViewPanel.V[m]: ViewPanel.set_v(m, q, 0.0)
+		await frames(t, 2)
+		var a: Transform3D = d.cam.global_transform
+		var f: float = d.cam.fov
+		for q in ViewPanel.V[m]: ViewPanel.set_v(m, q, 99.0)
+		await frames(t, 2)
+		t.ok(d.cam.fov > f + 3.0 and (m == 4 or a.origin.distance_to(d.cam.global_transform.origin) > 0.1), "caméra %d réglable" % m)
+	g.data.view = {"0": {"dist": "x"}, "9": 3}
+	t.ok(ViewPanel.get_v(0, "dist") == 0.0, "réglage de vue illisible ignoré")
+	g.data.view = {}; g.data.camera = 0
+
+## Poste de réglage : retouche, calcul, préparation, retour à l'origine.
+func _tuner(t) -> void:
+	g.go("tune", {"engine": "n_rb26"})
+	await frames(t, 3)
+	var u = g.current
+	var wait := func():
+		for i in 4000:
+			await t.process_frame
+			if u._task < 0 and u._dirty <= 0.0 and u._res.has("now"): return
+			OS.delay_msec(2)
+	await wait.call()
+	var p0: float = load("res://ui/garage.gd").peaks(u._res.now.pts)[0].z
+	for grp in u._groups(): u.group = grp; u._body(); await t.process_frame
+	t.ok(u.grid != null and u.grid.size.x > 100.0, "cartographies affichées")
+	u.grid.sel = {39: true}
+	u.grid.nudge(-6)
+	t.ok(u.t.map_ign[39] == -3.0, "case réglée")
+	TunePanel.apply(u.t, Tuning.preset(u.spec, "Circuit"))
+	u._touch()
+	await wait.call()
+	t.ok(load("res://ui/garage.gd").peaks(u._res.now.pts)[0].z > p0 + 50.0, "la préparation se voit sur la courbe")
+	u._start()
+	for i in 400: await t.process_frame
+	t.ok(u.sim.running, "le moteur tourne pendant le réglage")
+	u._reset()
+	t.ok(Tuning.count(u.spec, u.t) == 0, "retour à l'origine")
+	u._mount()
+	await frames(t, 3)
+	t.ok(g.current_name == "garage" and g.build.engine_id == "n_rb26", "réglage emmené au garage")

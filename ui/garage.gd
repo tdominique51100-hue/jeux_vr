@@ -18,6 +18,7 @@ func _ready() -> void:
 	set_meta("toast_x", 0.33)
 	own_uid = (get_meta("args", {}) as Dictionary).get("own", "")
 	if Game.car_of(own_uid).is_empty(): own_uid = ""
+	tab = (get_meta("args", {}) as Dictionary).get("tab", tab)
 	world = Node3D.new()
 	add_child(world)
 	Kit.studio(world); Kit.garage(world, "voiture")
@@ -151,7 +152,8 @@ func _refresh() -> void:
 				b.wing = x
 				_changed(was != (x > 0.0))))
 		"Réglages":
-			load("res://ui/bench.gd").add_tune(v, b.spec(), b.tune, func(): _foot())
+			v.add_child(UI.button("Poste de réglage complet", func(): Game.go("tune", {"back": "garage", "own": own_uid}), true, 48))
+			TunePanel.compact(v, b.spec(), b.tune, func(): _foot())
 	body.add_child(UI.scroll(v))
 	_foot()
 

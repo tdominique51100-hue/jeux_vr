@@ -57,6 +57,7 @@ var _press_y := 3.6
 var _press_on := false
 var _film := false
 var card: Control            ## rapport de choc
+var vp: PanelContainer       ## réglage de la vue
 
 func _init(s: Control) -> void: d = s
 
@@ -277,14 +278,18 @@ func hud() -> void:
 		var b := UI.toggle(WHEN[w], w == sc.when, func(_on): Game.data.when = w; Game.go("drive", d.get_meta("args", {})), 42)
 		b.focus_mode = Control.FOCUS_NONE
 		h.add_child(b)
+	var b := UI.button("Vue", _view_panel, false, 42)
+	h.add_child(b)
 	UI.solid(h)
+	# la barre espace et le bouton A valident le bouton sélectionné : en conduite, rien ne garde la sélection
+	d.get_viewport().gui_focus_changed.connect(_no_focus)
 	cluster = Cluster.new()
 	cluster.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	d.add_child(cluster)
 	var s := Game.build.spec()
 	cluster.red = s.redline + Game.build.tune.rev
 	cluster.top = ceilf(cluster.red * 1.1 / 1000.0) * 1000.0
-	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   H affichage   T ralenti   R redresser   F12 photo"
+	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   V vue   H affichage   T ralenti   R redresser   Retour arrière recommencer   F12 photo"
 	if d.mode == "zone" and not soft: t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
 	if d.mode == "zone" and soft: _menu()
 	Pc.hint(d, t).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -456,18 +461,30 @@ func input(e: InputEvent) -> void:
 		if Game.data.camera == 5: free[0] -= e.relative.x * 0.005; free[1] = clampf(free[1] + e.relative.y * 0.004, 0.02, 1.4)
 		else: look = (look - e.relative * 0.004).clamp(Vector2(-2.6, -0.6), Vector2(2.6, 0.6))
 	if e is InputEventMouseButton and e.pressed:
-		if e.button_index == MOUSE_BUTTON_WHEEL_UP: free[2] = maxf(free[2] * 0.9, 2.5)
-		if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: free[2] = minf(free[2] * 1.1, 25.0)
+		var z := int(e.button_index == MOUSE_BUTTON_WHEEL_DOWN) - int(e.button_index == MOUSE_BUTTON_WHEEL_UP)
+		var cm := int(Game.data.camera)
+		if z != 0:
+			if cm == 5: free[2] = clampf(free[2] * (1.1 if z > 0 else 0.9), 2.5, 25.0)
+			else:
+				var k := "dist" if cm == 0 else "fov"
+				ViewPanel.set_v(cm, k, ViewPanel.get_v(cm, k) + z * (0.4 if cm == 0 else 2.0))
 	if e is InputEventJoypadButton and e.pressed:
 		match e.button_index:
 			JOY_BUTTON_RIGHT_SHOULDER: _shift(1)
 			JOY_BUTTON_LEFT_SHOULDER: _shift(-1)
 			JOY_BUTTON_Y: _next_cam()
+			JOY_BUTTON_BACK: d.restart()
+			JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
+				var cm := int(Game.data.camera)
+				var k := "dist" if cm == 0 else "fov"
+				ViewPanel.set_v(cm, k, ViewPanel.get_v(cm, k) + (0.4 if cm == 0 else 2.0) * (1.0 if e.button_index == JOY_BUTTON_DPAD_DOWN else -1.0))
 			JOY_BUTTON_X: d._rescue_any()
 			JOY_BUTTON_B: _slow(not slow)
 	if not e is InputEventKey or not e.pressed or e.echo: return
 	match e.keycode:
 		KEY_C: _next_cam()
+		KEY_V: _view_panel()
+		KEY_BACKSPACE: d.restart()
 		KEY_T: _slow(not slow)
 		KEY_R: d._rescue_any()
 		KEY_H:
@@ -493,6 +510,7 @@ func _shift(by: int) -> void:
 func _next_cam() -> void:
 	Game.data.camera = (Game.data.camera + 1) % CAMS.size()
 	look = Vector2.ZERO
+	if vp: _view_panel(); _view_panel()
 	UI.toast(d, "Caméra : " + CAMS[Game.data.camera], UI.TXT, 1.0)
 
 func _physics_process(_dt: float) -> void:
@@ -503,7 +521,7 @@ func show(dt: float) -> void:
 	if dmg: dmg.update()
 	var h: float = s.y if soft else 0.0
 	shake = lerpf(shake, 0.0, clampf(dt * 5.0, 0.0, 1.0))
-	if Input.get_mouse_button_mask() == 0 and s.vx > 3.0: look = look.lerp(Vector2.ZERO, clampf(dt * 2.0, 0.0, 1.0))
+	if Game.data.recenter and Input.get_mouse_button_mask() == 0 and s.vx > 3.0: look = look.lerp(Vector2.ZERO, clampf(dt * 2.0, 0.0, 1.0))
 	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	if rs.length() > 0.2: look = look.lerp(Vector2(-rs.x * 2.4, -rs.y * 0.5), clampf(dt * 8.0, 0.0, 1.0))
 	var cam: Camera3D = d.cam
@@ -515,38 +533,46 @@ func show(dt: float) -> void:
 	var sz: Vector3 = Game.build.car().size
 	_feel(dt)
 	var mode := int(Game.data.camera)
+	var vv := func(k: String) -> float: return ViewPanel.get_v(mode, k)
+	var tl := deg_to_rad(vv.call("tilt"))
+	var fw: float = vv.call("fov")
+	var off := Vector3(-vv.call("fwd"), vv.call("up"), vv.call("side") * -1.0)
 	match mode:
 		0:
 			# suiveuse sur ressort : elle prend du retard à l'accélération, se tasse au freinage, glisse vers l'extérieur en virage
 			var f := Vector2.from_angle(d.cam_yaw + look.x)
 			var ground := maxf(Relief.h(s.pos), h - 0.3)
 			var long := maxf(sz.x, 3.8)
-			var at := Scenery.to3(s.pos - f * (long * 0.5 + 3.1 + v * 0.7 + _lag.x), ground + sz.z * 0.95 + 0.12 + look.y * 2.0 + _lag.y) + Scenery.to3(f.orthogonal()) * _lag.z
+			var lg: Vector3 = _lag * vv.call("lag")
+			var dd := maxf(3.1 + vv.call("dist"), 0.9)
+			var at := Scenery.to3(s.pos - f * (long * 0.5 + dd + v * 0.7 + lg.x), ground + sz.z * 0.95 + 0.12 + look.y * 2.0 + lg.y + off.y) + Scenery.to3(f.orthogonal()) * (lg.z - off.z)
 			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.45)
 			_cy = lerpf(_cy, ground, clampf(dt * 9.0, 0.0, 1.0)) if absf(_cy - ground) < 3.0 else ground
-			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 3.0, _cy + sz.z * 0.62), Vector3.UP)
+			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 3.0, _cy + sz.z * 0.62) + Scenery.to3(f.orthogonal()) * -off.z, Vector3.UP)
+			cam.rotate_object_local(Vector3.RIGHT, tl)
 			cam.rotate_object_local(Vector3.BACK, _roll)
-			cam.fov = 47.0 + v * 15.0
-		1: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.06 + look.y), Vector3(-half.x * 0.42, sz.z * 0.80, 0)), jit, 60.0 + v * 8.0)
+			cam.fov = clampf(47.0 + v * 15.0 + fw, 15.0, 110.0)
+		1: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.06 + look.y + tl), Vector3(-half.x * 0.42, sz.z * 0.80, 0) + off), jit, 60.0 + v * 8.0 + fw)
 		2:
 			# l'œil est tenu par le cou : il s'enfonce, part en avant au freinage et de côté en virage ; le regard cherche la corde
-			var hb := Basis(Vector3.UP, PI / 2 + look.x + _gazd) * Basis(Vector3.RIGHT, -0.085 + look.y)
-			var m := bt * Transform3D(hb, pit.eye + _head)
+			var hb := Basis(Vector3.UP, PI / 2 + look.x + _gazd) * Basis(Vector3.RIGHT, -0.085 + look.y + tl)
+			var m := bt * Transform3D(hb, pit.eye + _head + off)
 			# la tête garde l'horizon à moitié
 			var e := m.basis.orthonormalized()
 			var lvl := Basis.looking_at(-e.z, Vector3.UP)
-			_mount(cam, Transform3D(e.slerp(lvl, 0.45), m.origin), jit * 0.6, 58.0)
-		3: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + 0.30 + look.x) * Basis(Vector3.RIGHT, -0.10 + look.y), Vector3(half.x * 0.05, 0.55, half.y + 0.55)), jit, 58.0)
+			_mount(cam, Transform3D(e.slerp(lvl, 0.45), m.origin), jit * 0.6, 58.0 + fw)
+		3: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + 0.30 + look.x) * Basis(Vector3.RIGHT, -0.10 + look.y + tl), Vector3(half.x * 0.05, 0.55, half.y + 0.55) + off), jit, 58.0 + fw)
 		4:
 			var tgt := Scenery.to3(s.pos, 0.6 + h)
 			if tv == Vector3.ZERO or tv.distance_to(tgt) > 75.0:
 				var f := Vector2.from_angle(s.yaw)
 				tv = Scenery.on(s.pos + f * 45.0 + f.orthogonal() * (9.5 if randf() < 0.5 else -9.5), randf_range(1.0, 4.5))
 			cam.look_at_from_position(tv, tgt)
-			cam.fov = clampf(rad_to_deg(2.0 * atan(4.2 / maxf(tv.distance_to(tgt), 4.0))), 7.0, 65.0)
+			cam.fov = clampf(rad_to_deg(2.0 * atan(4.2 / maxf(tv.distance_to(tgt), 4.0))) + fw * 0.6, 5.0, 85.0)
 		_:
 			var tgt := Scenery.to3(s.pos, 0.7 + h)
 			var dir := Vector3(sin(free[0]) * cos(free[1]), sin(free[1]), cos(free[0]) * cos(free[1]))
+			tgt.y += off.y
 			var at: Vector3 = tgt + dir * free[2]
 			# un obstacle entre la voiture et l'œil : la caméra passe devant
 			var q := PhysicsRayQueryParameters3D.create(tgt, at)
@@ -555,7 +581,7 @@ func show(dt: float) -> void:
 			if hit and hit.collider is StaticBody3D: at = tgt + dir * maxf(tgt.distance_to(hit.position) - 0.25, 1.2)
 			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.2)
 			cam.look_at_from_position(at + jit, tgt)
-			cam.fov = 45.0
+			cam.fov = 45.0 + fw
 	pit.update(s, me.steer_angle if soft else s.wheel_angle(), mode == 2, dt)
 	if cluster: cluster.inside = mode == 2
 	if rain: rain.position = cam.position + Vector3(0, 6.5, 0) + Scenery.to3(Vector2.from_angle(s.yaw) * s.vx * 0.35)
@@ -702,6 +728,15 @@ func show_soft() -> void:
 		e.animate(_eth, d.sim.eng, get_process_delta_time())
 	for o in props:
 		if not wd.etat(o.id).dort or o.get("fresh", true): o.view.update(); o.fresh = false
+
+func _no_focus(c: Control) -> void:
+	if is_instance_valid(c) and not c is LineEdit and d.is_ancestor_of(c): c.release_focus.call_deferred()
+
+func _view_panel() -> void:
+	if vp: vp.queue_free(); vp = null; Game.save(); return
+	var v := Pc.panel(d, [1, 0, 1, 0], [-364, 172, -20, 180], 6)
+	vp = v.get_parent()
+	ViewPanel.fill(v, CAMS, func(i): Game.data.camera = i; look = Vector2.ZERO, _view_panel)
 
 const PLAYS := {"mur50": ["1", "Mur 50"], "mur80": ["2", "Mur 80"], "mur120": ["3", "Mur 120"], "poteau": ["4", "Poteau"], "face": ["5", "Face-à-face"], "tonneau": ["6", "Tonneau"], "tremplin": ["7", "Tremplin"], "chute": ["8", "Chute 12 m"], "presse": ["9", "Presse"]}
 

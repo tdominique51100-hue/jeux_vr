@@ -414,7 +414,7 @@ void World::wheels(Body &o, R dt, V &tq) {
 			// glissement combiné : l'effort total est partagé selon la direction du glissement
 			R rho = std::sqrt(sx * sx + sy * sy) + 1e-9;
 			R F0 = pk * std::sin(1.47 * std::atan(rho)) / rho;
-			R fl = F0 * sx * 1.06, ft = -F0 * sy;                             // un peu plus d'adhérence en long qu'en travers
+			R fl = F0 * sx * 1.06, ft = -F0 * sy * w.lat;                             // un peu plus d'adhérence en long qu'en travers
 			// chasse du pneu : elle s'effondre à l'approche de la limite, le volant s'allège
 			w.mz += ft * std::max(0.0, 0.040 * (1 - rho / 3.2));
 			R slide = std::hypot(w.w * w.radius - vl, vt);

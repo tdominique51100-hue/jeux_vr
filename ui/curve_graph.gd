@@ -50,6 +50,7 @@ func _draw() -> void:
 				pl.append(Vector2(r.position.x + r.size.x * p.x / xm, r.end.y - r.size.y * maxf(p.z if k == 0 else p.y, 0.0) / ym))
 			if pl.size() > 1: draw_polyline(pl, s.color_p if k == 0 else s.color_t, 2.5 if last else 1.5, true)
 		for k in 2:
+			if s.name == "origine": continue
 			var nm: String = ("Puissance (ch)" if k == 0 else "Couple (Nm)") + (" " + s.name if s.name != "" else "")
 			draw_rect(Rect2(lx, 14, 14, 4), s.color_p if k == 0 else s.color_t)
 			draw_string(font, Vector2(lx + 19, 22), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UI.TXT)

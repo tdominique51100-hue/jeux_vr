@@ -51,6 +51,7 @@ var a := 1.2
 var b := 1.2
 var h := 0.5
 var mu := 1.0
+var lat := 1.0            ## part de l'adhérence disponible en virage
 var radius := 0.3
 var ratios: Array = []
 var final := 4.0
@@ -100,7 +101,7 @@ func kmh() -> float: return vx * 3.6
 ## Angle de braquage demandé. Au volant complet, les pneus avant arrivent juste à leur limite, comme sous la main d'un bon conducteur.
 func wheel_angle() -> float:
 	var v := maxf(absf(vx), 0.0)
-	return steer * minf(0.60, atan((a + b) * mu * surface * 9.81 / maxf(v * v, 1.0)) + 0.13)
+	return steer * minf(0.60, atan((a + b) * mu * lat * surface * 9.81 / maxf(v * v, 1.0)) + 0.13)
 
 func total_ratio() -> float:
 	if gear == 0: return 0.0
@@ -132,7 +133,9 @@ func _drive(dt: float, driven: float) -> Vector2:
 		ped *= clampf(1.0 - (sl - 0.09) * 5.0, 0.04, 1.0)
 	if stability and vx > 5.0: ped *= clampf(1.0 - (absf(vy - b * yaw_rate) / vx - 0.14) * 7.0, 0.0, 1.0)
 	if shift_t > 0.0 and gear > 1: ped *= 0.15 if box == "man" else 0.75
+	if eng.tune.vmax > 0.0: ped *= clampf((eng.tune.vmax - kmh()) * 0.25, 0.0, 1.0)
 	eng.pedal = ped
+	eng.launch_on = launch_hold or throttle > 0.5 and brake > 0.5 and absf(vx) < 1.0
 	eng.airflow = maxf(vx, 0.0)
 	var we := eng.rpm * TAU / 60.0
 	var wg := driven * ratio

@@ -85,8 +85,8 @@ static func controls(sim: EngineSim, vol: float, cab: float, speed := 1.0) -> Pa
 	var wreck := clampf(sim.rpm / 200.0, 0.0, 1.0) if sim.fx.valves_dead else 0.0
 	var cold := clampf((60.0 - sim.t_cool) / 80.0, 0.0, 1.0)
 	return PackedFloat32Array([sim.rpm, clampf(sim.load_frac, 0.0, 1.0), clampf(sim.boost_bar, 0.0, 3.0), clampf(sim.spool / full, 0.0, 1.8), clampf(sim.pedal, 0.04, 1.0), cold,
-		clampf(sim.fx.bottom_noise, 0.0, 1.5), clampf(sim.fx.top_noise, 0.0, 1.5), clampf(sim.fx.turbo_noise, 0.0, 1.5), clampf(sim.fx.boost_leak * sim.boost_bar * 0.4 + sim.fx.air_leak * 0.05, 0.0, 1.0),
-		1.0 if sim.tune.exhaust else 0.0, cab, vol if sim.rpm > 25.0 or turn else 0.0, speed, 1.0 if turn else 0.0, 1.0 if sim.running else 0.0, 0.85 if sim.cut else 0.0, wreck])
+		clampf(maxf(sim.fx.bottom_noise, sim.tn.bottom), 0.0, 1.5), clampf(maxf(sim.fx.top_noise, sim.tn.top), 0.0, 1.5), clampf(sim.fx.turbo_noise, 0.0, 1.5), clampf(sim.fx.boost_leak * sim.boost_bar * 0.4 + sim.fx.air_leak * 0.05, 0.0, 1.0),
+		1.0 if sim.tune.exhaust else clampf((1.0 - sim.tn.exk) * 0.45, 0.0, 0.4), cab, vol if sim.rpm > 25.0 or turn else 0.0, speed, 1.0 if turn else 0.0, 1.0 if sim.running else 0.0, 0.85 if sim.cut else 0.0, wreck])
 
 func _player() -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()

@@ -74,6 +74,11 @@ func attach(w: RefCounted, verts: PackedVector3Array, raw: Array, prop := false)
 		world.roue(id, {"pos": hubs[i], "rayon": radius_of(hubs[i]), "largeur": 0.2, "masse": wm, "ressort": k, "amorti": 2.0 * 0.38 * sqrt(k * load / 9.81), "course": 0.11,
 			"pneu": 2.1e5, "mu": mu, "barre": k * bars[0 if front else 1] * sport, "avant": front, "charge": load})
 	for i in 4: world.adherence(id, i, 0.99 if i < 2 else 1.05)
+	# un pneu de dragster a des flancs mous : il tient en long, peu en travers. Et une gomme trop tendre
+	# coucherait une voiture haute : la carcasse cède avant, à une part de la limite de renversement.
+	var tip := absf(hubs[0].z) / (h + 0.02)
+	lat = minf(0.68 if build.tyres == "drag" else 1.0, 0.80 * tip / mu)
+	world.travers(id, lat)
 	_rubber()
 
 ## Gomme : une semi-slick froide glisse, un pneu de route s'accommode de tout.

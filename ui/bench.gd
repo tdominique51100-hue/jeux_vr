@@ -69,6 +69,9 @@ func _ready() -> void:
 	var id: String = job.get("engine", a.get("engine", "b_s54"))
 	if mode == "job": quote = CampaignDB.quote(job)
 	load_engine(id)
+	if a.get("tune") is Dictionary: sim.tune = a.tune
+	for f in a.get("faults", []): sim.add_fault(f.id, f.cyl, f.sev)
+	if a.get("tab", "") != "": show_tab(a.tab)
 	if mode == "job":
 		for f in job.faults: sim.add_fault(f.id, f.cyl, f.sev)
 		show_tab("Client")
@@ -298,26 +301,9 @@ func _tab_faults() -> void:
 
 func _tab_tune() -> void:
 	var v := UI.vbox(6)
-	add_tune(v, sim.spec, sim.tune, func(): curve = [])
-	v.add_child(UI.label("Un réglage trop poussé use vraiment les pièces : surveille le cliquetis et la température.", 18, UI.DIM, true))
+	TunePanel.compact(v, sim.spec, sim.tune, func(): curve = [])
+	panel_body.add_child(UI.button("Poste de réglage complet", func(): Game.go("tune", {"back": "bench", "engine": sim.spec.id, "tune": sim.tune, "faults": sim.faults}), true, 48))
 	panel_body.add_child(UI.scroll(v))
-
-## Réglages partagés avec le garage de swap.
-static func add_tune(v: Control, s: EngineSpec, t: Dictionary, changed: Callable) -> void:
-	var set_k := func(k: String, x): t[k] = x; changed.call()
-	if s.is_ev():
-		v.add_child(UI.slider("Courant maxi", 0, 1, 0.1, t.boost, func(x): return "+%d %%" % (x * 15), func(x): set_k.call("boost", x)))
-		return
-	if s.is_boosted(): v.add_child(UI.slider("Pression ajoutée", -0.5, 1.5, 0.05, t.boost, func(x): return "%+.2f bar" % x, func(x): set_k.call("boost", x)))
-	else: v.add_child(UI.slider("Kit turbo", 0, 1.5, 0.1, t.turbo_kit, func(x): return "aucun" if x < 0.05 else "%.1f bar" % x, func(x): set_k.call("turbo_kit", x)))
-	if not s.is_diesel():
-		v.add_child(UI.slider("Avance à l'allumage", -10, 12, 1, t.adv, func(x): return "%+d°" % x, func(x): set_k.call("adv", x)))
-		v.add_child(UI.slider("Richesse pleine charge", 0.75, 1.10, 0.01, t["lambda"], func(x): return "lambda %.2f" % x, func(x): set_k.call("lambda", x)))
-		v.add_child(UI.slider("Carburant", 0, 3, 1, [95.0, 98.0, 102.0, 112.0].find(t.octane), func(x): return ["SP95", "SP98", "Course 102", "E85 / 112"][int(x)], func(x): set_k.call("octane", [95.0, 98.0, 102.0, 112.0][int(x)])))
-	v.add_child(UI.slider("Rupteur", -1000, 1500, 50, t.rev, func(x): return "%d tr/min" % (s.redline + x), func(x): set_k.call("rev", x)))
-	v.add_child(UI.slider("Arbres à cames", 0, 1, 0.25, t.cams, func(x): return ["origine", "route", "sport", "rallye", "course"][int(x * 4)], func(x): set_k.call("cams", x)))
-	v.add_child(UI.toggle("Échappement libre", t.exhaust, func(on): set_k.call("exhaust", on)))
-	v.add_child(UI.toggle("Bas moteur forgé", t.forged, func(on): set_k.call("forged", on)))
 
 func _tab_tools() -> void:
 	var v := UI.vbox(6)

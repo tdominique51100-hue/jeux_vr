@@ -21,6 +21,7 @@ téléphone Android (paysage) et PC Windows.
 - **Moteurs reconnaissables** : 88 fiches d'aspect (couvre-culasse, cache, admission, collecteur, turbo, catalyseur) et ligne d'échappement complète ; un swap change aussi le pot de la voiture.
 - **Pannes visibles** : courroie ou chaîne rompue qui pend, carter percé, coulures d'huile, de carburant et de liquide,
   gouttes et flaques au sol, traînée derrière la voiture.
+- **Tout se règle** : 73 réglages par famille (allumage, carburant, distribution, bas moteur, suralimentation, huile, électronique) et des cartographies régime et charge, moteur tournant ; chacun agit sur la physique et d'origine rien ne change (`sim/tuning.gd`).
 - **Son synthétisé en direct** : chaque combustion part au bon angle, traverse sa ligne d'échappement et son silencieux ; aucun enregistrement.
 
 ## Organisation
@@ -59,6 +60,7 @@ L'export Android demande le SDK Android et une clé de signature, donnée par le
 
 - La structure souple a une maille d'environ 35 cm ; les ouvrants arrachés sont rigides, les vitres se fêlent mais ne tombent pas en morceaux.
   Résistances et masses sont réparties d'après des ordres de grandeur, pas d'après les plans de chaque modèle. Le 400 m garde le châssis simple.
+- Les effets des réglages suivent des ordres de grandeur d'atelier, pas des mesures constructeur.
 - L'édition PC demande une carte graphique Vulkan ou Direct3D 12.
 
 - Les moteurs 3D sont construits d'après leurs cotes et leur architecture, ce ne sont pas des scans.

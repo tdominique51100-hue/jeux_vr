@@ -25,8 +25,18 @@ var hold_rpm := -1.0       ## régime imposé (banc)
 var removed := {}          ## pièces déposées
 
 # Réglages
-var tune := {"boost": 0.0, "adv": 0.0, "lambda": 0.88, "rev": 0.0, "octane": 98.0,
-	"forged": false, "cams": 0.0, "turbo_kit": 0.0, "exhaust": false, "cooling": 1.0}
+var tune := Tuning.defaults()
+var tn: Tuning.Mods        ## effets calculés des réglages
+var u := {}                ## réglages valables pour ce moteur, les autres remis d'origine
+var launch_on := false     ## voiture tenue sur la ligne de départ
+var _vd0 := 0.0
+var _inertia0 := 0.0
+var _hash := 0
+var _tick := 0
+var _ped := 0.0
+var knock_margin := 9.0    ## degrés avant cliquetis
+var egt_t := 20.0          ## température d'échappement stabilisée
+var starved := 1.0         ## carburant délivré / demandé
 
 # Environnement
 var t_amb := 20.0
@@ -62,7 +72,7 @@ var fuel_gps := 0.0
 var air_gps := 0.0
 var smoke := Vector3.ZERO  ## noire, bleue, blanche
 var misfire := PackedFloat32Array()
-var wear := {"coussinets": 0.0, "pistons": 0.0, "joint": 0.0, "turbo": 0.0, "soupapes": 0.0}
+var wear := {"coussinets": 0.0, "pistons": 0.0, "joint": 0.0, "turbo": 0.0, "soupapes": 0.0, "bobines": 0.0, "pompe": 0.0}
 var cut := false
 var clicking := false
 
@@ -100,9 +110,21 @@ func _init(s: EngineSpec) -> void:
 	vd = s.swept_720()
 	inertia = 0.05 if s.is_ev() else (0.03 + vd * 1000.0 * (0.032 if s.redline > 6000 else 0.055))
 	if s.id == "u_1340": inertia = 0.03
+	_vd0 = vd; _inertia0 = inertia
+	tn = Tuning.Mods.new(s, tune); u = tune
 	heat_max = s.watts() * 0.75
 	lam_fl = 1.32 if s.is_diesel() else 0.88
 	if not s.is_ev(): _calibrate()
+
+## Relit les réglages s'ils ont changé.
+func retune() -> void:
+	var h := tune.hash()
+	if h == _hash: return
+	_hash = h
+	u = Tuning.only(spec, tune)
+	tn = Tuning.Mods.new(spec, u)
+	vd = _vd0 * tn.vd
+	inertia = _inertia0 * tn.inertia
 
 # ------------------------------------------------------------------ calage
 
@@ -151,8 +173,8 @@ func _lut(t: PackedFloat32Array, n: float) -> float:
 	return lerpf(t[i], t[i + 1], f - i)
 
 func _eta() -> float:
-	if spec.is_diesel(): return 0.74 * (1.0 - pow(spec.cr, -0.35))
-	return 0.71 * (1.0 - pow(spec.cr, -0.35)) * (0.9 if spec.is_rotary() else 1.0)
+	if spec.is_diesel(): return 0.74 * (1.0 - pow(spec.cr + tn.cr, -0.35))
+	return 0.71 * (1.0 - pow(spec.cr + tn.cr, -0.35)) * (0.9 if spec.is_rotary() else 1.0)
 
 ## Énergie libérée par kg d'air selon la richesse (J).
 func _q_air(l: float) -> float:
@@ -174,12 +196,12 @@ func _visc(t: float) -> float: return clampf(exp((90.0 - t) * 0.0165), 0.75, 5.0
 func _fmep(n: float, m: float, visc: float) -> float:
 	var sp := 2.0 * spec.stroke * 0.001 * n / 60.0
 	var pmax := m * 0.01 * pow(spec.cr, 1.25) * 2.4
-	var f := (0.33 + 0.0035 * pmax + 0.05 * sp + 0.0016 * sp * sp) * (0.72 + 0.28 * visc)
+	var f := (0.33 + 0.0035 * pmax + 0.05 * sp + 0.0016 * sp * sp) * (0.72 + 0.28 * visc) * tn.fric
 	if spec.is_rotary(): f *= 0.75
 	return (f + 0.6 * exp(-n / 150.0)) * 100.0
 
 func _p_exh(flow_frac: float, b: float) -> float:
-	return P0 + 14.0 * flow_frac * flow_frac + b * 100.0 * (0.9 if spec.has_turbo() or tune.turbo_kit > 0.0 else 0.0)
+	return P0 + 14.0 * flow_frac * flow_frac * tn.exk + b * 100.0 * (0.9 * tn.bpk if spec.has_turbo() or u.turbo_kit > 0.0 else 0.0)
 
 func _ret_nom(m: float) -> float:
 	return (5.0 if spec.is_boosted() else 2.5) * clampf(m / P0 - 0.3, 0.0, 1.0)
@@ -334,6 +356,9 @@ func advance(dt: float) -> void:
 		step(DT)
 
 func step(dt: float) -> void:
+	if _tick <= 0: retune(); _tick = 12
+	_tick -= 1
+	_ped = pedal if u.pedal == 1.0 else pow(clampf(pedal, 0.0, 1.0), u.pedal)
 	if spec.is_ev():
 		_step_ev(dt)
 		return
@@ -348,22 +373,27 @@ func step(dt: float) -> void:
 	var rail_target := fx.fuel_p if powered or (spec.feed == "pompe" and ignition) else 0.0
 	fuel_rail = move_toward(fuel_rail, rail_target, dt * (2.5 if rail_target > fuel_rail else 0.05))
 	if spec.is_diesel():
-		glow = move_toward(glow, fx.glow if ignition else 0.0, dt * 0.45)
+		glow = move_toward(glow, fx.glow if ignition else 0.0, dt * 0.45 * u.glow_k)
 
-	var rev: float = spec.redline + tune.rev
+	var rev: float = spec.redline + u.rev
+	if launch_on and u.launch > 0.0: rev = minf(rev, maxf(u.launch, spec.idle * 1.6))
 	if n > rev: cut = true
-	elif n < rev - 120.0: cut = false
+	elif n < rev - u.rev_hys: cut = false
+	var idle0: float = maxf(spec.idle + u.idle, 250.0)
 
 	# --- air
-	var turbo: bool = spec.has_turbo() or tune.turbo_kit > 0.0
+	var turbo: bool = spec.has_turbo() or u.turbo_kit > 0.0
 	var p_up := P0 + boost_bar * 100.0
-	var ped := minf(pedal, fx.throttle_max)
-	var idle_t := spec.idle * (1.0 + 0.4 * clampf((55.0 - t_cool) / 50.0, 0.0, 1.0))
+	var ped := minf(_ped, fx.throttle_max)
+	var idle_t := idle0 * (1.0 + 0.4 * clampf((55.0 - t_cool) / 50.0, 0.0, 1.0))
 	var area := a_max
-	var closed := pedal < 0.03
+	var closed := _ped < 0.03
 	if not spec.is_diesel():
-		area = a_max * pow(ped, 1.7)
+		area = a_max * u.thr * u.thr * pow(ped, 1.7)
 		var ff_i := a_idle * (1.0 + 1.1 * clampf((85.0 - t_cool) / 70.0, 0.0, 1.0))
+		if not need_ecu:
+			if idle0 != spec.idle: ff_i *= pow(idle0 / spec.idle, 1.6)
+			ff_i *= 1.0 + 0.5 * u.choke
 		var ia := ff_i
 		if need_ecu and running:
 			if closed and n < idle_t * 1.6:
@@ -373,8 +403,9 @@ func step(dt: float) -> void:
 		area += minf(ia, a_idle * 6.0) * (1.0 - fx.idle_block * 0.92)
 		area += a_idle * fx.air_leak
 	var ve := _lut(ve_t, n)
-	if tune.cams != 0.0: ve *= 1.0 + 0.2 * tune.cams * (n / spec.redline - 0.5)
-	if tune.exhaust: ve *= 1.0 + 0.045 * n / spec.redline
+	ve *= tn.ve(n)
+	if u.cams != 0.0: ve *= 1.0 + 0.2 * u.cams * (n / spec.redline - 0.5)
+	if u.exhaust: ve *= 1.0 + 0.045 * n / spec.redline
 	ve *= 1.0 - 0.012 * absf(fx.cam_offset)
 	if fx.vvt_dead: ve *= 1.0 - 0.16 * absf(n / spec.redline * 2.0 - 0.9)
 	if fx.swirl > 0.0: ve *= 1.0 - 0.18 * fx.swirl * clampf(1.4 - n / spec.nm_rpm, 0.0, 1.0)
@@ -403,15 +434,23 @@ func step(dt: float) -> void:
 	var mdot := air_cyc * n / 120.0
 	air_gps = mdot * 1000.0
 	var egr := fx.egr * (1.0 if n < spec.redline * 0.7 else 0.5)
+	# recyclage commandé, seulement à charge partielle ; croisement des soupapes à basse pression
+	if u.egr_k != 1.0 and _ped > 0.05 and _ped < 0.6: egr = clampf(egr + 0.08 * (u.egr_k - 1.0), 0.0, 0.5)
+	if not spec.is_diesel():
+		var ov: float = maxf(u.cam_in + u.cam_ex, 0.0) + u.cams * 6.0
+		if ov > 0.0: egr += ov * 0.008 * clampf((70.0 - map_kpa) / 40.0, 0.0, 1.0)
 	var o2_air := air_cyc * (1.0 - egr)
 
 	# --- turbo
 	_boost(dt, n, mdot, turbo)
-	t_charge += (_t_charge_at(boost_bar) + (t_amb - 20.0) + clampf(t_cool - 90.0, 0.0, 60.0) * 0.2 - t_charge) * dt * 2.0
+	t_charge += (_charge_goal() + (t_amb - 20.0) + clampf(t_cool - 90.0, 0.0, 60.0) * 0.2 - t_charge) * dt * 2.0
+	var load: float = 100.0 * map_kpa / (P0 + _lut(bst_t, n) * 100.0)
+	if spec.is_diesel(): load = 100.0 * _ped
 
 	# --- richesse et combustion
 	var q_total := 0.0
-	var can_fire := fuel_on and not cut and not fx.valves_dead and n > 60.0 and fuel_rail > 0.3 and removed.is_empty()
+	var dfco: bool = u.dfco and closed and running and n > idle_t * 1.7
+	var can_fire := fuel_on and not cut and not dfco and not fx.valves_dead and n > 60.0 and fuel_rail > 0.3 and removed.is_empty()
 	var sum_w := 0.0
 	smoke = Vector3.ZERO
 	var ret := 0.0
@@ -420,37 +459,47 @@ func step(dt: float) -> void:
 		for i in spec.cyl: sum_w += 1.0 - misfire[i]
 	else:
 		var warm := t_cool > 45.0
-		var wot := pedal > 0.75 or (map_kpa > P0 * 0.93 and pedal > 0.3)
-		var l_cmd: float = tune.lambda if wot else (0.86 if not warm else 1.0)
+		var wot := _ped > 0.75 or (map_kpa > P0 * 0.93 and _ped > 0.3)
+		var l_cmd: float = u.lambda if wot else (u.l_cold if not warm else u.l_cruise)
+		if tn.maps: l_cmd /= 1.0 + tn.at(tn.fuel, n, load) * 0.01
 		var meas := 1.0
 		if spec.feed == "carbu":
 			lam = l_cmd / maxf(fx.carb_mix, 0.2)
+			var open := clampf(area / maxf(a_idle * 6.0, 1e-9), 0.0, 1.0)
+			lam /= lerpf(u.pilot_jet, u.jet, open) * 0.01 * (1.0 + 0.022 * u.float) * (1.0 + 0.45 * u.choke)
+			_dped = lerpf(_dped, maxf((_ped - _ped0) / dt, 0.0), clampf(dt * 5.0, 0.0, 1.0)); _ped0 = _ped
+			if u.accel != 1.0: lam *= clampf(1.0 + (1.0 - u.accel) * minf(_dped, 4.0) * 0.25, 0.6, 1.8)
 			lam *= 1.0 + 0.32 * fx.air_leak * clampf(a_idle / maxf(area, 1e-9), 0.0, 1.0)
 		else:
-			meas = fx.maf * (1.0 - clampf(fx.air_leak * a_idle / maxf(area, 1e-9) * 0.55, 0.0, 0.6))
+			meas = fx.maf * tn.fp * (1.0 - clampf(fx.air_leak * a_idle / maxf(area, 1e-9) * 0.55, 0.0, 0.6))
 			var err := 1.0 / maxf(meas * _supply(n, air_cyc), 0.05)
 			if fx.o2_dead: trim = move_toward(trim, 0.24, dt * 0.08)
 			elif warm and not wot and running:
 				trim = move_toward(trim, clampf(err - 1.0, -0.25, 0.25), dt * 0.06 * heat_speed)
 			lam = l_cmd * err / (1.0 + trim)
+			if u.inj > 1.4 and closed: lam /= 1.0 + (u.inj - 1.4) * 0.16
 		if spec.feed == "carbu": lam /= maxf(_supply(n, air_cyc), 0.05)
 		# avance
-		ret = _ret_nom(map_kpa) - tune.adv - fx.ign_offset
+		#   ret : retard par rapport à l'optimum, en degrés
+		ret = _ret_nom(map_kpa) - u.adv - fx.ign_offset
+		if tn.maps: ret -= tn.at(tn.ign, n, load)
 		if closed and running and n < idle_t * 1.7:
 			ret += clampf(12.0 + (n - idle_t) * 0.06, 0.0, 26.0)
 		if fx.knock_deaf: ret += 6.0
 		_knock(dt, ret)
+		ret_cmd = ret
 		ret += knock_ret
 		var q0 := o2_air * 2.96e6 * _eta() * _low_loss(n) * _residual(map_kpa) * _ign_eff(ret)
-		if tune.octane >= 110.0: q0 *= 1.03
+		if u.octane >= 110.0: q0 *= 1.03
+		var weak := _spark_loss(dt, n)
 		for i in spec.cyl:
 			var w := 0.0
 			if can_fire:
 				var li := lam / fx.inj[i]
-				var sp := fx.spark[i]
+				var sp := fx.spark[i] - weak
 				# une étincelle faible rate surtout en charge
 				if sp > 0.0 and sp < 0.98: sp = clampf(1.0 - (1.0 - sp) * (0.5 + map_kpa / P0), 0.0, 1.0)
-				w = _k_lambda(li) * sp * pow(fx.comp[i], 1.3) if fx.comp[i] > 0.35 else 0.0
+				w = _k_lambda(li) * sp * pow(fx.comp[i] * tn.comp, 1.3) if fx.comp[i] > 0.35 else 0.0
 			misfire[i] = 1.0 - clampf(w, 0.0, 1.0)
 			sum_w += w
 		q_total = q0 * sum_w / spec.cyl
@@ -458,10 +507,16 @@ func step(dt: float) -> void:
 		smoke.x = clampf((0.8 - lam) * 3.0, 0.0, 1.0)
 		for i in spec.cyl:
 			if fx.inj[i] > 1.4: smoke.x = maxf(smoke.x, 0.4)
-		fuel_gps = mdot * 1000.0 / (14.7 * maxf(lam, 0.5)) if fuel_on and not cut else 0.0
+		fuel_gps = mdot * 1000.0 / (14.7 * maxf(lam, 0.5)) if fuel_on and not cut and not dfco else 0.0
+
+	# protoxyde : à fond seulement, au-dessus de 2 500 tr/min
+	nos = 0.0
+	if u.nitrous > 0.0 and can_fire and pedal > 0.92 and n > 2500.0:
+		nos = minf(u.nitrous * 735.5 / omega, spec.nm * 0.9)
+		q_total += nos * 4.0 * PI * sum_w / spec.cyl
 
 	# --- frottements et couple
-	var visc := _visc(t_oil)
+	var visc := _visc(t_oil) * tn.visc
 	var fm: float = _fmep(n, map_kpa, visc) * (1.0 + 0.5 * wear.coussinets)
 	if oil_bar < 0.3 and n > 400.0: fm *= 1.8
 	var pump := (p_ex - map_kpa)
@@ -486,38 +541,77 @@ func step(dt: float) -> void:
 	if not ignition and rpm < 1.0: idle_int = 0.0
 	_thermal(dt, n, q_total * n / 120.0, omega * loss)
 	_oil(dt, n, visc)
-	egt = lerpf(egt, (330.0 + 470.0 * load_frac + maxf(ret, 0.0) * 8.0 + boost_bar * 40.0) if running else t_cool, dt * 1.5)
-	if wear_on and running: _wear(dt, n)
+	egt_t = t_cool
+	if running:
+		egt_t = 330.0 + 470.0 * load_frac + maxf(ret, 0.0) * 8.0 + boost_bar * 40.0
+		if spec.is_diesel(): egt_t += -soi * 9.0 + maxf(1.12 - lam, 0.0) * 1400.0
+		else: egt_t += clampf(lam - 0.88, -0.2, 0.14) * 420.0 * clampf(load_frac, 0.0, 1.0)
+		if u.antilag and closed and n > spec.redline * 0.4 and (spec.has_turbo() or u.turbo_kit > 0.0): egt_t += 380.0
+	egt = lerpf(egt, egt_t, dt * 1.5)
+	if wear_on and running:
+		_wear(dt, n)
+		_wear_break()
 
 ## Rapport entre le carburant délivré et demandé.
 func _supply(n: float, air_cyc: float) -> float:
 	var need := air_cyc * n / 120.0 / (14.5 * 0.88) / fuel_ref
-	var cap := fx.fuel_flow * fuel_rail
+	var cap := fx.fuel_flow * fuel_rail * tn.flow
 	var p := sqrt(clampf(fuel_rail, 0.01, 1.0)) if spec.feed != "carbu" else 1.0
-	return p * minf(1.0, cap / maxf(need, 1e-6))
+	starved = minf(1.0, cap / maxf(need, 1e-6))
+	return p * starved
+
+## Température visée après l'échangeur.
+func _charge_goal() -> float:
+	var c: float = 30.0 + 20.0 * boost_bar / u.ic
+	if u.filter > 1.5: c += 7.0
+	if u.water > 0.0 and pedal > 0.7: c -= u.water * 0.018
+	return c
+
+var ret_cmd := 0.0       ## retard demandé par rapport au meilleur couple
+var nos := 0.0           ## couple du protoxyde
+var _dped := 0.0
+var _ped0 := 0.0
+
+## Énergie d'étincelle manquante : écartement, pression au point d'allumage, charge des bobines, encrassement.
+func _spark_loss(dt: float, n: float) -> float:
+	var w := 0.0
+	var design := P0 + _lut(bst_t, n) * 100.0
+	var need: float = u.gap / 0.8 * map_kpa / design * (spec.cr + tn.cr) / spec.cr
+	var have: float = 1.6 + 0.7 * u.turbo_kit
+	if u.dwell < 3.0: have *= 1.0 - (3.0 - u.dwell) * 0.28 * (0.4 + n / spec.redline)
+	elif u.dwell > 3.0: have *= 1.0 + minf(u.dwell - 3.0, 1.5) * 0.10
+	w += maxf(need - have, 0.0) * 1.1
+	if u.gap < 0.65: w += (0.65 - u.gap) * 1.6 * clampf((55.0 - map_kpa) / 25.0, 0.0, 1.0)
+	if u.plug > 2.0: w += (u.plug - 2.0) * 0.07 * clampf((55.0 - t_cool) / 30.0, 0.0, 1.0)
+	if wear_on and u.dwell > 4.5 and running:
+		wear.bobines += dt * (u.dwell - 4.5) * n / spec.redline * 0.05
+		if wear.bobines >= 1.0: _break("bobine_hs", "Bobine grillée : temps de charge trop long.")
+	return clampf(w, 0.0, 1.0)
 
 func _diesel(dt: float, n: float, air: float, idle_t: float, can_fire: bool) -> float:
 	var full := _lut(ve_t, n) * vd * (P0 * 0.985 + _lut(bst_t, n) * 100.0) / (RGAS * (_t_charge_at(_lut(bst_t, n)) + 273.0)) / (14.5 * lam_fl)
-	full *= 1.0 + 0.22 * maxf(float(tune.boost), 0.0) / maxf(spec.boost, 0.3)
-	if running and pedal < 0.03 and n < idle_t * 1.4:
+	full *= 1.0 + 0.22 * maxf(float(u.boost), 0.0) / maxf(spec.boost, 0.3)
+	full *= 1.0 + u.fuel_max * 0.01
+	if tn.maps: full *= 1.0 + tn.at(tn.fuel, n, 100.0 * _ped) * 0.01
+	if running and _ped < 0.03 and n < idle_t * 1.4:
 		gov_int = clampf(gov_int + (idle_t - n) / idle_t * dt * 0.8, 0.0, 0.6)
 	var gov := clampf(gov_int + (idle_t - n) / idle_t * 1.1, 0.0, 0.8) if n < idle_t * 1.5 else 0.0
 	if not running: gov = 0.55
-	var frac := maxf(minf(pedal, fx.throttle_max), gov)
+	var frac := maxf(minf(_ped, fx.throttle_max), gov)
 	var fuel := full * frac
 	if fx.maf < 1.0: fuel = minf(fuel, full * fx.maf)
-	fuel = minf(fuel, air / (14.5 * 1.12))
+	fuel = minf(fuel, air / (14.5 * u.smoke_l))
 	var need := fuel * n / 120.0 / fuel_ref
-	fuel *= minf(1.0, fx.fuel_flow * fuel_rail / maxf(need, 1e-6)) * clampf(fuel_rail * 1.02, 0.0, 1.0)
+	fuel *= minf(1.0, fx.fuel_flow * fuel_rail * tn.flow / maxf(need, 1e-6)) * clampf(fuel_rail * 1.02, 0.0, 1.0)
 	if not can_fire: fuel = 0.0
 	lam = clampf(air / maxf(fuel * 14.5, 1e-9), 0.0, 9.0)
 	# auto-inflammation : la température de fin de compression dépend de l'étanchéité et du préchauffage
 	var heat := clampf((t_cool - 5.0) / 40.0, 0.0, 1.0)
-	var hot := maxf(glow, heat)
+	var hot := clampf(maxf(glow, heat) + (u.pilot - 2.0) * 0.06, 0.0, 1.0)
 	if running and n > 600.0: hot = maxf(hot, 0.8)
 	var ok := 0.0
 	for i in spec.cyl:
-		var c := fx.comp[i]
+		var c := fx.comp[i] * tn.comp * (1.0 + tn.cr * 0.02)
 		var w := 1.0 if c * lerpf(0.72, 1.0, hot) > (0.84 if n < 500.0 else 0.62) else 0.0
 		if n < 120.0: w = 0.0
 		if fx.inj[i] < 0.35: w = 0.0
@@ -526,10 +620,16 @@ func _diesel(dt: float, n: float, air: float, idle_t: float, can_fire: bool) -> 
 	if fuel <= 0.0: misfire.fill(0.0)
 	fuel_gps = fuel * n / 120.0 * 1000.0
 	knock = 0.0
-	smoke.x = clampf((1.32 - lam) * 3.2, 0.0, 1.0) if fuel > 0.0 and lam > 0.0 else 0.0
+	smoke.x = clampf((1.32 - lam) * 3.2 * (1.0 - (u.rail_p - 1.0) * 1.5) + maxf(u.pilot - 2.5, 0.0) * 0.08, 0.0, 1.0) if fuel > 0.0 and lam > 0.0 else 0.0
 	for i in spec.cyl:
 		if fx.inj[i] > 1.4: smoke.x = maxf(smoke.x, 0.5)
-	return fuel * 14.5 * 2.95e6 / 1.0 * _eta() * _low_loss(n) * ok / spec.cyl
+	soi = u.soi + (tn.at(tn.ign, n, 100.0 * _ped) if tn.maps else 0.0)
+	var k: float = 1.0 + (0.0030 * soi - 0.00075 * soi * soi) + (u.rail_p - 1.0) * 0.10
+	# sous 1,12 la combustion manque d'air : le surplus part surtout en fumée
+	if lam < 1.12: k *= 1.0 - (1.12 - lam) * 0.7
+	return fuel * 14.5 * 2.95e6 * k * _eta() * _low_loss(n) * ok / spec.cyl
+
+var soi := 0.0           ## avance à l'injection effective
 
 func _boost(dt: float, n: float, mdot: float, turbo: bool) -> void:
 	var tgt := 0.0
@@ -539,26 +639,43 @@ func _boost(dt: float, n: float, mdot: float, turbo: bool) -> void:
 		var bm := spec.boost
 		var lim := _lut(bst_t, n) if spec.has_turbo() else 0.0
 		var ratio := 0.0
-		if tune.turbo_kit > 0.0:
-			bm = maxf(bm, 0.0) + tune.turbo_kit
-			lim += tune.turbo_kit
+		if u.turbo_kit > 0.0:
+			bm = maxf(bm, 0.0) + u.turbo_kit
+			lim += u.turbo_kit
 			ref = flow_ref * spec.redline * 0.42 * (1.0 + bm)
 			ratio = mdot * 120.0 / ref
 			bm = maxf(bm, 0.2)
 		else:
 			ratio = mdot * 120.0 / maxf(ref, 1e-9)
-		lim += tune.boost
-		var open := 1.0 if spec.is_diesel() else clampf(pedal * 1.35, 0.0, 1.0)
-		if spec.is_diesel(): ratio *= 0.35 + 0.65 * clampf(maxf(pedal, 0.0) * 1.3, 0.0, 1.0)
+		var sz: float = u.turbo_size
+		if sz != 1.0:
+			# petit : souffle tôt puis s'étouffe ; gros : l'inverse
+			ratio *= pow(sz, -0.8)
+			lim *= pow(sz, -1.2) if n < spec.nm_rpm and sz > 1.0 else 1.0
+			if sz > 1.0 and n > spec.nm_rpm: lim = lerpf(lim, maxf(lim, bm), clampf((sz - 1.0) * 1.5, 0.0, 1.0))
+			if sz < 1.0:
+				if n < spec.nm_rpm: lim = lerpf(lim, maxf(lim, bm), 1.0 - sz)
+				else: lim *= 1.0 - (1.0 - sz) * 0.9 * clampf((n - spec.nm_rpm) / maxf(spec.redline - spec.nm_rpm, 1.0), 0.0, 1.0)
+		if u.cam_ex > 0.0: ratio *= 1.0 + u.cam_ex * 0.006
+		lim += u.boost
+		if tn.bmap: lim += tn.boost_at(n)
+		var open := 1.0 if spec.is_diesel() else clampf(_ped * 1.35, 0.0, 1.0)
+		if spec.is_diesel(): ratio *= 0.35 + 0.65 * clampf(maxf(_ped, 0.0) * 1.3, 0.0, 1.0)
 		if not running and hold_rpm < 0.0: ratio = 0.0
+		if u.antilag and running and _ped < 0.1 and n > spec.redline * 0.4:
+			open = 0.6; ratio = maxf(ratio, 0.8)
 		var avail := _boost_avail(ratio, bm) * fx.turbo_eff * (1.0 - 0.75 * fx.wg_leak)
 		tgt = clampf(minf(avail, maxf(lim, 0.0) * open), 0.0, 4.0)
 		var tau := 0.22 + 0.75 * clampf(1.0 - ratio, 0.0, 1.0)
+		if u.wg_gain != 1.0:
+			tau /= u.wg_gain
+			if tgt - spool > 0.12: tgt *= 1.0 + maxf(u.wg_gain - 1.0, 0.0) * 0.22
+		if sz != 1.0: tau *= sz
 		if tgt < spool: tau = 0.18
 		spool += (tgt - spool) * clampf(dt / tau, 0.0, 1.0)
 		boost_bar = spool * (1.0 - fx.boost_leak)
 	elif spec.induction == "compresseur":
-		tgt = (_lut(bst_t, n) + tune.boost) * clampf(pedal * 1.3, 0.0, 1.0)
+		tgt = (_lut(bst_t, n) * pow(u.pulley, 1.5) + u.boost + (tn.boost_at(n) if tn.bmap else 0.0)) * clampf(_ped * 1.3, 0.0, 1.0)
 		spool += (tgt - spool) * clampf(dt / 0.06, 0.0, 1.0)
 		boost_bar = spool * (1.0 - fx.boost_leak)
 	else:
@@ -568,15 +685,19 @@ func _boost(dt: float, n: float, mdot: float, turbo: bool) -> void:
 func _knock(dt: float, ret: float) -> void:
 	var design := P0 + _lut(bst_t, rpm if hold_rpm < 0.0 else hold_rpm) * 100.0
 	var margin := 4.0 + (ret - _ret_nom(map_kpa)) + knock_ret
-	margin -= maxf(map_kpa - design, 0.0) * 0.12 * (spec.cr / 9.5)
+	margin -= maxf(map_kpa - design, 0.0) * 0.12 * ((spec.cr + tn.cr) / 9.5)
+	margin -= tn.cr * 2.6
 	margin -= maxf(t_cool - 102.0, 0.0) * 0.3
 	margin -= maxf(t_charge - _t_charge_at(boost_bar) - 12.0, 0.0) * 0.12
 	margin -= maxf(lam - 0.92, 0.0) * 22.0
-	margin += (tune.octane - 98.0) * 0.9
+	margin += (u.octane - 98.0) * 0.9 + (u.plug - 2.0) * 1.3
+	if u.water > 0.0 and pedal > 0.7: margin += u.water * 0.011
+	if nos > 0.0: margin -= nos / spec.nm * 14.0
 	var load_k := clampf((map_kpa - 65.0) / 30.0, 0.0, 1.0)
 	knock = maxf(-margin, 0.0) * load_k if running else 0.0
-	if spec.has_ecu() and spec.year1 >= 1990 and not fx.knock_deaf:
-		if knock > 0.2: knock_ret = minf(knock_ret + dt * 25.0, 10.0)
+	knock_margin = margin if load_k > 0.0 else 9.0
+	if spec.has_ecu() and spec.year1 >= 1990 and not fx.knock_deaf and u.knock_k > 0.05:
+		if knock > 0.2 / u.knock_k: knock_ret = minf(knock_ret + dt * 25.0 * u.knock_k, 10.0 * minf(u.knock_k, 1.4))
 		else: knock_ret = maxf(knock_ret - dt * 1.2, 0.0)
 	else: knock_ret = 0.0
 
@@ -631,6 +752,7 @@ func _rotate_fine(dt: float, ind: float, loss: float, st: float) -> void:
 
 func _thermal(dt: float, n: float, power_ind: float, p_fric: float) -> void:
 	var d := dt * heat_speed
+	var cool_k: float = tune.cooling * (1.0 - 0.09 * u.rebore)
 	var q_cool := power_ind * 0.55 + p_fric * 0.35
 	if knock > 1.0: q_cool *= 1.25
 	if fx.gasket > 0.0: q_cool += power_ind * 0.25 * fx.gasket
@@ -638,17 +760,17 @@ func _thermal(dt: float, n: float, power_ind: float, p_fric: float) -> void:
 	var amb := t_amb
 	var out := (t_cool - amb) * (6.0 + airflow * 0.5)
 	if spec.cooling == "eau":
-		var th := smoothstep(84.0, 95.0, t_cool) if fx.thermostat < 0.0 else fx.thermostat
-		var fan := 0.4 * fx.fan if t_cool > 97.0 or (t_cool > 92.0 and airflow < 3.0) else 0.0
+		var th := smoothstep(u.therm, u.therm + 11.0, t_cool) if fx.thermostat < 0.0 else fx.thermostat
+		var fan := 0.4 * fx.fan if t_cool > u.fan_t or (t_cool > u.fan_t - 5.0 and airflow < 3.0) else 0.0
 		var air := maxf(fan, clampf(airflow / 32.0, 0.0, 1.3)) + 0.015
-		var flow := clampf(n / 2200.0, 0.12, 1.0) * fx.cool_pump * clampf((cool_l - 0.25) / 0.5, 0.0, 1.0)
-		out += heat_max / 62.0 * th * air * flow * fx.rad * tune.cooling * (t_cool - amb)
+		var flow: float = clampf(n / 2200.0, 0.12, 1.0) * u.water_p * fx.cool_pump * clampf((cool_l - 0.25) / 0.5, 0.0, 1.0)
+		out += heat_max / 62.0 * th * air * flow * fx.rad * cool_k * (t_cool - amb)
 	else:
-		out += heat_max / 85.0 * clampf(n / spec.redline * 1.2 + airflow / 60.0, 0.05, 1.3) * tune.cooling * maxf(t_cool - amb - 40.0, 0.0)
+		out += heat_max / 85.0 * clampf(n / spec.redline * 1.2 + airflow / 60.0, 0.05, 1.3) * cool_k * maxf(t_cool - amb - 40.0, 0.0)
 	t_cool += (q_cool - out) / c_block * d
 	t_cool = clampf(t_cool, amb, 190.0)
 	var c_oil := 9000.0 + spec.mass * 40.0
-	t_oil += (p_fric * 0.5 + power_ind * 0.03 + (t_cool + 6.0 - t_oil) * (60.0 + spec.hp * 0.9)) / c_oil * d
+	t_oil += (p_fric * 0.5 + power_ind * 0.03 + (t_cool + 6.0 - t_oil) * (60.0 + spec.hp * 0.9) - (maxf(t_oil - 80.0, 0.0) * spec.hp * 0.8 if u.oil_cool else 0.0)) / c_oil * d
 	t_oil = clampf(t_oil, amb, 200.0)
 	# pertes de liquide
 	if running:
@@ -656,32 +778,49 @@ func _thermal(dt: float, n: float, power_ind: float, p_fric: float) -> void:
 		if t_cool > 118.0: cool_l = maxf(cool_l - 0.004 * d, 0.0)
 		oil_l = maxf(oil_l - fx.oil_leak * d / 3600.0 / 5.0 * 2.0, 0.0)
 	smoke.z = fx.gasket * float(running)
-	smoke.y = fx.oil_burn * float(running) * clampf(0.35 + n / spec.redline, 0.0, 1.0)
+	smoke.y = clampf(fx.oil_burn + maxf(u.ring - 0.6, 0.0) * 1.5 + maxf(oil_l * u.oil_fill - 1.15, 0.0) * 1.6, 0.0, 1.0) * float(running) * clampf(0.35 + n / spec.redline, 0.0, 1.0)
 
 func _oil(dt: float, n: float, visc: float) -> void:
-	var lvl := clampf((oil_l - 0.2) / 0.25, 0.0, 1.0)
-	var clr: float = fx.oil_clear + wear.coussinets * 2.5
-	var p := 5.2 * (1.0 - exp(-(n / 1500.0) * visc / clr * fx.oil_pump)) * lvl * (0.35 + 0.65 * fx.oil_pump)
+	var fill: float = oil_l * u.oil_fill
+	var lvl := clampf((fill - 0.2) / 0.25, 0.0, 1.0) * (1.0 - clampf((fill - 1.12) * 1.8, 0.0, 0.6))
+	var clr: float = fx.oil_clear * tn.clr + wear.coussinets * 2.5
+	var p: float = 5.2 * u.oil_rel * (1.0 - exp(-(n / 1500.0) * visc / clr * fx.oil_pump)) * lvl * (0.35 + 0.65 * fx.oil_pump)
 	oil_bar += (p - oil_bar) * clampf(dt * 5.0, 0.0, 1.0)
 
 func _wear(dt: float, n: float) -> void:
-	var tough := 0.3 if tune.forged else 1.0
-	var over := maxf(n - spec.redline * 1.03, 0.0) / spec.redline
-	if tune.forged: over = maxf(over - 0.08, 0.0)
+	var tough := 0.3 if u.forged else 1.0
+	var over := maxf(n - spec.redline * (1.03 + (u.spring - 1.0) * 0.28 + 0.02 * float(u.balance)), 0.0) / spec.redline
+	if u.forged: over = maxf(over - 0.08, 0.0)
 	if oil_bar < 0.12 + n / 4500.0: wear.coussinets += dt * 0.03 * (n / 2500.0) * tough
 	if spec.frail > 1.0 and load_frac > 0.6:
 		# création trop poussée : usure proportionnelle au dépassement
 		var hot := (spec.frail - 1.0) * load_frac * pow(n / spec.redline, 2.0) * tough
 		wear.coussinets += dt * hot * 0.22
 		wear.pistons += dt * hot * 0.12
-	var press := maxf(map_kpa / (P0 + spec.boost * 100.0) - (1.9 if tune.forged else 1.4), 0.0)
+	var press := maxf(map_kpa / (P0 + spec.boost * 100.0) - (1.9 if u.forged else 1.4), 0.0)
+	if nos > 0.0: press += nos / spec.nm * 0.25
 	wear.coussinets += dt * press * 0.12
-	wear.joint += dt * (maxf(t_cool - 122.0, 0.0) * 0.0022 + press * 0.18 * tough + maxf(knock - 4.0, 0.0) * 0.004)
+	if u.bearing < 0.032 and load_frac > 0.7: wear.coussinets += dt * (0.032 - u.bearing) * 3.0 * n / spec.redline * tn.visc
+	if u.bearing > 0.075: wear.coussinets += dt * (u.bearing - 0.075) * 0.9 * n / spec.redline * maxf(load_frac, 0.2) / tn.visc
+	if u.ring < 0.27 and load_frac > 0.7: wear.pistons += dt * (0.27 - u.ring) * (0.25 + maxf(boost_bar, 0.0) * 0.5) * n / spec.redline
+	if tn.burn > 0.0: wear.soupapes += dt * tn.burn * 0.12 * maxf(load_frac, 0.1)
+	if spec.is_diesel():
+		if soi > 3.0: wear.coussinets += dt * (soi - 3.0) * 0.006 * load_frac * tough
+		if u.rail_p > 1.12: wear.pompe += dt * (u.rail_p - 1.12) * 0.09 * n / spec.redline
+		# charge thermique : ce que le moteur donne au-delà de sa courbe d'origine
+		var heat := maxf(torque / maxf(_lut(tq_ref, n), 1.0) - 1.22, 0.0) + maxf(1.12 - lam, 0.0) * 1.5 * load_frac + maxf(-soi - 4.0, 0.0) * 0.05
+		wear.pistons += dt * heat * 0.06 * tough
+	wear.joint += dt * (maxf(t_cool - 122.0, 0.0) * 0.0022 + press * 0.18 * tough + maxf(knock - 4.0, 0.0) * 0.004) * (0.3 if u.mls else 1.0)
 	wear.pistons += dt * (maxf(knock - 1.5, 0.0) * 0.011 * tough + maxf(t_cool - 132.0, 0.0) * 0.002)
 	if lam > 1.12 and load_frac > 0.8 and not spec.is_diesel(): wear.pistons += dt * 0.03
 	wear.soupapes += dt * over * 9.0
-	if spec.has_turbo() or tune.turbo_kit > 0.0:
-		wear.turbo += dt * maxf(spool - (spec.boost + tune.turbo_kit) * 1.3 - 0.25, 0.0) * 0.12
+	if spec.has_turbo() or u.turbo_kit > 0.0:
+		wear.turbo += dt * maxf(spool - (spec.boost + u.turbo_kit) * 1.3 - 0.25, 0.0) * 0.12
+		if u.antilag and pedal < 0.1 and n > spec.redline * 0.4: wear.turbo += dt * 0.012
+
+## Une pièce usée jusqu'au bout casse.
+func _wear_break() -> void:
+	if wear.pompe >= 1.0: _break("pompe_hp", "Pompe haute pression détruite : pression d'injection excessive.")
 	if wear.coussinets >= 1.0: _break("coussinets", "Coussinets de bielle fondus : manque d'huile ou effort excessif.")
 	if wear.joint >= 1.0: _break("joint_culasse", "Joint de culasse claqué : surchauffe ou pression excessive.")
 	if wear.pistons >= 1.0: _break("segments", "Piston percé et segments cassés : cliquetis ou mélange trop pauvre.")
@@ -689,7 +828,7 @@ func _wear(dt: float, n: float) -> void:
 		_break("distribution_rompue" if FaultDB.possible(spec, "distribution_rompue") else "segments", "Surrégime : soupapes affolées, elles ont touché les pistons.")
 	if wear.turbo >= 1.0: _break("turbo_hs", "Turbo détruit : vitesse de rotation excessive.")
 
-const _WEAR_OF := {"coussinets": "coussinets", "joint_culasse": "joint", "segments": "pistons", "distribution_rompue": "soupapes", "turbo_hs": "turbo"}
+const _WEAR_OF := {"coussinets": "coussinets", "joint_culasse": "joint", "segments": "pistons", "distribution_rompue": "soupapes", "turbo_hs": "turbo", "bobine_hs": "bobines", "pompe_hp": "pompe"}
 
 func _break(id: String, text: String) -> void:
 	wear[_WEAR_OF[id]] = 0.0
@@ -707,21 +846,22 @@ func _step_ev(dt: float) -> void:
 	running = ignition and volts > 9.0 and removed.is_empty() and fx.isolation > 500.0 and fx.resolver
 	var n := rpm if hold_rpm < 0.0 else hold_rpm
 	var omega := maxf(n * TAU / 60.0, 1.0)
-	var derate := clampf((95.0 - t_cool) / 25.0, 0.1, 1.0) * fx.inverter
+	var derate := clampf((u.ev_temp - t_cool) / 25.0, 0.1, 1.0) * fx.inverter
 	var base := spec.watts() / spec.nm
-	var pw: float = spec.watts() * (1.0 + 0.15 * tune.boost)
-	var fade := clampf((spec.redline - n) / (spec.redline * 0.04), 0.0, 1.0)
+	var pw: float = spec.watts() * (1.0 + 0.15 * u.ev_power)
+	var top: float = spec.redline + u.rev
+	var fade := clampf((top - n) / (spec.redline * 0.04), 0.0, 1.0)
 	var weak := lerpf(1.0, 0.72, clampf((omega - base * 1.25) / (spec.redline * TAU / 60.0 - base * 1.25), 0.0, 1.0))
-	var tq := minf(spec.nm * (1.0 + 0.15 * tune.boost), pw / omega * weak) * pedal * derate * fade if running else 0.0
+	var tq := minf(spec.nm * (1.0 + 0.15 * u.ev_power), pw / omega * weak) * _ped * derate * fade if running else 0.0
 	var drag := 1.2 + n * 0.0002 + fx.ev_bearing * 6.0
-	if running and pedal < 0.03: drag += spec.nm * 0.14 * clampf(n / 1500.0, 0.0, 1.0)
+	if running and _ped < 0.03: drag += spec.nm * 0.14 * u.regen * clampf(n / 1500.0, 0.0, 1.0)
 	torque = tq - drag
 	load_frac = tq / spec.nm
 	if hold_rpm < 0.0: rpm = maxf(rpm + (torque - load_torque) / (inertia + ext_inertia) * dt * 60.0 / TAU, 0.0)
 	theta = fmod(theta + rpm * 6.0 * dt, 720.0)
 	var d := dt * heat_speed
 	var q := absf(tq) * omega * 0.08 + 60.0 * float(running) + tq * tq * 0.012
-	var out := (t_cool - t_amb) * (4.0 + spec.watts() * 0.0022 * fx.cool_pump * fx.rad * maxf(0.35 * fx.fan, clampf(airflow / 30.0, 0.0, 1.0)))
+	var out: float = (t_cool - t_amb) * (4.0 + spec.watts() * 0.0022 * u.ev_cool * fx.cool_pump * fx.rad * maxf(0.35 * fx.fan, clampf(airflow / 30.0, 0.0, 1.0)))
 	t_cool = clampf(t_cool + (q - out) / (spec.mass * 420.0) * d, t_amb, 160.0)
 	t_oil = t_cool
 	air_gps = 0.0
@@ -743,7 +883,9 @@ func dyno_run(points := 24) -> Array[Vector3]:
 	heat_speed = 0.0
 	var lo := maxf(minf(1000.0, spec.nm_rpm * 0.75), 600.0)
 	if spec.is_ev(): lo = 200.0
-	var top: float = spec.redline + tune.rev
+	retune()
+	life = 1e9; worst.clear()
+	var top: float = spec.redline + u.rev
 	var probes: Array[float] = []
 	for i in points: probes.append(lerpf(lo, top - 5.0, float(i) / (points - 1)))
 	for x in [spec.nm_rpm, spec.hp_rpm]:
@@ -754,9 +896,31 @@ func dyno_run(points := 24) -> Array[Vector3]:
 		running = true
 		for k in (240 if out.is_empty() else 100):
 			running = true
-			t_charge = _t_charge_at(boost_bar) + t_amb - 20.0  # échangeur stabilisé
+			t_charge = (_charge_goal() if not spec.is_ev() else 30.0) + t_amb - 20.0  # échangeur stabilisé
 			step(DT)
+		_watch(n)
 		out.append(Vector3(n, torque, torque * n * TAU / 60.0 / 735.49875))
 	hold_rpm = save[0]; pedal = save[1]; ignition = save[2]; wear_on = save[3]; rpm = save[4]
 	heat_speed = save[5]; airflow = save[6]
 	return out
+
+## Relevé des points critiques du dernier passage au banc.
+var life := 1e9          ## secondes à fond avant la première casse
+var life_of := ""
+var worst := {}          ## grandeur -> [valeur, régime]
+
+func _watch(n: float) -> void:
+	if spec.is_ev(): return
+	for x in [["knock", knock + knock_ret * 0.6, 1.0], ["lam", lam, 1.0], ["lam_min", -lam, 1.0], ["egt", egt_t, 1.0], ["boost", boost_bar, 1.0], ["starved", 1.0 - starved, 1.0], ["miss", misfire[0], 1.0], ["smoke", smoke.x, 1.0], ["map", map_kpa, 1.0]]:
+		if not worst.has(x[0]) or x[1] > worst[x[0]][0]: worst[x[0]] = [x[1], n]
+	if n > minf(spec.redline, spec.redline + u.rev) * 0.98 and u.rev <= 0.0 and n < spec.nm_rpm: return
+	var keep := wear.duplicate()
+	var bar := oil_bar
+	var visc := _visc(t_oil) * tn.visc
+	for i in 60: _oil(0.1, n, visc)
+	_wear(1.0, n)
+	for k in wear:
+		var rate: float = wear[k] - keep[k]
+		if rate > 0.0 and 1.0 / rate < life: life = 1.0 / rate; life_of = k
+	wear = keep
+	oil_bar = bar

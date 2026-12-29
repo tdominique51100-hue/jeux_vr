@@ -72,6 +72,17 @@ func run(t) -> void:
 	var t0: float = g.wheels[2].temp
 	for i in 1500: g.step(DT)
 	t.ok(maxf(g.wheels[2].temp, g.wheels[3].temp) > t0 + 8.0, "pneus arrière : %d puis %d °C" % [t0, maxf(g.wheels[2].temp, g.wheels[3].temp)])
+	# braquer à fond ne couche pas une voiture, quelle que soit la gomme
+	for q in [["pickup", "slick"], ["p5008", "drag"], ["compacte", "drag"], ["p208", "slick"], ["gt", "drag"]]:
+		for v in [70.0, 110.0]:
+			var r := maker.make(q[0], Transform3D(), Vector3(-v / 3.6, 0, 0), null, q[1]) as SoftCar
+			var top := 0.0
+			for i in 720:
+				r.steer = move_toward(r.steer, 1.0 if i % 400 < 200 or v < 80.0 else -1.0, 0.03)
+				r.throttle = 0.6
+				r.step(DT)
+				top = maxf(top, rad_to_deg(acos(clampf((r.world.repere(r.id) as Transform3D).basis.y.y, -1.0, 1.0))))
+			t.ok(top < 12.0, "%s en %s à %d km/h : penche de %.0f° au plus" % [q[0], q[1], v, top])
 	# bruits de roulage
 	var a := RoadAudio.new()
 	var c := car("cita", null, Vector2.ZERO, 0.0, 0.0)

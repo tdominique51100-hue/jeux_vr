@@ -81,7 +81,7 @@ static func toggle(txt: String, on: bool, cb: Callable, h := 46) -> Button:
 	var b := button(txt, Callable(), false, h)
 	b.toggle_mode = true
 	b.button_pressed = on
-	b.toggled.connect(cb)
+	if cb.is_valid(): b.toggled.connect(cb)
 	return b
 
 static func vbox(sep := 8) -> VBoxContainer:

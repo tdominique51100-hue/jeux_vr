@@ -75,7 +75,7 @@ struct Wheel {
 	R w = 0, torque = 0, brake = 0, steer = 0, inertia = 1.3, spin = 0;
 	bool lock = false, front = false, off = false, contact = false;
 	V bend;                                                            // déformation durable du train, repère voiture
-	R fz = 0, slip = 0, alpha = 0, comp = 0, slope = 0, grip = 1;
+	R fz = 0, slip = 0, alpha = 0, comp = 0, slope = 0, grip = 1, lat = 1;
 	// pneu : charge nominale, dérive retardée par la longueur de relaxation, températures, couple d'auto-alignement
 	R fz0 = 3500, lag = 0, temp = 55, t_opt = 75, mz = 0, heat = 0, vs = 0;
 	bool abs = true, abs_on = false;

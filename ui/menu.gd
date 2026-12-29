@@ -82,6 +82,7 @@ func _pc_list(v: VBoxContainer) -> void:
 		["Démarrage", "Tourner la clé, écouter", "bench", {"mode": "start"}],
 		["Bac à sable", "Pannes, réglages, casse", "bench", {"mode": "sandbox"}],
 		["Garage et swap", "Greffer un moteur", "garage", {}],
+		["Poste de réglage", "Tout régler, moteur tournant", "tune", {}],
 		["Aire d'essais", "Chocs, slalom, glisse", "drive", {"mode": "zone"}]]:
 		var bt := UI.button("", func(): Game.challenge = {}; Game.go(b[2], b[3]), false, 74)
 		bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL

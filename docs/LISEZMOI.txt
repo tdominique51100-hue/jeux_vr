@@ -1,4 +1,4 @@
-MÉCANO SIMULATEUR 2.4, ÉDITION PC
+MÉCANO SIMULATEUR 2.5, ÉDITION PC
 
 Décompresser MecanoSimulateur-1.zip et MecanoSimulateur-2.zip au même endroit,
 (ou MecanoSimulateur-Windows.zip, qui contient tout), puis lancer MecanoSimulateur.exe.
@@ -13,9 +13,13 @@ Le flou de mouvement se coupe aussi dans les Réglages.
 
 ATELIER      ZQSD marcher, souris regarder, E utiliser, Échap revenir
 MOTEUR       Espace démarreur, flèche haut gaz, souris tourner, molette zoomer
+RÉGLAGE      Menu, Poste de réglage : tout ce qui se règle sur le moteur, moteur tournant.
+             Cartographies : glisser pour choisir des cases, molette pour les changer.
+             Aussi dans l'établi (bac à sable) et au garage, onglet Réglages.
 VIS          Tenir le clic sur une vis
 CONDUITE     Z/S gaz et frein, Q/D direction, Espace frein à main
              Maj/Ctrl rapports (boîte manuelle), C caméra, T ralenti, R redresser,
+             Retour arrière recommencer, V réglage de la vue, molette distance ou zoom,
              H affichage à l'écran (complet, réduit, aucun)
              Aire d'essais : 1, 2, 3 mur à 50, 80 ou 120 km/h, 4 poteau, 5 face-à-face,
              6 tonneau, 7 tremplin, 8 chute de 12 m, 9 presse hydraulique.

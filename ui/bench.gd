@@ -174,9 +174,9 @@ func _layout() -> void:
 		_key_text(), 60)
 	btn_key.mouse_filter = MOUSE_FILTER_STOP
 	add_child(UI.place(btn_key, [1, 1, 1, 1], [-UI.MARGIN - 640, -76, -UI.MARGIN - 512, -14]))
-	pad_start = TouchPad.new("hold", "Démarreur", KEY_SPACE)
+	pad_start = TouchPad.new("hold", "Démarreur" if not Gfx.on else "Démarreur\nEspace", KEY_SPACE)
 	add_child(UI.place(pad_start, [1, 1, 1, 1], [-UI.MARGIN - 640, -166, -UI.MARGIN - 512, -84]))
-	pad_gas = TouchPad.new("slide", "Gaz", KEY_UP)
+	pad_gas = TouchPad.new("slide", "Gaz" if not Gfx.on else "Gaz ↑", KEY_UP)
 	add_child(UI.place(pad_gas, [1, 1, 1, 1], [-UI.MARGIN - 500, -250, -UI.MARGIN - 410, -14]))
 	# panneau
 	var p := PanelContainer.new()

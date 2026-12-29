@@ -24,6 +24,10 @@ func _ready() -> void:
 	for id in data.engines:
 		if data.engines[id] is Dictionary and str(id).begins_with("perso_"): EngineDB.register(Designer.spec(data.engines[id], id))
 	build = Build.from_dict(data.build)
+	# premier lancement sur une puce graphique intégrée : réglages légers, modifiables ensuite
+	if not FileAccess.file_exists(SAVE) and pc() and RenderingServer.get_video_adapter_type() != RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
+		data.gfx = 0
+		data.render_scale = 0.7
 	apply_settings()
 
 ## Lit une sauvegarde ; tout champ absent ou du mauvais type reprend sa valeur par défaut.

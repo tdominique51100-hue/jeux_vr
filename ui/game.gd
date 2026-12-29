@@ -19,6 +19,15 @@ static func defaults() -> Dictionary:
 		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "gfx": 2, "render_scale": 1.0, "vsync": true, "fullscreen": true, "mouse": 1.0, "seen_help": false,
 		"cars": [], "ads": [], "day": 1, "engines": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true}
 
+## Grandes textures de l'édition PC : second paquet posé à côté du jeu, ou laissé dans le dossier de la deuxième archive.
+func _init() -> void:
+	if not OS.has_feature("template") or not OS.has_feature("pc"): return
+	var dir := OS.get_executable_path().get_base_dir()
+	for p in [dir.path_join("textures.pck"), dir.path_join("../../MecanoSimulateur-2/MecanoSimulateur/textures.pck"), dir.path_join("../MecanoSimulateur-2/MecanoSimulateur/textures.pck")]:
+		if FileAccess.file_exists(p) and ProjectSettings.load_resource_pack(p, false): return
+	OS.alert("Le fichier textures.pck est introuvable.\nDécompresse aussi MecanoSimulateur-2.zip et place textures.pck à côté de MecanoSimulateur.exe.", "Mécano Simulateur")
+	OS.kill(OS.get_process_id())
+
 func _ready() -> void:
 	data = load_save(SAVE)
 	for id in data.engines:

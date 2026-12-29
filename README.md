@@ -18,6 +18,7 @@ téléphone Android (paysage) et PC Windows.
 - **Conduite** : circuit, 400 m et aire d'essais, de jour, au couchant, sous la pluie ou de nuit ; six caméras.
 - **Carrosserie souple** : chaque voiture est un treillis d'environ 400 nœuds et 4 000 poutres calculé 2 880 fois par seconde ;
   la tôle plie, les trains se tordent, les roues s'arrachent, portes, capot et hayon s'ouvrent puis se détachent. Neuf essais : murs, poteau, face-à-face, tonneau, tremplin, chute, presse.
+- **Moteurs reconnaissables** : 88 fiches d'aspect (couvre-culasse, cache, admission, collecteur, turbo, catalyseur) et ligne d'échappement complète ; un swap change aussi le pot de la voiture.
 - **Pannes visibles** : courroie ou chaîne rompue qui pend, carter percé, coulures d'huile, de carburant et de liquide,
   gouttes et flaques au sol, traînée derrière la voiture.
 - **Son synthétisé en direct** : chaque combustion part au bon angle, traverse sa ligne d'échappement et son silencieux ; aucun enregistrement.

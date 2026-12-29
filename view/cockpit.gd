@@ -6,7 +6,7 @@ extends RefCounted
 ## Moyeu du volant dans le repère de la voiture, inclinaison en degrés, rayon ; rétroviseur ; plafond au-dessus de l'œil.
 const AT := {
 	"cita": [Vector3(-0.332, 0.816, 0.322), 20.0, 0.180, Vector3(-0.275, 1.240, 0.0), 1.35],
-	"deuche": [Vector3(-0.415, 1.000, 0.385), 28.0, 0.195, Vector3(-0.200, 1.364, 0.0), 1.46],
+	"deuche": [Vector3(-0.290, 0.960, 0.310), 28.0, 0.195, Vector3(-0.200, 1.364, 0.0), 1.46],
 	"compacte": [Vector3(-0.455, 0.720, 0.360), 26.0, 0.180, Vector3(-0.205, 1.075, 0.0), 1.16],
 	"drift": [Vector3(-0.380, 0.673, -0.365), 16.0, 0.180, Vector3(-0.074, 1.093, 0.0), 1.18],
 	"roadster": [Vector3(-0.100, 0.742, 0.399), 14.0, 0.180, Vector3(-0.020, 1.120, 0.0), 1.24],
@@ -134,7 +134,11 @@ func _init(c: CarView, night: bool) -> void:
 	var n := Vector3(cos(tilt), sin(tilt), 0)
 	var up := Vector3(-sin(tilt), cos(tilt), 0)
 	eye = Vector3(hub.x + 0.60, minf(hub.y + 0.36, float(q[4]) - 0.10), hub.z * 0.97)
-	_strip(hub, n, maxf(rad, 0.178))
+	if id == "deuche":
+		# volant d'origine plus au centre que le nôtre
+		var k := deg_to_rad(18.0)
+		for sg: float in [-1.0, 1.0]: _strip(Vector3(-0.378, 0.958, 0.184), Vector3(cos(k), sg * sin(k), 0), 0.16)
+	else: _strip(hub, n, maxf(rad, 0.178))
 	# i-Cockpit : petit volant bas, compteurs lus par-dessus la jante
 	if id == "p5008": hub.y -= 0.055; eye.y = 1.345
 	root = Node3D.new()
@@ -143,8 +147,14 @@ func _init(c: CarView, night: bool) -> void:
 		for s in m.mesh.get_surface_count():
 			var g := m.get_surface_override_material(s) as StandardMaterial3D
 			if g and g.resource_name == "ecran": g.albedo_color = Color(0.05, 0.10, 0.14); g.emission_energy_multiplier = 0.12
+			if g and id == "c4" and g.resource_name == "Material_63926": g.albedo_color = Color(0.40, 0.40, 0.39)  # garniture de pavillon livrée orange
 	var year: int = Market.YEAR.get(id, 2000)
 	if id == "c4": Kit.add(root, Kit.box(Vector3(1.5, 0.012, 1.02), 0.005), Gfx.flat(Color(0.42, 0.42, 0.41), 0.95), Vector3(hub.x + 0.98, float(q[4]) + 0.012, 0))
+	if id in ["p5008", "cmax2"]:
+		# tablier entre planche de bord et pare-brise
+		var hi := 1.085 if id == "p5008" else 1.045
+		var cowl := Kit.add(root, Kit.box(Vector3(0.40, 0.008, 1.30), 0.003), Gfx.flat(Color(0.020, 0.021, 0.023), 0.8), Vector3(-1.01, (hi + 1.035) * 0.5, 0))
+		cowl.rotation.z = -atan2(hi - 1.035, 0.40)
 	if id == "p208": _shield(hub)
 	if id in BARE: _board(hub, q[4], float(c.get_meta("width", 0.70)))
 	wheel = Node3D.new()

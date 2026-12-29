@@ -5,7 +5,7 @@ Police : Barlow Condensed (Jeremy Tribby), licence SIL OFL 1.1, voir fonts/OFL.t
 
 ## Édition PC
 
-Poly Haven, licence CC0. Arbre « Island Tree 02 » allégé avec `tools/lighten_tree.py`.
+Poly Haven, licence CC0. Forêts : images tirées de « Fir Tree 01 », « Tree Small 02 » et « Jacaranda Tree ». Arbre « Island Tree 02 » allégé avec `tools/lighten_tree.py`.
 
 - Objets : Barrel_01, Drill_01, Sofa_01, adjustable_wrench, bench_vice_01, cardboard_box_01, classic_laptop, cleaner_tin_01, coffee_table_round_01, concrete_road_barrier, covered_car, cross_pein_hammer, desk_lamp_arm_01, grass_medium_02, hand_truck, industrial_storage_cart, island_tree_02, ladder_sectioned_01, lubricant_spray, metal_jerrycan_green, metal_office_desk, metal_stool_01, metal_trash_can, oil_tin, old_military_compressor, pipe_wrench, plastic_crate_01, plastic_crate_02, plastic_crate_03, pliers, power_box_01, retro_multimeter, rusted_wheel_rim_01, screwdriver, security_camera_01, shrub_03, small_oil_can_01, spray_paint_bottles, steel_frame_shelves_03, tool_cart, wooden_crate_02, worn_metal_rack.
 - Matières : asphalt_track, box_profile_metal_sheet, brushed_concrete, concrete_wall_008, large_red_bricks, leafy_grass.

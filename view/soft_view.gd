@@ -46,7 +46,7 @@ func _init(c: CarView, w: RefCounted, i: int, detail := true) -> void:
 	for m: MeshInstance3D in _meshes(c):
 		for s in m.mesh.get_surface_count():
 			var g := m.get_surface_override_material(s) as StandardMaterial3D
-			if g and g.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA: _glass.append([g, g.albedo_color, g.roughness])
+			if g and is_glass(g) and g.albedo_color.a < 0.95: _glass.append([g, g.albedo_color, g.roughness])
 	_lining = StandardMaterial3D.new()
 	_lining.albedo_color = Color(0.035, 0.036, 0.04)
 	_lining.roughness = 0.85
@@ -78,7 +78,7 @@ func _split() -> void:
 				if (r[0][3] as PackedInt32Array).is_empty(): continue
 				parts.append([(l[0] as MeshInstance3D).get_surface_override_material(l[1]), r[0]])
 				l[2] = r[1]
-				if (l[0] as MeshInstance3D).get_surface_override_material(l[1]).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA: continue
+				if is_glass((l[0] as MeshInstance3D).get_surface_override_material(l[1])): continue
 				var rim: Array = world.rebord(r[0], pl, -out * 0.035, false)
 				if not (rim[3] as PackedInt32Array).is_empty(): rims.append([l[0], -1, rim])
 		if parts.is_empty(): continue
@@ -89,7 +89,7 @@ func _split() -> void:
 		var inner := []
 		for q in parts:
 			var g := q[0] as StandardMaterial3D
-			if g and g.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA: continue
+			if g and is_glass(g): continue
 			var r: Array = world.rebord(q[1], pl, -out * 0.03, true)
 			if not (r[3] as PackedInt32Array).is_empty(): inner.append([_lining, r])
 		parts.append_array(inner)
@@ -182,8 +182,11 @@ func _make() -> void:
 		p.parts = []
 	_cut = []
 
+## Vitre ou découpe : ni doublure ni épaisseur de tôle, sinon la fenêtre se bouche.
+static func is_glass(m: Material) -> bool: return m is BaseMaterial3D and m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+
 static func _two_sided(m: Material) -> Material:
-	if m is StandardMaterial3D and m.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA: m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if m is StandardMaterial3D and not is_glass(m): m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
 func _upload(m: MeshInstance3D, parts: Array) -> void:

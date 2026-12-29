@@ -26,20 +26,20 @@ void fragment() {
 	float m = max(body, spl * 0.9);
 	float thick = smoothstep(0.0, 0.22, d);
 	vec3 c = vec3(0.010, 0.007, 0.004);
-	float al = mix(0.72, 0.97, thick);
-	float ro = 0.05;
+	float al = mix(0.86, 0.99, thick);
+	float ro = 0.19 + 0.05 * mid;
 	if (kind == 1 || kind == 2) {
 		float f = thick * 2.2 + mid * 1.6 + big * 0.4;
 		vec3 rain = 0.5 + 0.5 * cos(6.2832 * (f + vec3(0.0, 0.33, 0.67)));
 		c = mix(vec3(0.05, 0.045, 0.035), rain * 0.24, 0.55 * (1.0 - thick * 0.5));
 		if (kind == 2) c = mix(c, vec3(0.06, 0.035, 0.008), 0.6);
 		al = mix(0.35, 0.62, thick);
-	} else if (kind == 3) { c = vec3(0.42, 0.05, 0.14); al = mix(0.30, 0.62, thick); ro = 0.04; }
+	} else if (kind == 3) { c = vec3(0.42, 0.05, 0.14); al = mix(0.30, 0.62, thick); ro = 0.14; }
 	ALBEDO = c;
 	ALPHA = m * al * smoothstep(0.0, 0.02, amount);
 	ROUGHNESS = ro;
 	METALLIC = 0.0;
-	SPECULAR = kind == 0 ? 0.32 : 0.45;
+	SPECULAR = kind == 0 ? 0.13 : 0.25;
 	float s = smoothstep(0.05, 0.0, d) * body;
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(p.x, 0.0, p.y, 0.0)).xyz * s * 0.35);
 }

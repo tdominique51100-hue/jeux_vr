@@ -25,6 +25,7 @@ var cam_yaw := 0.0
 var fell := ""
 var map_view: Control
 var veil: Control
+var pc: DrivePc              ## habillage et commandes de l'édition PC, nul sur téléphone
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -32,17 +33,21 @@ func _ready() -> void:
 	mode = (get_meta("args", {}) as Dictionary).get("mode", "drag")
 	world = Node3D.new()
 	add_child(world)
-	Kit.studio(world, false)
-	if mode == "track":
-		track = Track.new()
-		_build_track()
+	if Gfx.on:
+		pc = DrivePc.new(self)
+		add_child(pc)
+	else: Kit.studio(world, false)
+	if mode == "track": track = Track.new()
+	if pc: pc.build()
+	elif mode == "track": _build_track()
 	else: _build_strip()
 	car = CarView.new()
 	world.add_child(car)
 	car.setup(Game.build)
+	if pc: pc.ready_car(); _own_look()
 	cam = Camera3D.new()
 	cam.fov = 62
-	cam.far = 1200
+	cam.far = 1200 if not pc else 2500
 	world.add_child(cam)
 	cam.make_current()
 	audio = EngineAudio.new()
@@ -50,11 +55,38 @@ func _ready() -> void:
 	audio.setup(Game.build.spec())
 	_make_fx()
 	_hud()
+	if pc:
+		pc.fx(); pc.hud()
+		rpm.hide(); lbl_speed.get_parent().get_parent().hide()
 	restart()
 
 static func to3(p: Vector2, y := 0.0) -> Vector3: return Vector3(-p.x, y, p.y)
 
+## Voiture du parc : elle roule avec son usure et ses pannes.
+func _own_look() -> void:
+	var o := Game.car_of((get_meta("args", {}) as Dictionary).get("own", ""))
+	if not o.is_empty(): car.wear(o.body, o.clean, hash(o.uid))
+
+func rebuild_car() -> void:
+	pc.dmg.finish()
+	car.queue_free()
+	car = CarView.new()
+	world.add_child(car)
+	car.setup(Game.build)
+	if pc.body: pc.body.queue_free(); pc.body = null
+	pc.ready_car(); _own_look()
+
+func _rescue_any() -> void:
+	if mode == "track": _rescue()
+	elif mode == "zone":
+		for k in ["vx", "vy", "yaw_rate", "wf", "wr"]: sim.set(k, 0.0)
+		sim.gear = 1
+	else: restart()
+
+func _tree_lights() -> void: _tree()
+
 func restart() -> void:
+	if pc and car and sim and Crash.total(sim) > 0.0: rebuild_car()
 	if veil: veil.queue_free(); veil = null
 	sim = CarSim.new(Game.build)
 	sim.ready_to_go()
@@ -71,6 +103,7 @@ func restart() -> void:
 		phase = "stage"
 		sim.launch_hold = true
 		lbl_info.text = "Maintiens les gaz pour lancer le compte à rebours."
+	elif mode == "zone": phase = "run"
 	else:
 		phase = "run"
 		track.idx = track.pts.size() - 6
@@ -80,6 +113,12 @@ func restart() -> void:
 		track.idx = 0
 		sim.pos = track.pts[0]
 		sim.yaw = track.dirs[0].angle()
+	if pc:
+		if mode == "zone": sim.pos = Vector2(-40, -10); sim.yaw = 0.0
+		var o := Game.car_of((get_meta("args", {}) as Dictionary).get("own", ""))
+		if not o.is_empty():
+			for f in o.faults: if f.id != "distribution_rompue": sim.eng.add_fault(f.id, int(f.cyl), f.sev)
+		pc.restart()
 	cam_yaw = sim.yaw
 	_lamps(0)
 
@@ -130,7 +169,7 @@ func _trees(places: PackedVector3Array) -> void:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	m.alpha_scissor_threshold = 0.35
 	m.roughness = 1.0
-	m.albedo_color = Color(0.50, 0.55, 0.42)
+	m.albedo_color = Color(0.50, 0.55, 0.42) if pc == null else Color(0.33, 0.47, 0.20)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in 3:
@@ -247,6 +286,15 @@ func _build_strip() -> void:
 			world.add_child(l)
 	var wall := ground_mat("hangar_concrete_floor", 0.3, Color(0.9, 0.9, 0.9))
 	for z: float in [-10.6, 10.6]: Kit.add(world, Kit.box(Vector3(1400, 0.95, 0.35), 0.03), wall, Vector3(-560, 0.47, z))
+	_tree()
+	var tr := PackedVector3Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 260: tr.append(Vector3(40.0 - i * 4.2, 0, (1.0 if i % 2 == 0 else -1.0) * rng.randf_range(20.0, 75.0)))
+	_trees(tr)
+
+## Arbre de Noël : trois feux orange, un vert.
+func _tree() -> void:
 	var pole := Vector3(-7.0, 0, -4.0)
 	Kit.add(world, Kit.box(Vector3(0.12, 2.6, 0.12), 0.01), Kit.mat("acier"), pole + Vector3(0, 1.3, 0))
 	Kit.add(world, Kit.box(Vector3(0.18, 1.5, 0.5), 0.03), Kit.mat("plastique"), pole + Vector3(0, 2.0, 0))
@@ -256,11 +304,6 @@ func _build_strip() -> void:
 		m.albedo_color = c.darkened(0.75)
 		Kit.add(world, Kit.sphere(0.13), m, pole + Vector3(0.10, 2.55 - i * 0.34, 0))
 		lights.append(m)
-	var tr := PackedVector3Array()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	for i in 260: tr.append(Vector3(40.0 - i * 4.2, 0, (1.0 if i % 2 == 0 else -1.0) * rng.randf_range(20.0, 75.0)))
-	_trees(tr)
 
 func _lamps(n: int) -> void:
 	for i in lights.size(): lights[i].emission_energy_multiplier = 5.0 if (i < n and n < 4) or (n == 4 and i == 3) else 0.05
@@ -285,6 +328,12 @@ func _make_fx() -> void:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if pc:
+		# fondu au contact du sol, et fumée éclairée par la scène : elle reste sombre la nuit
+		m.proximity_fade_enabled = true
+		m.proximity_fade_distance = 0.45
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		smoke.amount = 110
 	var gt := GradientTexture2D.new()
 	gt.fill = GradientTexture2D.FILL_RADIAL
 	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
@@ -409,8 +458,13 @@ func _process(dt: float) -> void:
 	dt = minf(dt, 0.1)
 	var gas: float = pads.gas.value
 	var brk: float = pads.brake.value
+	if pc:
+		var g := pc.controls()
+		gas = g.x; brk = g.y
 	if mode == "drag": _drag(dt, gas, brk)
+	elif mode == "zone": pc.drive_zone(dt, gas, brk)
 	else: _lap(dt, gas, brk)
+	if pc: pc.collide(dt)
 	_show(dt)
 
 func _drag(dt: float, gas: float, brk: float) -> void:
@@ -485,7 +539,8 @@ func _drag_end() -> void:
 
 func _lap(dt: float, gas: float, brk: float) -> void:
 	var tgt := 0.0
-	if Game.data.tilt:
+	if pc: tgt = Keys.steer()
+	elif Game.data.tilt:
 		var g := Input.get_accelerometer()
 		if g == Vector3.ZERO: g = Input.get_gravity()
 		tgt = clampf(-g.x / 4.5, -1.0, 1.0)
@@ -494,6 +549,7 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 	var rate := (3.2 if absf(tgt) > absf(steer) and tgt * steer >= 0.0 else 6.0) / (1.0 + sim.vx * 0.02)
 	steer = move_toward(steer, tgt, rate * dt)
 	sim.steer = steer
+	if pc: pc.steer(dt)
 	sim.throttle = gas
 	sim.brake = brk
 	# marche arrière : frein maintenu à l'arrêt
@@ -505,10 +561,10 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 		sim.brake = 1.0 if sim.vx < -0.5 else 0.0
 		if sim.vx > -0.5: sim.gear = 1
 	var off := absf(track.offset(sim.pos))
-	sim.surface = 1.0 if off < Track.HALF + 1.2 else 0.52
+	sim.surface = (pc.grip() if pc else 1.0) if off < Track.HALF + 1.2 else 0.52
 	sim.roll_extra = 0.0 if off < Track.HALF + 1.2 else 0.12
 	sim.advance(dt)
-	if off > 15.2 and track.pts[track.idx].distance_to(sim.pos) > 15.2:
+	if pc == null and off > 15.2 and track.pts[track.idx].distance_to(sim.pos) > 15.2:
 		# glissière : on perd presque toute la vitesse
 		var nn := track.dirs[track.idx].orthogonal() * -signf(track.offset(sim.pos))
 		sim.pos = track.pts[track.idx] + nn * 15.0
@@ -537,13 +593,14 @@ func _show(dt: float) -> void:
 	var k := clampf(sim.vx / 60.0, 0.0, 1.0)
 	var d := Vector2.from_angle(cam_yaw)
 	var side := d.orthogonal() * (0.0 if mode == "track" else -1.6 * (1.0 - k))
-	cam.look_at_from_position(to3(sim.pos - d * (5.6 + k * 0.8) + side, 1.85), to3(sim.pos + d * 3.0, 0.75))
-	cam.fov = 58.0 + k * 16.0
+	if pc: pc.show(dt)
+	else: cam.look_at_from_position(to3(sim.pos - d * (5.6 + k * 0.8) + side, 1.85), to3(sim.pos + d * 3.0, 0.75))
+	if pc == null: cam.fov = 58.0 + k * 16.0
 	audio.update(sim.eng, dt)
 	var slip := maxf(absf(sim.slip_f), absf(sim.slip_r))
 	var slide := absf(sim.vy) / maxf(sim.vx, 4.0)
 	var q := clampf(maxf(slip - 0.16, slide * 2.0 - 0.16) * 2.0, 0.0, 1.0) if sim.vx > 1.0 or slip > 0.3 else 0.0
-	if sim.surface < 0.9: q *= 0.2
+	if sim.surface < 0.65: q *= 0.2
 	squeal.volume_db = linear_to_db(maxf(q * 0.28, 0.0001))
 	squeal.pitch_scale = 0.85 + q * 0.3
 	if q > 0.02 and not squeal.playing: squeal.play()
@@ -552,10 +609,15 @@ func _show(dt: float) -> void:
 	var wb: float = Game.build.car().wb
 	smoke.position = to3(sim.pos + Vector2.from_angle(sim.yaw) * (-0.5 if back_ else 0.5) * wb, 0.12)
 	smoke.rotation.y = sim.yaw
-	smoke.emitting = q > 0.35 and sim.surface > 0.9
+	smoke.emitting = q > 0.35 and sim.surface > 0.65
 	rpm.set_value(sim.eng.rpm)
 	lbl_speed.text = str(int(absf(sim.kmh())))
 	lbl_gear.text = "km/h   " + ("cassée" if sim.gear_broken else ("R" if sim.gear < 0 else ("D" if sim.eng.spec.is_ev() else str(sim.gear))))
 	if sim.eng.t_cool > 114.0 and mode == "track": lbl_info.text = "Surchauffe : %d °C, lève le pied !" % sim.eng.t_cool
 
-func back() -> void: Game.go("garage")
+func _unhandled_input(e: InputEvent) -> void:
+	if pc: pc.input(e)
+
+func back() -> void:
+	if (get_meta("args", {}) as Dictionary).get("own", "") != "": Game.go("market", {"tab": "Mon parc"})
+	else: Game.go("garage" if not Game.walking or not Gfx.on else "atelier")

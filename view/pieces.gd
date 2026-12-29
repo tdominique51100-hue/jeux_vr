@@ -10,8 +10,23 @@ static func P(a: Array) -> PackedVector2Array:
 	return o
 
 static func bolt(v: EngineView, n: Node3D, p: Vector3, b: Basis, k := 1.0) -> void:
-	var m := Kit.add(n, Geo.lathe(P([0.0088, 0, 0.0088, 0.0016, 0.0056, 0.0018, 0.0056, 0.0062, 0.0046, 0.0072, 0, 0.0072]), 6), v._m("boulon"))
-	m.transform = Transform3D(b.scaled_local(Vector3.ONE * k), p)
+	var xf := Transform3D(b.scaled_local(Vector3.ONE * k), p)
+	if Gfx.on and v.add_screw(n, xf): return
+	Kit.add(n, Geo.lathe(P([0.0088, 0, 0.0088, 0.0016, 0.0056, 0.0018, 0.0056, 0.0062, 0.0046, 0.0072, 0, 0.0072]), 6), v._m("boulon")).transform = xf
+
+static func bolt_mesh() -> Mesh: return Geo.lathe(P([0.0088, 0, 0.0088, 0.0016, 0.0056, 0.0018, 0.0056, 0.0062, 0.0046, 0.0072, 0, 0.0072]), 6)
+
+## Vis complète avec sa tige filetée : seulement pour celle qu'on est en train de sortir.
+static func rod_mesh() -> Mesh:
+	var pr := [0, -0.026, 0.0030, -0.026, 0.0036, -0.0245]
+	for i in 12: pr.append_array([0.0036, -0.0245 + i * 0.0018, 0.0031, -0.0236 + i * 0.0018])
+	pr.append_array([0.0036, -0.002, 0.0036, 0.0])
+	var head := Geo.arrays(Geo.lathe(P([0.0036, 0, 0.0088, 0, 0.0088, 0.0016, 0.0056, 0.0018, 0.0056, 0.0062, 0.0046, 0.0072, 0, 0.0072]), 6))
+	var rod := Geo.arrays(Geo.lathe(P(pr), 10))
+	var v: PackedVector3Array = head[0]
+	var nn: PackedVector3Array = head[1]
+	v.append_array(rod[0]); nn.append_array(rod[1])
+	return Geo.make(v, nn)
 
 static func axis(d: Vector3) -> Basis:
 	return Basis(Quaternion(Vector3.UP, d.normalized())) if d.normalized().dot(Vector3.UP) > -0.999 else Basis(Vector3.RIGHT, PI)

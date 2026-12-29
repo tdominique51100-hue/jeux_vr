@@ -118,6 +118,10 @@ func _materials(mi: MeshInstance3D, ghost: bool) -> void:
 			m.albedo_color.a = minf(m.albedo_color.a, 0.20)
 			m.cull_mode = BaseMaterial3D.CULL_BACK
 			m.normal_enabled = false
+			m.clearcoat_enabled = false
+			m.metallic = 0.0
+			m.metallic_specular = 0.2
+			m.roughness = 0.6
 		mi.set_surface_override_material(s, m)
 	if ghost: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -137,6 +141,19 @@ func _wing(shell: MeshInstance3D, bx: AABB, k: float) -> void:
 		Kit.add(n, Kit.box(Vector3(0.12, h + 0.06, 0.012), 0.004), Kit.mat("acier"), Vector3(x - 0.02, top + h * 0.5 - 0.03, hw * 0.55 * sz))
 		Kit.add(n, Kit.box(Vector3(0.30, 0.13, 0.012), 0.004), carbon, Vector3(x, top + h - 0.01, hw * sz))
 	Kit.merge(n, [], [])
+
+## Usure visible : vernis terni, poussière et rouille selon l'état, de 0 (épave) à 1 (neuve).
+func wear(state: float, clean: float, seed_: int) -> void:
+	if state > 0.98 and clean > 0.98: return
+	var sh: Shader = load("res://view/crasse.gdshader")
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("rust", clampf((0.92 - state) * 1.15, 0.0, 0.9))
+	m.set_shader_parameter("dust", clampf(1.0 - clean, 0.0, 1.0))
+	m.set_shader_parameter("shift", float(seed_ % 97))
+	m.set_shader_parameter("noise", load("res://assets/tex/grey_plaster_rough.jpg"))
+	m.set_shader_parameter("rust_tex", load("res://assets/tex/rust_coarse_01_col.jpg"))
+	for i: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false): i.material_overlay = m
 
 func animate(steer: float, wf: float, wr: float, dt: float, pitch: float, roll: float, brake: float) -> void:
 	for w in wheels:

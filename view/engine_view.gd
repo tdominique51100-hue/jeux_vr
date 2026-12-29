@@ -26,6 +26,9 @@ var length := 0.5
 var deck := 0.2
 
 var _mats := {}
+## Visserie réelle de l'édition PC : pièce -> {xf, axis, mm, turn, group}. turn va de 0 (serrée) à 1 (sortie).
+var screws := {}
+const SCREW_MAX := 12
 var _with_head: Array[Node3D] = []  ## ce qui part avec la culasse
 var _inner: Array[Node3D] = []     ## pistons, bielles, vilebrequin, soupapes, arbres à cames
 var _ao: Texture3D
@@ -33,6 +36,7 @@ var _ao_box := AABB()
 
 func setup(s: EngineSpec, bake := false) -> void:
 	spec = s
+	screws.clear()
 	for c in get_children(): c.free()
 	Geo.trim_cache()
 	var f := "res://assets/ao/%s.res" % s.id
@@ -54,6 +58,7 @@ func setup(s: EngineSpec, bake := false) -> void:
 	else: _build_piston()
 	for id in Parts.list(s):
 		if not parts.has(id): _part(id, Vector3(0, 0, 0.4))
+	_make_screws()
 	var keep := []
 	for e in _spin: keep.append(e[0])
 	for p in _pist:
@@ -78,6 +83,54 @@ func _part(id: String, dir: Vector3, pos := Vector3.ZERO) -> Node3D:
 	parts[id] = n
 	dirs[id] = dir
 	return n
+
+func add_screw(n: Node3D, xf: Transform3D) -> bool:
+	var q: Node = n
+	var t := xf
+	while q != null and q != self:
+		if parts.values().has(q):
+			var id: String = parts.find_key(q)
+			if not screws.has(id): screws[id] = {"xf": [], "turn": PackedFloat32Array(), "mm": null}
+			screws[id].xf.append(t)
+			return true
+		t = (q as Node3D).transform * t
+		q = q.get_parent()
+	return false
+
+func _make_screws() -> void:
+	for id in screws:
+		var s: Dictionary = screws[id]
+		var n: int = s.xf.size()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = Pieces.bolt_mesh()
+		mm.instance_count = n
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = _m("boulon")
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parts[id].add_child(mi)
+		s.mm = mm
+		s.node = mi
+		s.turn.resize(mini(n, SCREW_MAX))
+		for g in s.turn.size(): set_screw(id, g, 0.0)
+
+func screw_count(id: String) -> int: return screws[id].turn.size() if screws.has(id) else 0
+func screw_turn(id: String, g: int) -> float: return screws[id].turn[g]
+func _screw_first(id: String, g: int) -> int: return g * (screws[id].xf as Array).size() / screw_count(id)
+
+## Repère monde de la vis pilote d'un groupe.
+func screw_at(id: String, g: int) -> Transform3D:
+	return (parts[id] as Node3D).global_transform * (screws[id].mm as MultiMesh).get_instance_transform(_screw_first(id, g)).orthonormalized() if screw_turn(id, g) < 1.0 else (parts[id] as Node3D).global_transform * (screws[id].xf[_screw_first(id, g)] as Transform3D).orthonormalized()
+
+func set_screw(id: String, g: int, p: float) -> void:
+	var s: Dictionary = screws[id]
+	s.turn[g] = p
+	for i in range(_screw_first(id, g), _screw_first(id, g + 1)):
+		var x: Transform3D = s.xf[i]
+		if p >= 1.0: x = x.scaled_local(Vector3.ONE * 0.0001)
+		else: x = x * Transform3D(Basis(Vector3.UP, p * TAU * 5.0), Vector3(0, p * 0.024, 0))
+		s.mm.set_instance_transform(i, x)
 
 func _has(id: String) -> bool: return Parts.exists(spec, id)
 

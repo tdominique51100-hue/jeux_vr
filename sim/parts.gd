@@ -111,4 +111,20 @@ static func price(s: EngineSpec, id: String) -> int:
 	elif s.maker in ["Porsche", "Mercedes-AMG"]: k *= 2.0
 	return int(round(k * P[id][2] / 5.0)) * 5
 
+## Couple de serrage en newtons-mètres.
+const NM := {"culasse": 95.0, "coussinets": 60.0, "pistons": 60.0, "couvre_culasse": 10.0, "carter_huile": 12.0, "pompe_huile": 25.0, "pompe_eau": 22.0, "distribution": 45.0, "vvt": 90.0,
+	"admission": 20.0, "echappement": 28.0, "turbo": 32.0, "catalyseur": 40.0, "alternateur": 45.0, "demarreur": 48.0, "bougies": 25.0, "bougies_prechauffage": 18.0, "injecteurs": 22.0, "pompe_hp": 26.0, "sonde_lambda": 45.0}
+static func torque(id: String) -> float: return NM.get(id, 10.0)
+
+## Défaut créé par un remontage bâclé, ou "".
+static func leak(s: EngineSpec, id: String) -> String:
+	var f: String = {"culasse": "joint_culasse", "joint_culasse": "joint_culasse", "carter_huile": "fuite_huile", "couvre_culasse": "fuite_huile", "pompe_eau": "fuite_ldr", "durites": "fuite_ldr", "radiateur": "fuite_ldr",
+		"admission": "prise_air", "papillon": "prise_air", "durite_turbo": "fuite_suralim", "coussinets": "coussinets", "bobines": "bobine_hs", "bougies": "bougie_hs"}.get(id, "")
+	return f if f != "" and FaultDB.possible(s, f) else ""
+
+## État visuel d'une pièce usée, de 0 à 1, stable pour un même chantier.
+static func state(seed_: int, id: String, broken: bool) -> float:
+	var r := float(hash([seed_, id]) % 1000) / 1000.0
+	return 0.04 + r * 0.22 if broken else 0.52 + r * 0.42
+
 static func hours(id: String) -> float: return P[id][3]

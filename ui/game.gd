@@ -2,9 +2,11 @@ extends Node
 ## État global : sauvegarde, réglages, navigation entre écrans.
 const SAVE := "user://sauvegarde.json"
 const SCREENS := {"menu": "res://ui/menu.gd", "bench": "res://ui/bench.gd", "campaign": "res://ui/campaign.gd",
+	"atelier": "res://ui/atelier.gd", "design": "res://ui/design.gd", "elec": "res://ui/elec.gd", "market": "res://ui/market.gd",
 	"garage": "res://ui/garage.gd", "drive": "res://ui/drive.gd", "settings": "res://ui/settings.gd"}
 signal screen_changed(name: String)
 
+var save_locked := false     ## vrai pendant les captures : ne rien écrire
 var data := {}
 var root: Control
 var current: Control
@@ -14,10 +16,13 @@ var challenge := {}        ## défi de campagne en cours, vide sinon
 
 static func defaults() -> Dictionary:
 	return {"version": 1, "money": 1200, "rep": 0, "done": {}, "tools": [], "build": {}, "best": {}, "free_jobs": 0,
-		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "seen_help": false}
+		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "gfx": 2, "render_scale": 1.0, "vsync": true, "fullscreen": true, "mouse": 1.0, "seen_help": false,
+		"cars": [], "ads": [], "day": 1, "engines": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true}
 
 func _ready() -> void:
 	data = load_save(SAVE)
+	for id in data.engines:
+		if data.engines[id] is Dictionary and str(id).begins_with("perso_"): EngineDB.register(Designer.spec(data.engines[id], id))
 	build = Build.from_dict(data.build)
 	apply_settings()
 
@@ -43,7 +48,25 @@ func win_challenge() -> bool:
 	save()
 	return true
 
+## Voitures du joueur ; chaque fiche vient de Market.new_car.
+func car_of(uid: String) -> Dictionary:
+	for c in data.cars: if c.uid == uid: return c
+	return {}
+
+## Un jour passe : loyer, renouvellement d'une partie des annonces.
+func next_day() -> void:
+	data.day += 1
+	data.money -= Market.RENT
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	data.ads = data.ads.filter(func(a): return rng.randf() > 0.28 and data.day - int(a.day) < 9)
+	fill_ads(rng)
+
+func fill_ads(rng: RandomNumberGenerator) -> void:
+	while data.ads.size() < 9: data.ads.append(Market.new_car(rng, data.day, maxi(data.money, 0)))
+
 func save() -> void:
+	if save_locked: return
 	data.build = build.to_dict()
 	var tmp := SAVE + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
@@ -52,15 +75,32 @@ func save() -> void:
 	f.close()
 	DirAccess.rename_absolute(tmp, SAVE)
 
+## Édition PC : tout ordinateur équipé d'une carte compatible Vulkan ou Direct3D 12.
+static func pc() -> bool:
+	return OS.has_feature("pc") and RenderingServer.get_current_rendering_method() == "forward_plus" and DisplayServer.get_name() != "headless" or OS.get_cmdline_user_args().has("--pc")
+
 func apply_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(data.volume, 0.0001)))
 	var vp := get_viewport()
+	Gfx.on = pc()
+	if Gfx.on:
+		Gfx.level = clampi(data.gfx, 0, 3)
+		Gfx.viewport(vp, clampf(data.render_scale, 0.5, 1.0))
+		get_window().content_scale_size = Vector2i(1600, 900)
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if data.vsync else DisplayServer.VSYNC_DISABLED)
+			get_window().mode = Window.MODE_FULLSCREEN if data.fullscreen else Window.MODE_MAXIMIZED
+		return
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][clampi(data.quality, 0, 2)]
 	var fine := 0.6 if data.quality == 0 else 1.0
 	if fine != Geo.detail:
 		Geo.detail = fine
 		Geo._cache.clear()
 	vp.scaling_3d_scale = [0.65, 0.85, 1.0][clampi(data.quality, 0, 2)]
+
+## Écran d'accueil : l'atelier parcouru à pied si le joueur en vient, sinon le menu.
+var walking := false
+func home() -> String: return "atelier" if walking and Gfx.on else "menu"
 
 func go(name: String, args := {}) -> void:
 	if current:
@@ -80,3 +120,27 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_RESUMED: AudioServer.set_bus_mute(0, false)
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if current and current.has_method("back"): current.call("back")
+
+## Raccourcis PC : Échap revient en arrière, F11 bascule le plein écran, F12 ouvre le mode photo.
+func _input(e: InputEvent) -> void:
+	if not Gfx.on: return
+	if e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START: _escape()
+	if not e is InputEventKey or not e.pressed or e.echo: return
+	match e.keycode:
+		KEY_ESCAPE: _escape()
+		KEY_F11:
+			data.fullscreen = not data.fullscreen
+			apply_settings()
+		KEY_F12:
+			if current and not current.has_node("Photo") and current.get("world") is Node3D:
+				var p := Photo.new()
+				p.name = "Photo"
+				current.add_child(p)
+
+func _escape() -> void:
+	get_viewport().set_input_as_handled()
+	if current == null: return
+	if current.has_node("Photo"): (current.get_node("Photo") as Photo).leave(); return
+	for c in current.get_children():
+		if c is ColorRect and c.visible and not c.is_queued_for_deletion() and current_name != "atelier": c.queue_free(); return
+	if current.has_method("back"): current.call("back")

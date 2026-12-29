@@ -30,6 +30,20 @@ var log_lines: Array = []    ## mesures déjà faites, par outil
 var curve: Array = []
 var busy := false
 var view_btns: Array = []
+# démontage vis par vis de l'édition PC
+var real := false
+var own := {}                ## voiture du joueur en cours de réparation, vide sinon
+var wrench := -1             ## groupe de vis tenu par la clé
+var tight := false           ## vrai : on serre ; faux : on dévisse
+var nm := 0.0
+var clicked := 0.0
+var torques := {}            ## pièce -> couple obtenu par vis, en fraction du couple prescrit
+var tool: Node3D
+var handle: Node3D
+var ring: Control
+var snd: AudioStreamPlayer
+var _tick := 0.0
+var scope: ScopeView
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -38,6 +52,8 @@ func _ready() -> void:
 	var a: Dictionary = get_meta("args", {})
 	mode = a.get("mode", "start")
 	job = a.get("job", {})
+	real = Gfx.on and Game.data.real_bolts
+	own = Game.car_of(a.get("own", ""))
 	world = Node3D.new()
 	add_child(world)
 	Kit.studio(world); Kit.garage(world)
@@ -49,6 +65,7 @@ func _ready() -> void:
 	add_child(audio)
 	_make_smoke()
 	_layout()
+	if Gfx.on: _make_tool()
 	var id: String = job.get("engine", a.get("engine", "b_s54"))
 	if mode == "job": quote = CampaignDB.quote(job)
 	load_engine(id)
@@ -110,6 +127,7 @@ func load_engine(id: String) -> void:
 	cam.shift_x = 0.13
 	audio.silence()
 	audio.setup(s)
+	torques.clear(); wrench = -1
 	fresh.clear(); log_lines.clear(); curve = []; sel = ""
 	g_rpm.hi = ceilf(s.redline * 1.12 / 1000.0) * 1000.0
 	g_rpm.red = s.redline
@@ -166,6 +184,7 @@ func _layout() -> void:
 	var v := UI.vbox(10)
 	p.add_child(v)
 	var tabs: Array = {"start": ["Fiche"], "sandbox": ["Pannes", "Réglages", "Mesures", "Pièces", "Banc"], "job": ["Client", "Mesures", "Pièces"]}[mode]
+	if Gfx.on and mode != "start": tabs.append("Oscillo")
 	if tabs.size() > 1:
 		var h := UI.hbox(4)
 		var grp := ButtonGroup.new()
@@ -205,6 +224,7 @@ func _refresh() -> void:
 		"Pièces": _tab_parts()
 		"Banc": _tab_dyno()
 		"Client": _tab_client()
+		"Oscillo": _tab_scope()
 
 func _specs(v: Control) -> void:
 	var s := sim.spec
@@ -353,7 +373,12 @@ func _tab_parts() -> void:
 		v.add_child(UI.title(Parts.label(s, sel), 25))
 		v.add_child(UI.label("%s h de main-d'œuvre. Pièce neuve : %s." % [UI.num(Parts.hours(sel)), UI.money(Parts.price(s, sel))], 18, UI.DIM, true))
 		if fresh.has(sel): v.add_child(UI.label("Pièce neuve posée.", 18, UI.OK))
-		if not out:
+		if Gfx.on and out and not fresh.has(sel):
+			var bad := sim.faults.any(func(f): return FaultDB.part(f.id) == sel)
+			var st := Parts.state(hash(str(job.get("engine", "")) + str(job.get("client", ""))), sel, bad)
+			v.add_child(Pc.bar("État constaté à l'œil", st, "%d %%" % (st * 100)))
+		if real and ev.screw_count(sel) > 0: _screw_box(v)
+		elif not out:
 			var block := _blockers(sel)
 			if block.is_empty(): v.add_child(UI.button("Déposer", func(): _remove(sel), true))
 			else:
@@ -379,8 +404,10 @@ func _tab_parts() -> void:
 		if sim.removed.is_empty(): panel_body.add_child(UI.button("Essai final et restitution", _deliver, true))
 
 func select(id: String) -> void:
+	if torques.get(sel, []).size() > 0 and sim.removed.has(sel) and id != sel: _seat_abort(sel)
 	sel = id
-	ev.highlight = id
+	ev.highlight = id if not (real and ev.screw_count(id) > 0) else ""
+	if real and not sim.removed.has(id): _focus(id)
 	show_tab("Pièces")
 
 func _on_tap(from: Vector3, dir: Vector3) -> void:
@@ -399,8 +426,204 @@ func _stopped() -> bool:
 
 func _remove(id: String) -> void:
 	if not _stopped() or not _blockers(id).is_empty(): return
+	_loose(id)
 	_take(id)
 	_refresh()
+
+## Vis sorties ou remises d'un coup, quand on ne passe pas par la clé.
+func _loose(id: String) -> void:
+	for g in ev.screw_count(id): ev.set_screw(id, g, 1.0)
+	torques.erase(id)
+
+func _tightened(id: String) -> void:
+	for g in ev.screw_count(id): ev.set_screw(id, g, 0.0)
+	var t := []
+	t.resize(ev.screw_count(id)); t.fill(1.0)
+	torques[id] = t
+
+func _screw_box(v: Control) -> void:
+	var n := ev.screw_count(sel)
+	var out := sim.removed.has(sel)
+	var block := _blockers(sel)
+	if out and torques.get(sel, []).is_empty():
+		if not fresh.has(sel): v.add_child(UI.button("Remplacer par une neuve (%s)" % UI.money(Parts.price(sim.spec, sel)), func(): _replace(sel), true))
+		v.add_child(UI.button("Présenter la pièce", func():
+			for o in sim.removed:
+				if sel in Parts.needs(sim.spec, o):
+					UI.toast(self, "Remonte d'abord : %s." % Parts.label(sim.spec, o).to_lower(), UI.WARN)
+					return
+			ev.removed.erase(sel)
+			var t := []
+			t.resize(n); t.fill(0.0)
+			torques[sel] = t
+			_focus(sel); _refresh()))
+		return
+	if not block.is_empty():
+		var names := block.map(func(x): return Parts.label(sim.spec, x).to_lower())
+		v.add_child(UI.label("À déposer avant : " + ", ".join(PackedStringArray(names)) + ".", 19, UI.WARN, true))
+		v.add_child(UI.button("Tout déposer jusqu'ici", func(): _remove_chain(sel), true))
+		return
+	var left := 0
+	if out:
+		for x in torques[sel]: left += int(x <= 0.0)
+		v.add_child(UI.row("Vis à serrer", "%d / %d" % [left, n], UI.ACC, 21))
+		v.add_child(UI.row("Couple prescrit", "%d Nm" % Parts.torque(sel)))
+		v.add_child(UI.label("Tiens le clic sur une vis : elle se visse, puis le couple monte. Lâche au déclic. Trop peu, ça fuit ; trop, le filet casse.", 18, UI.DIM, true))
+		if left > 0: v.add_child(UI.button("Tout serrer au couple", _auto_tight))
+	else:
+		for g in n: left += int(ev.screw_turn(sel, g) < 1.0)
+		v.add_child(UI.row("Vis en place", "%d / %d" % [left, n], UI.ACC, 21))
+		v.add_child(UI.label("Tiens le clic sur une vis du moteur pour la sortir ; la clé passe seule à la suivante.", 18, UI.DIM, true))
+		v.add_child(UI.button("Clé à chocs : tout sortir", func(): _remove(sel)))
+
+func _auto_tight() -> void:
+	_tightened(sel)
+	hours += 0.1
+	_seat()
+
+## Toutes les vis ont reçu un couple : la pièce est remontée, bien ou mal.
+func _seat() -> void:
+	var id := sel
+	var low := 0
+	for x in torques[id]: low += int(x < 0.82)
+	_put(id)
+	var f := Parts.leak(sim.spec, id)
+	if low * 3 > (torques[id] as Array).size() and f != "" and not sim.faults.any(func(q): return q.id == f):
+		sim.add_fault(f, 0, 1.0)
+		UI.toast(self, "Serrage insuffisant sur %d vis : ça ne tiendra pas longtemps." % low, UI.WARN, 5.0)
+	else: UI.toast(self, "%s remonté au couple." % Parts.label(sim.spec, id), UI.OK, 1.6)
+	_refresh()
+
+func _make_tool() -> void:
+	tool = Node3D.new()
+	world.add_child(tool)
+	var st := Kit.mat("acier")
+	Kit.add(tool, Geo.cyl(0.0105, 0.030, 24), st, Vector3(0, 0.018, 0))
+	Kit.add(tool, Geo.cyl(0.0055, 0.075, 16), st, Vector3(0, 0.068, 0))
+	Kit.add(tool, Pieces.rod_mesh(), Kit.mat("acier"))
+	handle = Node3D.new()
+	handle.position.y = 0.108
+	tool.add_child(handle)
+	Kit.add(handle, Geo.cyl(0.017, 0.022, 28), st)
+	Kit.add(handle, Geo.cyl(0.0065, 0.13, 14), st, Vector3(0.075, 0, 0), Vector3(0, 0, PI / 2))
+	Kit.add(handle, Geo.cyl(0.0125, 0.10, 20), Gfx.flat(Color(0.75, 0.06, 0.02), 0.45), Vector3(0.185, 0, 0), Vector3(0, 0, PI / 2))
+	tool.hide()
+	snd = AudioStreamPlayer.new()
+	snd.volume_db = -10
+	add_child(snd)
+	ring = Control.new()
+	ring.mouse_filter = MOUSE_FILTER_IGNORE
+	ring.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	ring.draw.connect(_draw_ring)
+	add_child(ring)
+
+func _focus(id: String) -> void:
+	if ev.screw_count(id) == 0: return
+	var c := Vector3.ZERO
+	for g in ev.screw_count(id): c += ev.screw_at(id, g).origin
+	var tw := create_tween().set_parallel()
+	tw.tween_property(cam, "target", c / ev.screw_count(id), 0.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(cam, "dist", minf(cam.dist, 1.25), 0.5).set_trans(Tween.TRANS_SINE)
+
+func _working() -> bool: return real and sel != "" and ev.screw_count(sel) > 0 and _blockers(sel).is_empty() and (not sim.removed.has(sel) or not torques.get(sel, []).is_empty())
+
+func _todo(g: int) -> bool: return torques[sel][g] <= 0.0 if sim.removed.has(sel) else ev.screw_turn(sel, g) < 1.0
+
+## Vis restante la plus proche d'un point de l'écran, ou -1.
+func _screw_near(p: Vector2, r: float) -> int:
+	var best := r
+	var hit := -1
+	for g in ev.screw_count(sel):
+		if not _todo(g): continue
+		var w := ev.screw_at(sel, g).origin
+		if cam.is_position_behind(w): continue
+		var d := cam.unproject_position(w).distance_to(p)
+		if d < best: best = d; hit = g
+	return hit
+
+func _grip(p: Vector2) -> bool:
+	if not _working(): return false
+	var g := _screw_near(p, 34.0)
+	if g < 0: return false
+	if not _stopped(): return true
+	wrench = g; tight = sim.removed.has(sel); nm = 0.0; clicked = 0.0
+	return true
+
+func _release() -> void:
+	if wrench < 0: return
+	var g := wrench
+	wrench = -1
+	tool.hide()
+	if tight and ev.screw_turn(sel, g) <= 0.0 and nm > 0.05:
+		if nm > 1.32:
+			spent += 12; hours += 0.15
+			ev.set_screw(sel, g, 1.0)
+			UI.toast(self, "Filet arraché : vis et insert à refaire, 12 €.", UI.BAD, 2.6)
+		else: torques[sel][g] = nm
+		if not (torques[sel] as Array).any(func(x): return x <= 0.0): _seat()
+		else: _refresh()
+	nm = 0.0
+
+func _turn(dt: float) -> void:
+	if wrench < 0: return
+	var p := ev.screw_turn(sel, wrench)
+	tool.show()
+	tool.global_transform = Transform3D(ev.screw_at(sel, wrench).basis, ev.screw_at(sel, wrench).origin)
+	handle.rotation.y = sin(Time.get_ticks_msec() * 0.018) * 0.5
+	_tick -= dt
+	if _tick <= 0.0 and clicked <= 0.0:
+		_tick = 0.055
+		snd.stream = Snd.ratchet(); snd.pitch_scale = randf_range(0.94, 1.06) * (0.8 if nm > 0.4 else 1.0); snd.play()
+	if not tight:
+		p = minf(p + dt / 0.42, 1.0)
+		ev.set_screw(sel, wrench, p)
+		if p >= 1.0:
+			var at := cam.unproject_position(ev.screw_at(sel, wrench).origin)
+			if not range(ev.screw_count(sel)).any(_todo):
+				wrench = -1; tool.hide()
+				_take(sel); _refresh()
+			else: wrench = _screw_near(at, 1e6)
+		return
+	if p > 0.0:
+		ev.set_screw(sel, wrench, maxf(p - dt / 0.35, 0.0))
+		return
+	handle.rotation.y = -nm * 0.9
+	nm += dt * 1.05
+	if nm >= 1.0 and clicked <= 0.0:
+		clicked = 1.0
+		snd.stream = Snd.click(); snd.pitch_scale = 1.0; snd.play()
+
+func _draw_ring() -> void:
+	if not _working(): return
+	var pulse := 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
+	for g in ev.screw_count(sel):
+		var w := ev.screw_at(sel, g).origin
+		if cam.is_position_behind(w): continue
+		var q := cam.unproject_position(w)
+		if _todo(g): ring.draw_arc(q, 15.0, 0, TAU, 28, Color(UI.ACC, pulse), 2.5, true)
+		elif sim.removed.has(sel): ring.draw_arc(q, 11.0, 0, TAU, 24, Color(UI.OK if torques[sel][g] >= 0.82 else UI.WARN, 0.8), 2.0, true)
+	if wrench < 0: return
+	var q := cam.unproject_position(ev.screw_at(sel, wrench).origin)
+	var a0 := -PI * 0.75
+	if not tight or ev.screw_turn(sel, wrench) > 0.0:
+		ring.draw_arc(q, 30.0, a0, a0 + TAU * (ev.screw_turn(sel, wrench) if not tight else 1.0 - ev.screw_turn(sel, wrench)), 40, UI.ACC, 6.0, true)
+		return
+	var ang := func(x: float) -> float: return a0 + PI * 1.5 * clampf(x / 1.5, 0.0, 1.0)
+	ring.draw_arc(q, 48.0, a0, a0 + PI * 1.5, 48, Color(0, 0, 0, 0.6), 14.0, true)
+	ring.draw_arc(q, 48.0, ang.call(0.9), ang.call(1.15), 24, UI.OK, 9.0, true)
+	ring.draw_arc(q, 48.0, ang.call(1.32), ang.call(1.5), 24, UI.BAD, 9.0, true)
+	ring.draw_line(q + Vector2.from_angle(ang.call(nm)) * 32.0, q + Vector2.from_angle(ang.call(nm)) * 58.0, Color.WHITE, 4.0, true)
+	ring.draw_string(get_theme_default_font(), q + Vector2(-50, 84), "%d Nm" % (nm * Parts.torque(sel)), HORIZONTAL_ALIGNMENT_CENTER, 100, 24, Color.WHITE)
+
+func _tab_scope() -> void:
+	scope = ScopeView.new()
+	scope.sim = sim
+	scope.size_flags_vertical = SIZE_EXPAND_FILL
+	panel_body.add_child(Pc.pick("Voie A", Signals.LIST.values().map(func(x): return x[0]), Signals.LIST[scope.sig][0], func(n):
+		for k in Signals.LIST: if Signals.LIST[k][0] == n: ScopeView.keep = k; scope.pick(k)))
+	panel_body.add_child(scope)
+	panel_body.add_child(UI.toggle("Figer l'écran", false, func(on): scope.hold = on, 42))
+	panel_body.add_child(UI.label("Compare la trace à celle d'un moteur sain, en gris. Démarre le moteur pour voir les signaux tournants.", 18, UI.DIM, true))
 
 func _take(id: String) -> void:
 	sim.removed[id] = true
@@ -414,6 +637,7 @@ func _remove_chain(id: String) -> void:
 		# avance jusqu'à la première pièce accessible
 		var p := id
 		while not _blockers(p).is_empty(): p = _blockers(p)[0]
+		_loose(p)
 		_take(p)
 		await get_tree().create_timer(0.16).timeout
 	busy = false
@@ -434,8 +658,14 @@ func _refit(id: String) -> void:
 		if id in Parts.needs(sim.spec, o):
 			UI.toast(self, "Remonte d'abord : %s." % Parts.label(sim.spec, o).to_lower(), UI.WARN)
 			return
+	_tightened(id)
 	_put(id)
 	_refresh()
+
+## Pièce présentée puis abandonnée : elle retourne sur l'établi.
+func _seat_abort(id: String) -> void:
+	_loose(id)
+	ev.removed[id] = true
 
 func _put(id: String) -> void:
 	sim.removed.erase(id)
@@ -448,6 +678,7 @@ func _refit_all() -> void:
 	while is_inside_tree() and not sim.removed.is_empty():
 		for id in sim.removed.keys():
 			if not sim.removed.keys().any(func(o): return id in Parts.needs(sim.spec, o)):
+				_tightened(id)
 				_put(id)
 				break
 		await get_tree().create_timer(0.14).timeout
@@ -496,6 +727,7 @@ func _tab_client() -> void:
 
 func _deliver() -> void:
 	if busy: return
+	if not own.is_empty() and not _pay_own(): return
 	busy = true
 	UI.toast(self, "Essai routier en cours", UI.TXT, 0.4)
 	await get_tree().process_frame
@@ -513,6 +745,12 @@ func _deliver() -> void:
 			n += 1
 			v.add_child(UI.row(l.t, l.v, UI.BAD))
 		UI.dialog(self, "Pas encore réparée", v, [["Reprendre le diagnostic", func(): log_lines.clear(); show_tab("Mesures"), true]])
+		return
+	if not own.is_empty():
+		own.faults = []
+		Game.save()
+		v.add_child(UI.label("Tout est réglé : le moteur est sain et la voiture vaut son prix.", 21, UI.TXT, true))
+		UI.dialog(self, "Voiture réparée", v, [["Retour au parc", func(): Game.go("market", {"tab": "Mon parc"}), true]])
 		return
 	var res := settle(quote, spent, hours, wrong, fails)
 	Game.data.money += res.gain
@@ -549,6 +787,7 @@ static func settle(q: Dictionary, cost: int, h: float, bad: int, failed: int) ->
 
 func _process(dt: float) -> void:
 	if sim == null: return
+	if Gfx.on: _turn(dt); ring.queue_redraw()
 	sim.starter = pad_start.held()
 	sim.pedal = pow(pad_gas.value, 1.8)   # course progressive : à vide, un filet de gaz suffit
 	sim.advance(dt)
@@ -595,10 +834,33 @@ func _status() -> String:
 	if sim.spec.is_diesel() and sim.glow < 0.85 and sim.fx.glow > 0.5 and sim.t_cool < 40.0: return "Préchauffage..."
 	return "Maintiens le démarreur."
 
-func _unhandled_input(e: InputEvent) -> void: cam.handle(e)
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch and real:
+		if e.pressed and _grip(e.position): return
+		if not e.pressed and wrench >= 0: _release(); return
+	if wrench >= 0 and e is InputEventScreenDrag: return
+	cam.handle(e)
+
+## Voiture du joueur : les pièces posées sont payées et les défauts réglés sont gardés.
+func _pay_own() -> bool:
+	if Game.data.money < spent:
+		UI.toast(self, "Il manque %s pour payer les pièces." % UI.money(spent - Game.data.money), UI.BAD)
+		return false
+	Game.data.money -= spent
+	own.spent += spent
+	spent = 0
+	own.faults = sim.faults.duplicate(true)
+	for f in own.faults: if fresh.size() > 0 and not f.id in own.known and sim.removed.is_empty() and log_lines.size() > 2: own.known.append(f.id)
+	own.known = own.known.filter(func(k): return own.faults.any(func(f): return f.id == k))
+	Game.save()
+	return true
 
 func back() -> void:
+	if not own.is_empty():
+		if not sim.removed.is_empty(): UI.toast(self, "Remonte d'abord les pièces déposées.", UI.WARN); return
+		if _pay_own(): Game.go("market", {"tab": "Mon parc"})
+		return
 	if mode == "job":
 		UI.dialog(self, "Quitter la réparation ?", UI.label("Le travail en cours sera perdu. Les pièces déjà achetées ne te seront pas facturées.", 21, UI.TXT, true),
 			[["Rester", Callable()], ["Quitter", func(): Game.go("campaign")]])
-	else: Game.go("menu")
+	else: Game.go(Game.home())

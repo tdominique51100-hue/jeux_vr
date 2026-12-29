@@ -33,6 +33,13 @@ var slip_r := 0.0
 var dist := 0.0
 var launch_hold := false  ## frein de ligne
 
+# dégâts
+var hurt := {"avant": 0.0, "arriere": 0.0, "gauche": 0.0, "droite": 0.0}
+var align := 0.0          ## train faussé, tire d'un côté
+var wheel_off := false
+var dead := false         ## moteur hors d'usage après un choc
+var hand := false         ## frein à main
+
 var m := 1000.0
 var iz := 1500.0
 var a := 1.2
@@ -143,6 +150,7 @@ func step(dt: float) -> void:
 		_tc_mem = lerpf(_tc_mem, tc, 0.35)
 	else: _tc_mem = 0.0
 	eng.load_torque = tc
+	if dead: eng.running = false
 	eng.step(dt)
 	if absf(tc) > limit * 1.05 and shift_t <= 0.0 and not eng.spec.is_ev():
 		gear_damage += (absf(tc) / limit - 1.0) * dt * 0.55
@@ -155,11 +163,11 @@ func step(dt: float) -> void:
 	var t_wheels := (tc + assist) * ratio * 0.92
 
 	# --- pneus
-	var delta := steer * 0.55 / (1.0 + maxf(vx, 0.0) * maxf(vx, 0.0) * 0.0035)
+	var delta := steer * 0.55 / (1.0 + maxf(vx, 0.0) * maxf(vx, 0.0) * 0.0035) + align * 0.07
 	var spd := maxf(absf(vx), 2.5)
 	var alf := atan2(vy + a * yaw_rate, spd) - delta * signf(vx + 0.001)
 	var alr := atan2(vy - b * yaw_rate, spd)
-	var muz := mu * surface
+	var muz := mu * surface * (1.0 - 0.25 * absf(align))
 	var tf := 0.0
 	var trr := 0.0
 	match drv:
@@ -187,10 +195,15 @@ func step(dt: float) -> void:
 	var fyf := -muz * fzf * sin(1.45 * atan(8.5 * alf)) * lf * low
 	var fyr := -muz * 1.03 * fzr * sin(1.45 * atan(9.5 * alr)) * lr * low
 
+	if hand and absf(vx) > 0.2:
+		# roues arrière bloquées : elles glissent sans guider
+		wr = lerpf(wr, 0.0, clampf(dt * 18.0, 0.0, 1.0))
+		fxr = -signf(vx) * muz * fzr * 0.62
+		fyr *= 0.38
 	# --- châssis
 	var c := build.car()
 	var drag: float = 0.5 * 1.2 * (c.cx + build.wing * 0.09) * c.s * vx * absf(vx)
-	var roll := (0.012 + roll_extra) * m * g * clampf(vx * 2.0, -1.0, 1.0)
+	var roll := (0.012 + roll_extra + (0.05 if wheel_off else 0.0)) * m * g * clampf(vx * 2.0, -1.0, 1.0)
 	var fx_t := fxf * cos(delta) + fxr - fyf * sin(delta) - drag - roll
 	var fy_t := fyf * cos(delta) + fyr + fxf * sin(delta)
 	ax = fx_t / m

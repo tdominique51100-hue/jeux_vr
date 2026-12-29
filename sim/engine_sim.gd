@@ -87,6 +87,11 @@ var _acc := 0.0
 
 static var _cache := {}
 
+## Oublie le calage d'un moteur dont la fiche a changé.
+static func forget(id: String) -> void:
+	_cache.erase(id)
+	_turbo_refs.erase(id)
+
 func _init(s: EngineSpec) -> void:
 	spec = s
 	fx = Fx.new(s.cyl)
@@ -663,6 +668,11 @@ func _wear(dt: float, n: float) -> void:
 	var over := maxf(n - spec.redline * 1.03, 0.0) / spec.redline
 	if tune.forged: over = maxf(over - 0.08, 0.0)
 	if oil_bar < 0.12 + n / 4500.0: wear.coussinets += dt * 0.03 * (n / 2500.0) * tough
+	if spec.frail > 1.0 and load_frac > 0.6:
+		# création trop poussée : usure proportionnelle au dépassement
+		var hot := (spec.frail - 1.0) * load_frac * pow(n / spec.redline, 2.0) * tough
+		wear.coussinets += dt * hot * 0.22
+		wear.pistons += dt * hot * 0.12
 	var press := maxf(map_kpa / (P0 + spec.boost * 100.0) - (1.9 if tune.forged else 1.4), 0.0)
 	wear.coussinets += dt * press * 0.12
 	wear.joint += dt * (maxf(t_cool - 122.0, 0.0) * 0.0022 + press * 0.18 * tough + maxf(knock - 4.0, 0.0) * 0.004)

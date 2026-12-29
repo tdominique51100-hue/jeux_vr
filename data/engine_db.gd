@@ -118,6 +118,19 @@ static func all() -> Array[EngineSpec]:
 	if _all.is_empty(): _load()
 	return _all
 
+## Ajoute ou remplace une création du bureau d'études.
+static func register(s: EngineSpec) -> void:
+	all()
+	var old: EngineSpec = _by_id.get(s.id)
+	if old: _all[_all.find(old)] = s
+	else: _all.append(s)
+	_by_id[s.id] = s
+	EngineSim.forget(s.id)
+
+static func unregister(id: String) -> void:
+	_all.erase(_by_id.get(id))
+	_by_id.erase(id)
+
 static func get_spec(id: String) -> EngineSpec:
 	if _all.is_empty(): _load()
 	return _by_id.get(id)

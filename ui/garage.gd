@@ -10,14 +10,17 @@ var tab := "Moteur"
 var info: Label
 var shell_on := false
 var th := 0.0
+var own_uid := ""            ## voiture du parc en préparation
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_meta("toast_x", 0.33)
+	own_uid = (get_meta("args", {}) as Dictionary).get("own", "")
+	if Game.car_of(own_uid).is_empty(): own_uid = ""
 	world = Node3D.new()
 	add_child(world)
-	Kit.studio(world); Kit.garage(world)
+	Kit.studio(world); Kit.garage(world, "voiture")
 	cam = Orbit.new()
 	world.add_child(cam)
 	cam.make_current()
@@ -107,7 +110,7 @@ func _refresh() -> void:
 					b.car_id = id
 					_changed(true); _refresh(), on, 62)
 				bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
-				bt.disabled = not Game.challenge.is_empty() and not on
+				bt.disabled = (not Game.challenge.is_empty() or own_uid != "") and not on
 				v.add_child(bt)
 		"Moteur":
 			var s := b.spec()
@@ -223,4 +226,23 @@ func _unhandled_input(e: InputEvent) -> void: cam.handle(e)
 
 func back() -> void:
 	Game.save()
-	Game.go("menu" if Game.challenge.is_empty() else "campaign")
+	if own_uid != "": _leave_own(); return
+	Game.go(Game.home() if Game.challenge.is_empty() else "campaign")
+
+## Travaux sur une voiture du parc : la différence de prix est facturée.
+func _leave_own() -> void:
+	var o: Dictionary = Game.car_of(own_uid)
+	var was := Build.from_dict(o.build)
+	var due := maxi(Game.build.cost(false) - was.cost(false), 0)
+	if was.paint != Game.build.paint: due += 600
+	if JSON.stringify(was.to_dict()) == JSON.stringify(Game.build.to_dict()): Game.go("market", {"tab": "Mon parc"}); return
+	var swapped := was.engine_id != Game.build.engine_id
+	UI.dialog(self, "Valider les travaux ?", UI.label("Facture : %s. En caisse : %s.%s" % [UI.money(due), UI.money(Game.data.money), " Le moteur posé est révisé : les anciens défauts partent avec l'ancien moteur." if swapped else ""], 21, UI.TXT, true),
+		[["Continuer", Callable()], ["Tout annuler", func(): Game.go("market", {"tab": "Mon parc"})], ["Payer", func():
+			if Game.data.money < due: UI.toast(self, "Caisse insuffisante.", UI.BAD); return
+			Game.data.money -= due
+			o.spent += due
+			o.build = Game.build.to_dict()
+			if swapped: o.faults = []; o.known = []
+			Game.save()
+			Game.go("market", {"tab": "Mon parc"}), true]])

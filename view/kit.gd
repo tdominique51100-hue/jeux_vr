@@ -150,6 +150,7 @@ static func prism(outline: PackedVector2Array, len_: float) -> Mesh:
 
 ## Environnement : photo HDR d'un vrai garage, ou ciel de jour pour la piste.
 static func studio(parent: Node3D, dark := true) -> void:
+	if Gfx.on: return  # l'édition PC apporte son propre décor (Hall ou Gfx.outdoor)
 	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	var sky := Sky.new()
@@ -212,7 +213,10 @@ static func scan(parent: Node3D, id: String, pos: Vector3, yaw := 0.0, k := 1.0)
 	return n
 
 ## Sol béton fondu dans la photo du garage, et matériel d'atelier scanné.
-static func garage(parent: Node3D) -> void:
+static func garage(parent: Node3D, post := "moteur") -> void:
+	if Gfx.on:
+		Hall.build(parent, post)
+		return
 	var sh := Shader.new()
 	sh.code = FLOOR_SHADER
 	var m := ShaderMaterial.new()

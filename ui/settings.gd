@@ -10,15 +10,16 @@ func _ready() -> void:
 	v.add_child(UI.title("Réglages", 40))
 	var d := Game.data
 	v.add_child(UI.slider("Volume", 0, 1, 0.05, d.volume, func(x): return "%d %%" % (x * 100), func(x): d.volume = x; Game.apply_settings()))
-	v.add_child(UI.slider("Qualité d'image", 0, 2, 1, d.quality, func(x): return ["Fluide", "Équilibrée", "Maximale"][int(x)], func(x): d.quality = int(x); Game.apply_settings()))
-	v.add_child(UI.toggle("Direction en inclinant le téléphone", d.tilt, func(on): d.tilt = on))
+	if Gfx.on: _pc(v, d)
+	else: v.add_child(UI.slider("Qualité d'image", 0, 2, 1, d.quality, func(x): return ["Fluide", "Équilibrée", "Maximale"][int(x)], func(x): d.quality = int(x); Game.apply_settings()))
+	if not Gfx.on: v.add_child(UI.toggle("Direction en inclinant le téléphone", d.tilt, func(on): d.tilt = on))
 	v.add_child(UI.toggle("Boîte automatique", d.auto, func(on): d.auto = on))
 	v.add_child(UI.toggle("Aides à la conduite (antipatinage, stabilité)", d.tc, func(on): d.tc = on))
 	v.add_child(UI.button("Effacer la campagne", func():
 		UI.dialog(self, "Effacer la campagne ?", UI.label("L'argent, la réputation, les outils et les missions réussies seront perdus.", 21, UI.TXT, true),
 			[["Garder", Callable()], ["Effacer", func():
 				var def: Dictionary = Game.defaults()
-				for k in ["money", "rep", "done", "tools", "free_jobs"]: d[k] = def[k]
+				for k in ["money", "rep", "done", "tools", "free_jobs", "cars", "ads", "day", "briefs", "lessons"]: d[k] = def[k]
 				Game.save()
 				UI.toast(self, "Campagne effacée.")]])))
 	v.add_child(UI.button("Crédits et licences", func():
@@ -28,6 +29,14 @@ func _ready() -> void:
 		UI.dialog(self, "Crédits", sc, [["Fermer", Callable(), true]], 900)))
 	v.add_child(UI.label("Données moteur : valeurs constructeur publiées. Marques citées à titre descriptif, sans affiliation.", 17, UI.DIM, true))
 	v.add_child(UI.button("Retour", back, true))
+
+func _pc(v: VBoxContainer, d: Dictionary) -> void:
+	v.add_child(UI.slider("Qualité d'image", 0, 3, 1, d.gfx, func(x): return ["Légère", "Équilibrée", "Haute", "Extrême"][int(x)], func(x): d.gfx = int(x); Game.apply_settings()))
+	v.add_child(UI.slider("Résolution de rendu (FSR 2 sous 100 %)", 0.5, 1.0, 0.05, d.render_scale, func(x): return "%d %%" % (x * 100), func(x): d.render_scale = x; Game.apply_settings()))
+	v.add_child(UI.slider("Sensibilité de la souris", 0.2, 3.0, 0.1, d.mouse, func(x): return UI.num(x), func(x): d.mouse = x))
+	v.add_child(UI.toggle("Plein écran (F11)", d.fullscreen, func(on): d.fullscreen = on; Game.apply_settings()))
+	v.add_child(UI.toggle("Synchronisation verticale", d.vsync, func(on): d.vsync = on; Game.apply_settings()))
+	v.add_child(UI.toggle("Démontage boulon par boulon", d.real_bolts, func(on): d.real_bolts = on))
 
 func back() -> void:
 	Game.save()

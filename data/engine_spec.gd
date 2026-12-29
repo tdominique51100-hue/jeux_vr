@@ -35,6 +35,7 @@ var cooling := "eau"
 var weak: Array[String] = []  ## identifiants de pannes typiques
 var assist_kw := 0.0   ## moteur électrique d'assistance (hybride)
 var assist_nm := 0.0
+var frail := 0.0       ## contrainte mécanique d'une création du bureau d'études ; au-delà de 1, elle casse
 
 func is_ev() -> bool: return layout == "E"
 func is_rotary() -> bool: return layout == "R"

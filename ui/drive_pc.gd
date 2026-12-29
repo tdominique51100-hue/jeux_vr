@@ -30,7 +30,6 @@ var _sk := 0
 var _skp := [Vector2.INF, Vector2.INF, Vector2.INF, Vector2.INF]
 var snd_hit: AudioStreamPlayer
 var snd_rain: AudioStreamPlayer
-var snd_wind: AudioStreamPlayer
 var shake := 0.0
 var tv := Vector3.ZERO
 var _cool := 0.0
@@ -40,6 +39,18 @@ var soft := false           ## structure souple active
 var wd: RefCounted          ## MondeSouple
 var view: SoftView
 var me: SoftCar
+var road: RoadAudio
+var pit: Cockpit             ## poste de conduite
+var _ped := Vector2.ZERO     ## course des pédales, filtrée comme un vrai pied
+var _head := Vector3.ZERO    ## balancement de la tête, en mètres dans le repère de la voiture
+var _headv := Vector3.ZERO
+var _av := Vector3.ZERO      ## accélération ressentie, lissée
+var _lag := Vector3.ZERO     ## retard de la caméra de poursuite
+var _lagv := Vector3.ZERO
+var _gazd := 0.0             ## direction du regard dans les virages
+var _cy := 0.0
+var _roll := 0.0
+var gas_test := -1.0         ## pédale imposée par les essais
 var props: Array = []        ## figurants : {car, view, id, home}
 var _press := -1
 var _press_y := 3.6
@@ -55,17 +66,19 @@ func build() -> void:
 	sc = Scenery.new(d.world, when)
 	soft = d.mode in ["track", "zone"] and Game.data.soft and SoftCar.available()
 	sc.soft = soft
+	Relief.on = d.mode == "track"
 	match d.mode:
-		"track": sc.track(d.track, d._ribbon, d._trees)
-		"zone": sc.zone(d._trees)
+		"track": sc.track(d.track, d._ribbon, sc.forest)
+		"zone": sc.zone(sc.forest)
 		_:
-			sc.strip(d._trees)
+			sc.strip(sc.forest)
 			d._tree_lights()
 
 func ready_car() -> void:
 	var s: Vector3 = Game.build.car().size
 	half = Vector2(s.x * 0.5, s.y * 0.5)
 	crush = Vector2.ZERO
+	pit = Cockpit.new(d.car, sc.when == "nuit")
 	if soft: _soft_world()
 	else: dmg = Damage.new(d.car)
 	if d.mode == "zone":
@@ -101,7 +114,12 @@ func ready_car() -> void:
 
 func fx() -> void:
 	snd_hit = _player(Snd.crash(), 0.0, false)
-	snd_wind = _player(Snd.wind(), -80.0, true)
+	road = RoadAudio.new()
+	add_child(road)
+	if Game.data.blur and Gfx.level > 0:
+		var cp := Compositor.new()
+		cp.compositor_effects = [Flou.new()]
+		d.cam.compositor = cp
 	if sc.wet():
 		snd_rain = _player(Snd.rain(), -14.0, true)
 		rain = CPUParticles3D.new()
@@ -215,8 +233,8 @@ func _drip(dt: float) -> void:
 		# à vitesse élevée la goutte s'étire dans le sens de la marche
 		var w := randf_range(0.03, 0.09) * (1.4 if float(q[1]) > 5.0 else 1.0)
 		var p := at + Vector2(randf_range(-0.10, 0.10), randf_range(-0.10, 0.10))
-		var b := Basis(Vector3.UP, Vector2(s.vx, s.vy).rotated(s.yaw).angle() + randf_range(-0.15, 0.15)).scaled_local(Vector3(w * (1.0 + v * 0.18), 1, w))
-		oil.set_instance_transform(_oi, Transform3D(b, Scenery.to3(p, 0.009 + (_oi % 5) * 0.0004)))
+		var b := Relief.seat(p, Vector2(s.vx, s.vy).rotated(s.yaw).angle() + randf_range(-0.15, 0.15)).scaled_local(Vector3(w * (1.0 + v * 0.18), 1, w))
+		oil.set_instance_transform(_oi, Transform3D(b, Scenery.on(p, 0.009 + (_oi % 5) * 0.0004)))
 		oil.set_instance_color(_oi, Color(0.012, 0.008, 0.004, 0.92) if q[0] == Leaks.OIL else Color(0.40, 0.05, 0.14, 0.55))
 		_oi = (_oi + 1) % oil.instance_count
 		return
@@ -226,7 +244,7 @@ func _drip(dt: float) -> void:
 		_pool = Leaks.pool(q[0], 1.9)
 		_pool_a = 0.02
 		d.world.add_child(_pool)
-		_pool.position = Scenery.to3(at, 0.012)
+		_pool.position = Scenery.on(at, 0.012)
 		_pool.rotation.y = randf() * TAU
 	_pool_a = minf(_pool_a + dt * 0.006 * minf(float(q[1]), 12.0) * (1.0 if s.eng.running else 0.5), 0.75)
 	(_pool.material_override as ShaderMaterial).set_shader_parameter("amount", _pool_a)
@@ -266,7 +284,7 @@ func hud() -> void:
 	var s := Game.build.spec()
 	cluster.red = s.redline + Game.build.tune.rev
 	cluster.top = ceilf(cluster.red * 1.1 / 1000.0) * 1000.0
-	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   T ralenti   R redresser   F12 photo"
+	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   H affichage   T ralenti   R redresser   F12 photo"
 	if d.mode == "zone" and not soft: t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
 	if d.mode == "zone" and soft: _menu()
 	Pc.hint(d, t).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -287,7 +305,20 @@ func grip() -> float: return 0.70 if sc.wet() else 1.0
 ## Remplace les pédales tactiles.
 func controls() -> Vector2:
 	if d.veil: return Vector2(0, 0.4)
-	return Vector2(Keys.gas(), Keys.brake())
+	var want := Vector2(Keys.gas(), Keys.brake()) if gas_test < 0.0 else Vector2(gas_test, 0)
+	if Keys.analog_pedals(): _ped = want; return want
+	# au clavier, le pied met un quart de seconde à enfoncer la pédale et la relâche plus vite
+	var dt := get_process_delta_time()
+	_ped.x = move_toward(_ped.x, want.x, dt * (3.8 if want.x > _ped.x else 9.0))
+	_ped.y = move_toward(_ped.y, want.y, dt * (4.5 if want.y > _ped.y else 10.0))
+	return _ped
+
+func road_noise(dt: float, q: float) -> float:
+	road.update(d.sim, d.audio.cabin, sc.wet(), dt)
+	if soft and not me.wheels[0].is_empty():
+		q = 0.0
+		for w in me.wheels: q = maxf(q, clampf((float(w.glissade) - 2.2) / 5.0, 0.0, 1.0) if w.contact else 0.0)
+	return q
 
 func drive_zone(dt: float, gas: float, brk: float) -> void:
 	var s: CarSim = d.sim
@@ -302,7 +333,7 @@ func drive_zone(dt: float, gas: float, brk: float) -> void:
 		for w in ["wf", "wr"]: s.set(w, _auto / s.radius)
 		if s.pos.x > 116.0 and not slow: _slow(true)
 	reverse(gas, brk)
-	s.surface = grip() if absf(s.pos.x - 90.0) < 210.0 and absf(s.pos.y) < 150.0 else 0.5
+	s.surface = grip() if soft or absf(s.pos.x - 90.0) < 210.0 and absf(s.pos.y) < 150.0 else 0.5
 	s.advance(dt)
 	d.lbl_time.text = ""
 	d.lbl_info.text = "Choc le plus fort : %d km/h" % (worst * 3.6) if worst > 2.0 else ""
@@ -312,7 +343,9 @@ func steer(dt: float) -> void:
 	var t := Keys.steer()
 	if Keys.analog(): d.steer = lerpf(d.steer, t, clampf(dt * 12.0, 0.0, 1.0))
 	else:
-		var rate := (2.9 if absf(t) > absf(d.steer) and t * d.steer >= 0.0 else 6.5) / (1.0 + s.vx * 0.022)
+		# la main ralentit en approchant de la butée ; le couple d'auto-alignement ramène le volant plus vite
+		var back: bool = absf(t) < absf(d.steer) or t * d.steer < 0.0
+		var rate := (6.0 if back else 3.0 * (1.15 - absf(d.steer) * 0.6)) / (1.0 + absf(s.vx) * (0.010 if back else 0.018))
 		d.steer = move_toward(d.steer, t, rate * dt)
 	s.steer = d.steer
 	s.hand = Keys.hand()
@@ -393,6 +426,7 @@ func _slow(on: bool) -> void:
 	AudioServer.playback_speed_scale = 0.5 if on else 1.0
 
 func _exit_tree() -> void:
+	Relief.on = false
 	_slow(false)
 	if dmg: dmg.finish()
 	# les dégâts d'une voiture du parc sont réels
@@ -436,6 +470,9 @@ func input(e: InputEvent) -> void:
 		KEY_C: _next_cam()
 		KEY_T: _slow(not slow)
 		KEY_R: d._rescue_any()
+		KEY_H:
+			Game.data.hud = (int(Game.data.hud) + 1) % 3
+			UI.toast(d, "Affichage : " + ["masqué", "léger", "télémétrie"][Game.data.hud], UI.TXT, 1.0)
 		KEY_SHIFT: _shift(1)
 		KEY_CTRL: _shift(-1)
 	if d.mode == "zone":
@@ -472,42 +509,77 @@ func show(dt: float) -> void:
 	var cam: Camera3D = d.cam
 	var car: CarView = d.car
 	var v := clampf(s.vx / 60.0, 0.0, 1.0)
-	var jit := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * (shake + v * v * 0.006)
+	var jit := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake
 	cam.near = 0.05
 	var bt := car.global_transform * car.body.transform
 	var sz: Vector3 = Game.build.car().size
-	match int(Game.data.camera):
+	_feel(dt)
+	var mode := int(Game.data.camera)
+	match mode:
 		0:
+			# suiveuse sur ressort : elle prend du retard à l'accélération, se tasse au freinage, glisse vers l'extérieur en virage
 			var f := Vector2.from_angle(d.cam_yaw + look.x)
-			var at := Scenery.to3(s.pos - f * (5.3 + v * 0.9), 1.65 + look.y * 2.0 + maxf(h, 0.0))
-			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 2.6, 0.80 + h))
-			cam.fov = 56.0 + v * 20.0
-		1: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.06 + look.y), Vector3(-half.x * 0.42, sz.z * 0.80, 0)), jit, 68.0 + v * 12.0)
-		2: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.05 + look.y), Vector3(half.x * 0.09, sz.z * 0.83, half.y * 0.42)), jit * 0.6, 70.0)
-		3: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + 0.30 + look.x) * Basis(Vector3.RIGHT, -0.10 + look.y), Vector3(half.x * 0.05, 0.55, half.y + 0.55)), jit, 62.0)
+			var ground := maxf(Relief.h(s.pos), h - 0.3)
+			var long := maxf(sz.x, 3.8)
+			var at := Scenery.to3(s.pos - f * (long * 0.5 + 3.1 + v * 0.7 + _lag.x), ground + sz.z * 0.95 + 0.12 + look.y * 2.0 + _lag.y) + Scenery.to3(f.orthogonal()) * _lag.z
+			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.45)
+			_cy = lerpf(_cy, ground, clampf(dt * 9.0, 0.0, 1.0)) if absf(_cy - ground) < 3.0 else ground
+			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 3.0, _cy + sz.z * 0.62), Vector3.UP)
+			cam.rotate_object_local(Vector3.BACK, _roll)
+			cam.fov = 47.0 + v * 15.0
+		1: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + look.x) * Basis(Vector3.RIGHT, -0.06 + look.y), Vector3(-half.x * 0.42, sz.z * 0.80, 0)), jit, 60.0 + v * 8.0)
+		2:
+			# l'œil est tenu par le cou : il s'enfonce, part en avant au freinage et de côté en virage ; le regard cherche la corde
+			var hb := Basis(Vector3.UP, PI / 2 + look.x + _gazd) * Basis(Vector3.RIGHT, -0.085 + look.y)
+			var m := bt * Transform3D(hb, pit.eye + _head)
+			# la tête garde l'horizon à moitié
+			var e := m.basis.orthonormalized()
+			var lvl := Basis.looking_at(-e.z, Vector3.UP)
+			_mount(cam, Transform3D(e.slerp(lvl, 0.45), m.origin), jit * 0.6, 58.0)
+		3: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + 0.30 + look.x) * Basis(Vector3.RIGHT, -0.10 + look.y), Vector3(half.x * 0.05, 0.55, half.y + 0.55)), jit, 58.0)
 		4:
-			var me := Scenery.to3(s.pos, 0.6 + h)
-			if tv == Vector3.ZERO or tv.distance_to(me) > 75.0:
+			var tgt := Scenery.to3(s.pos, 0.6 + h)
+			if tv == Vector3.ZERO or tv.distance_to(tgt) > 75.0:
 				var f := Vector2.from_angle(s.yaw)
-				tv = Scenery.to3(s.pos + f * 45.0 + f.orthogonal() * (9.5 if randf() < 0.5 else -9.5), randf_range(1.0, 4.5))
-			cam.look_at_from_position(tv, me)
-			cam.fov = clampf(rad_to_deg(2.0 * atan(4.2 / maxf(tv.distance_to(me), 4.0))), 7.0, 65.0)
+				tv = Scenery.on(s.pos + f * 45.0 + f.orthogonal() * (9.5 if randf() < 0.5 else -9.5), randf_range(1.0, 4.5))
+			cam.look_at_from_position(tv, tgt)
+			cam.fov = clampf(rad_to_deg(2.0 * atan(4.2 / maxf(tv.distance_to(tgt), 4.0))), 7.0, 65.0)
 		_:
-			var me := Scenery.to3(s.pos, 0.7 + h)
+			var tgt := Scenery.to3(s.pos, 0.7 + h)
 			var dir := Vector3(sin(free[0]) * cos(free[1]), sin(free[1]), cos(free[0]) * cos(free[1]))
-			var at: Vector3 = me + dir * free[2]
+			var at: Vector3 = tgt + dir * free[2]
 			# un obstacle entre la voiture et l'œil : la caméra passe devant
-			var q := PhysicsRayQueryParameters3D.create(me, at)
+			var q := PhysicsRayQueryParameters3D.create(tgt, at)
 			if body: q.exclude = [body.get_rid()]
 			var hit := (d.world as Node3D).get_world_3d().direct_space_state.intersect_ray(q)
-			if hit and hit.collider is StaticBody3D: at = me + dir * maxf(me.distance_to(hit.position) - 0.25, 1.2)
-			cam.look_at_from_position(at + jit, me)
+			if hit and hit.collider is StaticBody3D: at = tgt + dir * maxf(tgt.distance_to(hit.position) - 0.25, 1.2)
+			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.2)
+			cam.look_at_from_position(at + jit, tgt)
 			cam.fov = 45.0
+	pit.update(s, me.steer_angle if soft else s.wheel_angle(), mode == 2, dt)
+	if cluster: cluster.inside = mode == 2
 	if rain: rain.position = cam.position + Vector3(0, 6.5, 0) + Scenery.to3(Vector2.from_angle(s.yaw) * s.vx * 0.35)
-	snd_wind.volume_db = linear_to_db(maxf(v * v * 0.5, 0.0001))
 	_skids()
 	_drip(dt)
 	d.audio.cabin = move_toward(d.audio.cabin, 1.0 if int(Game.data.camera) == 2 else 0.0, dt * 5.0)
+
+## Accélérations ressenties par la tête et par la caméra suiveuse, chacune sur son ressort amorti.
+func _feel(dt: float) -> void:
+	var s: CarSim = d.sim
+	var a := Vector3(s.ax, 0, s.ay)
+	if soft: a.y = clampf((wd.etat(me.id).a as Vector3).y, -25.0, 25.0)
+	_av = _av.lerp(a, clampf(dt * 22.0, 0.0, 1.0))
+	dt = minf(dt, 0.05)
+	# repère voiture : +x arrière, +y haut, +z gauche. La tête part à l'opposé de l'accélération.
+	var want := Vector3(_av.x * 0.0065, -_av.y * 0.0030, -_av.z * 0.0055)
+	_headv += ((want - _head) * 260.0 - _headv * 20.0) * dt
+	_head = (_head + _headv * dt).clamp(Vector3(-0.09, -0.05, -0.08), Vector3(0.06, 0.05, 0.08))
+	var w2 := Vector3(_av.x * 0.085, -_av.y * 0.006, _av.z * 0.040)
+	_lagv += ((w2 - _lag) * 38.0 - _lagv * 9.5) * dt
+	_lag = (_lag + _lagv * dt).clamp(Vector3(-0.9, -0.15, -0.6), Vector3(1.1, 0.15, 0.6))
+	_roll = lerpf(_roll, clampf(_av.z * 0.0022, -0.025, 0.025), clampf(dt * 4.0, 0.0, 1.0))
+	var st: float = me.steer_angle if soft else s.wheel_angle()
+	_gazd = lerpf(_gazd, clampf(st * 0.9 + s.yaw_rate * 0.16, -0.32, 0.32) if s.vx > 2.0 else 0.0, clampf(dt * 3.5, 0.0, 1.0))
 
 func _mount(cam: Camera3D, t: Transform3D, jit: Vector3, fov: float) -> void:
 	cam.global_transform = Transform3D(t.basis.orthonormalized(), t.origin + jit * 0.5)
@@ -519,6 +591,8 @@ func _box(t: Transform3D, h: Vector3, mu := 0.35) -> int: return wd.boite(t, h, 
 
 func _soft_world() -> void:
 	wd = SoftCar.new_world()
+	wd.asperites(1.0)
+	if Relief.on: wd.relief(Relief.grid(), Relief.NX, Relief.X0, Relief.Z0, Relief.STEP)
 	for b in sc.boxes:
 		var y: float = b.get("y", 2.0)
 		_box(Transform3D(Basis(Vector3.UP, b.a), Scenery.to3(b.c, y * 0.5)), Vector3(b.h.x, y * 0.5, b.h.y))
@@ -530,13 +604,16 @@ func _soft_world() -> void:
 		var mid := (a + b) * 0.5
 		# l'épaisseur part vers l'extérieur de la piste
 		if (d.track.pts[_near(mid)] - mid).dot(out) > 0.0: out = -out
-		_box(Transform3D(Basis(Vector3.UP, (b - a).angle()), Scenery.to3(mid + out * 0.22, 0.41)), Vector3(a.distance_to(b) * 0.5 + 0.05, 0.42, 0.24), 0.22)
+		# le tronçon suit la pente
+		var pz := atan2(Relief.h(b) - Relief.h(a), a.distance_to(b))
+		_box(Transform3D(Basis(Vector3.UP, (b - a).angle()) * Basis(Vector3(0, 0, 1), -pz), Scenery.on(mid + out * 0.22, 0.41)), Vector3(a.distance_to(b) * 0.5 + 0.05, 0.42, 0.24), 0.22)
 	if sc.press:
 		_press = _box(Transform3D(Basis(), sc.press.position + Vector3(0, 0.5, 0)), Vector3(2.9, 0.5, 1.5), 0.6)
 	me = SoftCar.new(Game.build)
 	me.attach(wd, SoftView.vertices(d.car), SoftView.hubs(d.car))
 	view = SoftView.new(d.car, wd, me.id)
 	me.panels = view.panels
+	me.under = under
 	if d.mode == "zone":
 		for p in [["break", Vector2(96, 34), 1.35], ["cita", Vector2(99, 34.2), 1.42], ["berline", Vector2(102.2, 34), 1.30], ["compacte", Vector2(46, -84), 1.57], ["electrique", Vector2(42.6, -84), 1.57], ["berline", Vector2(170, 70), PI]]: _prop(p[0], p[1], p[2])
 
@@ -575,6 +652,7 @@ func new_sim() -> SoftCar:
 	s.world = wd
 	s.id = me.id
 	s.panels = me.panels
+	s.under = under
 	me = s
 	return s
 
@@ -589,12 +667,30 @@ func _soft_restart() -> void:
 	_press_y = 3.6
 	put(me.pos, me.yaw)
 
+## Sol sous une roue : [adhérence, rugosité, traînée, vibreur].
+func under(p: Vector2) -> Array:
+	# pluie : au-delà de 80 km/h, le pneu n'évacue plus toute l'eau
+	var aqua := 1.0 - clampf((me.vx - 22.0) / 70.0, 0.0, 0.30) if sc.wet() else 1.0
+	if d.mode != "track": return [aqua, 0.55, 0.0, 0.0] if absf(p.x - 90.0) < 210.0 and absf(p.y) < 150.0 else [0.55 * aqua, 5.0, 0.09, 0.0]
+	var t: Track = d.track
+	var o := t.offset(p)
+	var w := absf(o)
+	if w < Track.HALF:
+		# hors trajectoire, la poussière coûte un peu d'adhérence
+		var dirt := clampf((absf(o - sc.line[t.idx]) - 2.2) * 0.02, 0.0, 0.06) if not sc.line.is_empty() else 0.0
+		return [(1.0 - dirt) * aqua, 1.0, 0.0, 0.0]
+	if w < Track.HALF + 1.1 and absf(t.curvature(t.idx)) > 0.009: return [(0.94 if not sc.wet() else 0.72) * aqua, 1.0, 0.0, 0.032 * sin((w - Track.HALF) / 1.1 * PI * 0.85)]
+	if w < Track.HALF + 1.2: return [0.95 * aqua, 1.1, 0.0, 0.0]
+	if w < Track.HALF + 2.6: return [0.74, 2.2, 0.02, 0.0]
+	return [0.54, 5.5, 0.10, 0.0]
+
 ## Pose la voiture sur ses roues, à l'arrêt ou lancée.
 func put(p: Vector2, yaw: float, v := 0.0, y := 0.0, b := Basis()) -> void:
 	me.yaw = yaw
-	var f := Vector2.from_angle(yaw) * v
-	me.place(Transform3D(Basis(Vector3.UP, yaw) * b, Scenery.to3(p, y)), Vector3(-f.x, 0, f.y))
+	var seat := Relief.seat(p, yaw)
+	me.place(Transform3D(seat * b, Scenery.on(p, y)), seat * Vector3(-v, 0, 0))
 	d.cam_yaw = yaw
+	_lag = Vector3.ZERO; _lagv = Vector3.ZERO; _head = Vector3.ZERO; _headv = Vector3.ZERO; _av = Vector3.ZERO
 
 func show_soft() -> void:
 	view.update()
@@ -754,6 +850,11 @@ func _skids() -> void:
 		var front := i < 2
 		var p: Vector2 = s.pos + Vector2(s.a if front else -s.b, half.y * (0.84 if i % 2 == 0 else -0.84)).rotated(s.yaw)
 		var old: Vector2 = _skp[i]
+		var amt := 0.62
+		if soft and not me.wheels[i].is_empty():
+			var w: Dictionary = me.wheels[i]
+			amt = clampf((float(w.glissade) - 1.3) * 0.22, 0.0, 0.8) if me.ground[i][1] < 2.0 else 0.0
+			ff = amt > 0.03; rr = ff
 		if soft and not wd.roue_etat(me.id, i).contact: _skp[i] = Vector2.INF; continue
 		if not (ff if front else rr) or s.surface < 0.6 or absf(s.vx) < 0.8: _skp[i] = Vector2.INF; continue
 		if old == Vector2.INF: _skp[i] = p; continue
@@ -761,7 +862,7 @@ func _skids() -> void:
 		if g.length() < 0.28: continue
 		_skp[i] = p
 		if g.length() > 6.0: continue
-		var b := Basis(Vector3.UP, g.angle()).scaled_local(Vector3(g.length() * 1.03, 1, 0.17))
-		skid.set_instance_transform(_sk, Transform3D(b, Scenery.to3((p + old) * 0.5, 0.006 + (_sk % 7) * 0.0004)))
-		skid.set_instance_color(_sk, Color(1, 1, 1, 0.62 if not sc.wet() else 0.18))
+		var b := Relief.seat(p, g.angle()).scaled_local(Vector3(g.length() * 1.03, 1, 0.17))
+		skid.set_instance_transform(_sk, Transform3D(b, Scenery.on((p + old) * 0.5, 0.008 + (_sk % 7) * 0.0004)))
+		skid.set_instance_color(_sk, Color(1, 1, 1, amt if not sc.wet() else amt * 0.3))
 		_sk = (_sk + 1) % skid.instance_count

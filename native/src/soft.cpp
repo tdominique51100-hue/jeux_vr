@@ -272,17 +272,55 @@ static inline V contact_force(const V &v, const V &n, R pen, R k, R c, R mu) {
 	return n * f - t * (mu * f / (s + 0.12));
 }
 
+static inline R hash(int x, int z, int k) {
+	uint32_t a = (uint32_t)x * 374761393u + (uint32_t)z * 668265263u + (uint32_t)k * 2147483647u;
+	a = (a ^ (a >> 13)) * 1274126177u;
+	return ((a ^ (a >> 16)) & 0xffff) / 32767.5 - 1.0;
+}
+static R noise(R x, R z, int k) {
+	R fx = std::floor(x), fz = std::floor(z), u = x - fx, v = z - fz;
+	int i = (int)fx, j = (int)fz;
+	u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+	return (hash(i, j, k) * (1 - u) + hash(i + 1, j, k) * u) * (1 - v) + (hash(i, j + 1, k) * (1 - u) + hash(i + 1, j + 1, k) * u) * v;
+}
+// l'amplitude croît avec la longueur d'onde, comme sur un relevé de route (ISO 8608, entre les classes A et B)
+R bumps(R x, R z) {
+	return 0.0060 * noise(x / 9.0, z / 9.0, 1) + 0.0030 * noise(x / 3.1, z / 3.1, 2) + 0.0013 * noise(x / 1.1, z / 1.1, 3) + 0.0006 * noise(x / 0.42, z / 0.42, 4);
+}
+
+R Land::at(R x, R z, V *n) const {
+	if (n) *n = V(0, 1, 0);
+	if (!on()) return 0;
+	R u = (x - x0) / step, v = (z - z0) / step;
+	u = clamp(u, 1.0, nx - 2.001); v = clamp(v, 1.0, nz - 2.001);
+	int i = (int)std::floor(u + 0.5), j = (int)std::floor(v + 0.5);
+	i = std::min(std::max(i, 1), nx - 2); j = std::min(std::max(j, 1), nz - 2);
+	R a = u - i, b = v - j;
+	R wa[3] = {0.5 * (0.5 - a) * (0.5 - a), 0.75 - a * a, 0.5 * (0.5 + a) * (0.5 + a)}, wb[3] = {0.5 * (0.5 - b) * (0.5 - b), 0.75 - b * b, 0.5 * (0.5 + b) * (0.5 + b)};
+	R da[3] = {a - 0.5, -2 * a, a + 0.5}, db[3] = {b - 0.5, -2 * b, b + 0.5};
+	R s = 0, gx = 0, gz = 0;
+	for (int q = 0; q < 3; q++) for (int p = 0; p < 3; p++) {
+		R y = h[(size_t)(j + q - 1) * nx + i + p - 1];
+		s += y * wa[p] * wb[q]; gx += y * da[p] * wb[q]; gz += y * wa[p] * db[q];
+	}
+	if (n) *n = V(-gx / step, 1, -gz / step).unit();
+	return s;
+}
+
 void World::contacts(Body &o, R dt) {
 	const R mk = o.mass / std::max<size_t>(o.pts.size(), 1);
 	const R k = 1.5e5 * std::max(mk, 2.0), c = 420.0 * std::max(mk, 2.0);
-	const bool low = o.alo.y < 0.12;
+	const R here = land.at(o.c.x, o.c.z);
+	const bool low = o.alo.y < here + (land.on() ? 0.9 : 0.12);
 	for (Point &q : o.pts) {
 		q.p = blend(o, q.b, &Node::p);
-		const bool gr = low && q.p.y < 0.0;
+		V gn(0, 1, 0);
+		const R gy = !land.on() ? 0.0 : (low && q.p.y < here + 0.9 ? land.at(q.p.x, q.p.z, &gn) : -1e9);
+		const bool gr = low && q.p.y < gy;
 		if (!gr && o.near_box.empty()) continue;
 		V f; bool any = false;
 		V nn; R pen;
-		if (gr) { V v = blend(o, q.b, &Node::v); f += contact_force(v, V(0, 1, 0), -q.p.y, k, c, 0.45); any = true; }
+		if (gr) { V v = blend(o, q.b, &Node::v); f += contact_force(v, gn, gy - q.p.y, k, c, 0.45); any = true; }
 		for (int i : o.near_box) {
 			const Box &x = box[i];
 			if (!hit_box(x, q.p, 0.02, nn, pen)) continue;
@@ -346,7 +384,8 @@ void World::wheels(Body &o, R dt, V &tq) {
 		// pneu contre le sol et les obstacles : disque de rayon R et de demi-largeur l
 		w.contact = false; w.fz = 0;
 		R t_road = 0, slope = 0, worst = 0;
-		w.slip = 0; w.alpha = 0;
+		w.slip = 0; w.alpha = 0; w.mz = 0; w.vs = 0;
+		R power = 0;
 		auto touch = [&](const V &n, R dist, const V &vs, R mu, bool road) {
 			R na = n.dot(ax), np = std::sqrt(std::max(0.0, 1 - na * na));
 			R reach = w.radius * np + w.width * 0.5 * std::fabs(na);
@@ -362,21 +401,51 @@ void World::wheels(Body &o, R dt, V &tq) {
 			if (tl.dot(r.c[0]) > 0 && !w.off) tl = -tl;
 			R vl = v.dot(tl), vt = v.dot(tt), den = std::max(std::fabs(vl), 3.0);
 			R s = (w.w * w.radius - vl) / den, al = std::atan2(vt, std::max(std::fabs(vl), 2.5));
-			R muz = mu * w.mu * w.grip * (road ? ground_mu : 0.8), pk = muz * fz;
-			R fl = pk * std::sin(1.5 * std::atan(11.0 * s));
-			R ell = std::sqrt(std::max(1 - std::pow(fl / (pk + 1e-6), 2), 0.04));
-			R ft = -pk * std::sin(1.45 * std::atan(9.0 * al)) * ell;
-			if (w.lock) { R sp = std::hypot(vl, vt) + 0.3; fl = -pk * 0.72 * vl / sp; ft = -pk * 0.72 * vt / sp; }
+			// la dérive ne s'installe qu'après une fraction de tour : la carcasse doit d'abord se tordre
+			if (road) { w.lag += (al - w.lag) * std::min(1.0, dt * (std::fabs(vl) + 4.0) / 0.42); al = w.lag; }
+			// un pneu chargé adhère proportionnellement moins ; froid ou surchauffé, il perd aussi du grip
+			const R ld = clamp(fz / w.fz0, 0.0, 4.0), dT = (w.temp - w.t_opt) / 75.0;
+			R muz = mu * w.mu * w.grip * (road ? ground_mu * w.smu : 0.8) * (1.085 - 0.085 * ld) * std::max(0.62, 1.02 - 0.22 * dT * dT);
+			R pk = std::max(muz, 0.05) * fz;
+			// rigidités : elles plafonnent quand la charge monte
+			const R st = 1.55 / (0.55 + ld);
+			R sx = 13.0 * s * st, sy = 12.5 * std::tan(clamp(al, -1.3, 1.3)) * st + 0.9 * na * ax.dot(tt);          // le carrossage pousse du côté où la roue penche
+			if (w.lock) { R sp = std::hypot(vl, vt) + 0.3; sx = -13.0 * vl / sp; sy = 13.0 * vt / sp; }
+			// glissement combiné : l'effort total est partagé selon la direction du glissement
+			R rho = std::sqrt(sx * sx + sy * sy) + 1e-9;
+			R F0 = pk * std::sin(1.47 * std::atan(rho)) / rho;
+			R fl = F0 * sx * 1.06, ft = -F0 * sy;                             // un peu plus d'adhérence en long qu'en travers
+			// chasse du pneu : elle s'effondre à l'approche de la limite, le volant s'allège
+			w.mz += ft * std::max(0.0, 0.040 * (1 - rho / 3.2));
+			R slide = std::hypot(w.w * w.radius - vl, vt);
+			power += std::hypot(fl, ft) * slide; w.vs = std::max(w.vs, slide * std::min(1.0, rho / 1.6));
 			V F = n * fz + tl * fl + tt * ft;
 			f += F;
 			V arm = n * -(w.radius - pen * 0.5);
 			tq += arm.cross(tl * fl + tt * ft);
 			t_road += fl * w.radius;
-			slope += pk * 16.5 / (1 + 121 * s * s) * w.radius / den;
+			slope += pk * 13.0 * st * 1.47 / (1 + rho * rho) * w.radius / den;
 			if (fz > worst) { worst = fz; w.slip = s; w.alpha = al; }
 			w.fz += fz; w.contact = true;
 		};
-		if (w.p.y < w.radius * 1.3) touch(V(0, 1, 0), w.p.y, V(), 1.0, true);
+		V gn; R gy = land.at(w.p.x, w.p.z, &gn);
+		if (w.p.y - gy < w.radius * 1.4) {
+			R b = 0;
+			if (uneven > 0) {
+				b = bumps(w.p.x, w.p.z) * uneven * w.rough;
+				// vibreur : crans tous les 45 cm, montés sur un bourrelet
+				if (w.kerb > 0) b += w.kerb * (0.7 + 0.3 * std::sin((w.p.x + w.p.z * 0.6) * 14.0));
+			}
+			touch(gn, (w.p.y - gy) * gn.y - b, V(), 1.0, true);
+			if (w.drag > 0 && w.fz > 0) f -= w.v * (w.drag * w.fz / (w.v.len() + 1.0));
+		}
+		// température de la bande de roulement : chauffée par le glissement et le roulage, refroidie par l'air et le sol
+		{
+			R sp = w.v.len();
+			w.heat = power;
+			w.temp += dt * (power * 0.55 / 5200.0 + sp * w.fz * 4.0e-7 - (w.temp - 24.0) * (0.0035 + 0.00075 * sp));
+			w.temp = clamp(w.temp, 5.0, 320.0);
+		}
 		for (int j : o.near_box) {
 			const Box &x = box[j];
 			V n; R pen;
@@ -387,16 +456,22 @@ void World::wheels(Body &o, R dt, V &tq) {
 		R J = w.inertia + slope * w.radius * dt;
 		R nw = w.w + (w.torque - t_road) * dt / J;
 		if (w.brake > 0) {
-			R vl = -(w.v.dot(r.c[0])), dw = w.brake * dt / J, fl = vl > 2 ? vl * 0.87 / w.radius : 0;
-			nw = nw > 0 ? std::max(nw - dw, std::min(nw, fl)) : std::min(nw + dw, 0.0);
-		}
+			R vl = -(w.v.dot(r.c[0]));
+			// antiblocage : la pression est relâchée quand la roue décroche, puis remonte ; une dizaine de cycles par seconde
+			if (w.abs && vl > 1.8) {
+				if (w.slip < -0.165) w.abs_on = true; else if (w.slip > -0.115) w.abs_on = false;
+				w.bleed = clamp(w.bleed + (w.abs_on ? -11.0 : 13.0) * dt, 0.15, 1.0);
+			} else { w.bleed = 1; w.abs_on = false; }
+			R dw = w.brake * w.bleed * dt / J;
+			nw = nw > 0 ? std::max(nw - dw, 0.0) : std::min(nw + dw, 0.0);
+		} else { w.bleed = 1; w.abs_on = false; }
 		if (w.lock) nw = 0;
 		w.w = clamp(nw, -600, 600);
 		w.spin += w.w * dt;
 		w.v += f * (dt / w.m);
 		w.p += w.v * dt;
 		// moyeu trop loin (pas extrême) : on ne laisse pas la roue traverser le sol
-		if (w.p.y < 0.03) { w.p.y = 0.03; if (w.v.y < 0) w.v.y = 0; }
+		if (w.p.y < gy + 0.03) { w.p.y = gy + 0.03; if (w.v.y < 0) w.v.y = 0; }
 	}
 }
 
@@ -544,7 +619,7 @@ void World::panels(Body &o, R dt) {
 		const R pk = 4.0e4, pc = 170;
 		for (const V &q : p.q) {
 			const V arm = p.rot * q, at = p.p + arm;
-			if (at.y < 0) push(arm, contact_force(p.v + p.om.cross(arm), V(0, 1, 0), -at.y, pk, pc, 0.42));
+			{ V gn; R gy = land.at(at.x, at.z, &gn); if (at.y < gy) push(arm, contact_force(p.v + p.om.cross(arm), gn, gy - at.y, pk, pc, 0.42)); }
 			for (int i : p.near_box) { V nn; R pen; if (hit_box(box[i], at, 0.015, nn, pen)) push(arm, contact_force(p.v + p.om.cross(arm) - box[i].v, nn, std::min(pen, 0.10), pk, pc, box[i].mu)); }
 		}
 		p.v += f * (dt / p.mass);

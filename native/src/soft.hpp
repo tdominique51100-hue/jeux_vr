@@ -58,6 +58,14 @@ struct Beam { int a, b; R len0, len, k, d, fy; };
 struct Bind { int n[8]; R w[8]; };                                    // point lié aux huit nœuds de sa maille
 struct Point { Bind b; V p, v, f; };
 struct Box { M r; V c, h, v; R mu; bool on; };
+// Relief : grille de hauteurs lissée par une B-spline quadratique, donc de pente continue.
+struct Land {
+	int nx = 0, nz = 0; R x0 = 0, z0 = 0, step = 1;
+	std::vector<float> h;
+	bool on() const { return nx > 3; }
+	R at(R x, R z, V *n = nullptr) const;
+};
+R bumps(R x, R z);                                                     // aspérités d'une chaussée ordinaire, en mètres
 struct Hit { V p, n; R j = 0; int kind = 0; };
 
 struct Wheel {
@@ -68,6 +76,11 @@ struct Wheel {
 	bool lock = false, front = false, off = false, contact = false;
 	V bend;                                                            // déformation durable du train, repère voiture
 	R fz = 0, slip = 0, alpha = 0, comp = 0, slope = 0, grip = 1;
+	// pneu : charge nominale, dérive retardée par la longueur de relaxation, températures, couple d'auto-alignement
+	R fz0 = 3500, lag = 0, temp = 55, t_opt = 75, mz = 0, heat = 0, vs = 0;
+	bool abs = true, abs_on = false;
+	R bleed = 1;                                                       // part de pression laissée par l'antiblocage
+	R smu = 1, rough = 1, drag = 0, kerb = 0;                          // sol sous cette roue
 };
 struct Skin { std::vector<V> q, n; std::vector<Bind> b; std::vector<R> amp; };
 
@@ -119,6 +132,8 @@ struct World {
 	R g = 9.81;
 	R sub = 1.0 / 2880.0;
 	R ground_mu = 1.0;
+	Land land;
+	R uneven = 0;                                                      // 0 : sol parfaitement lisse
 	struct Pair { int a, b, i, j; };
 	std::vector<Pair> pairs;
 	int tick = 0;

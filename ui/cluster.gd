@@ -8,6 +8,7 @@ var _n := 0.0
 var _g: Array = []
 var _hist: Array = []
 var _t := 0.0
+var inside := false          ## vue conducteur : les compteurs sont dans la voiture
 
 func _init() -> void: mouse_filter = MOUSE_FILTER_IGNORE
 
@@ -27,6 +28,8 @@ func _draw() -> void:
 	if sim == null: return
 	var f := get_theme_default_font()
 	var fb: Font = load("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+	var lvl := int(Game.data.get("hud", 1))
+	if lvl == 0 or lvl == 1 and inside: return
 	# --- compte-tours
 	var c := Vector2(size.x - 172, size.y - 160)
 	var r := 138.0
@@ -58,6 +61,7 @@ func _draw() -> void:
 	if not sim.eng.faults.is_empty(): w.append(["MOTEUR", UI.WARN])
 	if sim.hand: w.append(["FREIN À MAIN", UI.BAD])
 	for i in w.size(): draw_string(fb, Vector2(c.x - r - 20, c.y - r - 12 - i * 24), w[i][0], HORIZONTAL_ALIGNMENT_RIGHT, r * 2.0, 20, w[i][1])
+	if lvl < 2: return
 	# --- G et pneus
 	var q := Vector2(size.x - 402, size.y - 98)
 	draw_circle(q, 66, Color(0.020, 0.024, 0.030, 0.82))

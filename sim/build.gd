@@ -46,6 +46,7 @@ static func from_dict(d: Dictionary) -> Build:
 
 func car() -> Dictionary: return CarDB.C[car_id]
 func paint_color() -> Color: return Color.html(paint) if paint != "" and Color.html_is_valid(paint) else car().color as Color
+func year() -> int: return Market.YEAR.get(car_id, 2000)
 func spec() -> EngineSpec: return EngineDB.get_spec(engine_id)
 func stock() -> EngineSpec: return EngineDB.get_spec(car().engine)
 func is_swap() -> bool: return engine_id != car().engine

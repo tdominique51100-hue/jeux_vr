@@ -263,7 +263,8 @@ func laps(t) -> void:
 				vt = minf(vt, sqrt(c.mu * 9.81 * 0.62 / maxf(cu, 0.0005) + 2.0 * 5.0 * k * Track.STEP))
 			var look := tr.pts[(tr.idx + 2 + int(c.vx * 0.16)) % n] - c.pos
 			var a := wrapf(look.angle() - c.yaw, -PI, PI)
-			c.steer = clampf(2.0 * b.car().wb * sin(a) / look.length() / 0.55 * (1.0 + c.vx * c.vx * 0.0035), -1.0, 1.0)
+			c.steer = 1.0
+			c.steer = clampf(2.0 * b.car().wb * sin(a) / look.length() / c.wheel_angle(), -1.0, 1.0)
 			c.throttle = clampf((vt - c.vx) * 0.4, 0.0, 1.0)
 			c.brake = clampf((c.vx - vt - 0.5) * 0.35, 0.0, 1.0)
 			c.advance(0.01)

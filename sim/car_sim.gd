@@ -39,6 +39,11 @@ var align := 0.0          ## train faussé, tire d'un côté
 var wheel_off := false
 var dead := false         ## moteur hors d'usage après un choc
 var hand := false         ## frein à main
+var abs_on := true        ## antiblocage : d'origine sur les voitures récentes, imposé par les aides
+var box := "man"          ## man : embrayage piloté, conv : convertisseur de couple, dct : double embrayage
+var brake_t := [80.0, 70.0]  ## température des disques avant et arrière, en °C
+var _lock := 0.0          ## pontage du convertisseur
+var _amp := 1.0           ## multiplication de couple du convertisseur
 
 var m := 1000.0
 var iz := 1500.0
@@ -77,6 +82,8 @@ func _init(bd: Build) -> void:
 	drv = bd.drivetrain()
 	limit = bd.gear_limit()
 	shift_time = Build.GEARBOXES[bd.gearbox][4]
+	if bd.gearbox == "origine" and not eng.spec.is_ev(): box = c.get("box", "man")
+	if box != "man": shift_time = 0.16 if box == "conv" else 0.09
 	eng.broke.connect(func(_id, t): event.emit(t))
 
 func ready_to_go() -> void:
@@ -90,6 +97,11 @@ func ready_to_go() -> void:
 	eng.running = true
 
 func kmh() -> float: return vx * 3.6
+## Angle de braquage demandé. Au volant complet, les pneus avant arrivent juste à leur limite, comme sous la main d'un bon conducteur.
+func wheel_angle() -> float:
+	var v := maxf(absf(vx), 0.0)
+	return steer * minf(0.60, atan((a + b) * mu * surface * 9.81 / maxf(v * v, 1.0)) + 0.13)
+
 func total_ratio() -> float:
 	if gear == 0: return 0.0
 	if gear < 0: return -(ratios[0] as float) * final
@@ -119,20 +131,25 @@ func _drive(dt: float, driven: float) -> Vector2:
 		var sl := maxf(slip_f if drv != "RWD" else 0.0, slip_r if drv != "FWD" else 0.0)
 		ped *= clampf(1.0 - (sl - 0.09) * 5.0, 0.04, 1.0)
 	if stability and vx > 5.0: ped *= clampf(1.0 - (absf(vy - b * yaw_rate) / vx - 0.14) * 7.0, 0.0, 1.0)
-	if shift_t > 0.0 and gear > 1: ped *= 0.15
+	if shift_t > 0.0 and gear > 1: ped *= 0.15 if box == "man" else 0.75
 	eng.pedal = ped
 	eng.airflow = maxf(vx, 0.0)
 	var we := eng.rpm * TAU / 60.0
 	var wg := driven * ratio
 	var tc := 0.0
 	if eng.spec.is_ev(): we = eng.rpm * TAU / 60.0
-	if ratio != 0.0 and not gear_broken and shift_t <= shift_time * 0.35:
-		var cap := maxf(eng.spec.nm * (1.0 + eng.boost_bar) * 1.7, 200.0) * (1.0 - shift_t / shift_time)
+	_amp = 1.0
+	if box == "conv" and ratio != 0.0 and not gear_broken: tc = _converter(dt, we, wg, ratio)
+	elif ratio != 0.0 and not gear_broken and (shift_t <= shift_time * 0.35 or box == "dct"):
+		var cap := maxf(eng.spec.nm * (1.0 + eng.boost_bar) * 1.7, 200.0) * (1.0 - shift_t / shift_time * (1.0 if box == "man" else 0.4))
 		if not eng.spec.is_ev():
 			# embrayage automatique : patine sous le régime de ralenti
 			var w_idle := eng.spec.idle * TAU / 60.0
 			var bite := clampf((we - w_idle * 1.12) / (w_idle * (1.2 + throttle * 0.9)), 0.0, 1.0)
-			if wg < w_idle * 1.05: cap *= bite * clampf(throttle * 2.0, 0.0, 1.0)
+			if wg < w_idle * 1.05:
+				cap *= bite * clampf(throttle * 2.0, 0.0, 1.0)
+				# double embrayage : l'embrayage lèche au ralenti, la voiture rampe
+				if box == "dct" and we > w_idle * 0.85: cap = maxf(cap, eng.spec.nm * 0.09 * (1.0 - clampf(brake * 1.5, 0.0, 0.8)))
 			if launch_hold: cap = 0.0
 		var jg := maxf(_eff_i / (ratio * ratio), 0.002)
 		var je := eng.inertia
@@ -152,7 +169,7 @@ func _drive(dt: float, driven: float) -> Vector2:
 	var assist := 0.0
 	if eng.spec.assist_kw > 0.0 and throttle > 0.3 and gear > 0:
 		assist = minf(eng.spec.assist_nm, eng.spec.assist_kw * 1000.0 / maxf(we, 30.0)) * throttle
-	var t_wheels := (tc + assist) * ratio * 0.92
+	var t_wheels := (tc * _amp + assist) * ratio * 0.92
 	var tf := 0.0
 	var trr := 0.0
 	match drv:
@@ -164,6 +181,23 @@ func _drive(dt: float, driven: float) -> Vector2:
 			var visc := clampf((wf - wr) * 600.0, -1500.0, 1500.0)
 			tf -= visc; trr += visc
 	return Vector2(tf, trr)
+
+## Convertisseur : couple transmis selon le carré du régime, multiplié au démarrage, ponté dès que la voiture roule.
+func _converter(dt: float, we: float, wg: float, ratio: float) -> float:
+	var stall := clampf(eng.spec.nm_rpm * 1.25, 1900.0, 2900.0) * TAU / 60.0
+	var sr := clampf(wg / maxf(we, 20.0), -0.5, 1.5)
+	var fluid := eng.spec.nm * pow(we / stall, 2.0) * clampf((1.0 - sr) / 0.18, -0.6, 1.0)
+	if launch_hold: fluid *= 0.15
+	var on := sr > 0.80 and wg > 1150.0 * TAU / 60.0 and not launch_hold
+	_lock = move_toward(_lock, 1.0 if on else 0.0, dt * (3.5 if on else 9.0))
+	if shift_t > 0.0: _lock = minf(_lock, 0.45)
+	var cap := maxf(eng.spec.nm * (1.0 + eng.boost_bar) * 1.7, 200.0) * _lock
+	var jg := maxf(_eff_i / (ratio * ratio), 0.002)
+	var jeq := eng.inertia * jg / (eng.inertia + jg)
+	var tc := clampf(_tc_mem + (we - wg) * 0.5 * jeq / dt, -cap, cap)
+	_tc_mem = lerpf(_tc_mem, tc, 0.35)
+	_amp = lerpf(lerpf(1.85, 1.0, clampf(sr / 0.85, 0.0, 1.0)), 1.0, _lock)
+	return tc + fluid * (1.0 - _lock)
 
 func step(dt: float) -> void:
 	var g := 9.81
@@ -178,7 +212,7 @@ func step(dt: float) -> void:
 	var tq := _drive(dt, driven)
 
 	# --- pneus
-	var delta := steer * 0.55 / (1.0 + maxf(vx, 0.0) * maxf(vx, 0.0) * 0.0035) + align * 0.07
+	var delta := wheel_angle() + align * 0.07
 	var spd := maxf(absf(vx), 2.5)
 	var alf := atan2(vy + a * yaw_rate, spd) - delta * signf(vx + 0.001)
 	var alr := atan2(vy - b * yaw_rate, spd)
@@ -199,8 +233,8 @@ func step(dt: float) -> void:
 	var lf := sqrt(maxf(1.0 - pow(fxf / (muz * fzf), 2.0), 0.04))
 	var lr := sqrt(maxf(1.0 - pow(fxr / (muz * fzr), 2.0), 0.04))
 	var low := clampf(absf(vx) / 2.5, 0.0, 1.0)
-	var fyf := -muz * fzf * sin(1.45 * atan(8.5 * alf)) * lf * low
-	var fyr := -muz * 1.03 * fzr * sin(1.45 * atan(9.5 * alr)) * lr * low
+	var fyf := -muz * fzf * sin(1.47 * atan(12.5 * alf)) * lf * low
+	var fyr := -muz * 1.03 * fzr * sin(1.47 * atan(13.0 * alr)) * lr * low
 
 	if hand and absf(vx) > 0.2:
 		# roues arrière bloquées : elles glissent sans guider
@@ -250,7 +284,7 @@ func _wheel(dt: float, w: float, drive_t: float, brake_t: float, fz: float, muz:
 	if brake_t > 0.0:
 		# freinage avec antiblocage : le glissement reste proche de l'optimum
 		var dw := brake_t * dt / (inertia + slope * radius * dt)
-		var floor_w := vx * 0.87 / radius if vx > 2.0 else 0.0
+		var floor_w := vx * 0.92 / radius if vx > 2.0 else 0.0
 		nw = maxf(nw - dw, minf(nw, floor_w)) if nw > 0.0 else minf(nw + dw, 0.0)
 	s = (nw * radius - vx) / den
 	return Vector3(nw, peak * sin(1.5 * atan(11.0 * s)), s)
@@ -261,13 +295,15 @@ func _auto() -> void:
 	var n_ground := vx / radius * total_ratio() * 60.0 / TAU
 	var top: float = eng.spec.redline + eng.tune.rev
 	var best := top * 0.965 if eng.tune.turbo_kit > 0.0 or eng.tune.cams > 0.0 else minf(top * 0.965, eng.spec.hp_rpm * 1.13)
-	var up := lerpf(top * 0.5, best, clampf(throttle * 1.2, 0.0, 1.0))
+	# une boîte automatique d'origine monte les rapports bien plus tôt en conduite douce
+	var soft_box := box != "man"
+	var up := lerpf(top * (0.38 if soft_box else 0.5), best, clampf(throttle * 1.2, 0.0, 1.0))
 	var ne := driven * total_ratio() * 60.0 / TAU
-	if gear < ratios.size() and ne > up and n_ground > top * 0.42:
+	if gear < ratios.size() and ne > up and n_ground > top * (0.33 if soft_box else 0.42):
 		shift(gear + 1); _shift_lock = 0.45
 	elif gear > 1:
 		var after := n_ground * (ratios[gear - 2] as float) / (ratios[gear - 1] as float)
-		if after < lerpf(top * 0.36, best * 0.76, throttle):
+		if after < lerpf(top * (0.21 if soft_box else 0.36), best * 0.76, throttle):
 			shift(gear - 1); _shift_lock = 0.35
 
 ## Départ arrêté complet, sans affichage. Rend 0-100, 400 m, vitesse au 400 m, vitesse atteinte.

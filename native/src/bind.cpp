@@ -32,7 +32,8 @@ protected:
 		D(corps, "sommets", "reglages"); D(roue, "corps", "reglages"); D(boite, "place", "demi", "mu"); D(bouge_boite, "id", "place", "vitesse");
 		D(place, "corps", "place", "vitesse"); D(commande, "corps", "roue", "couple", "frein", "braquage", "bloquee"); D(avance, "dt");
 		D(repere, "corps"); D(roue_place, "corps", "roue"); D(roue_etat, "corps", "roue"); D(etat, "corps"); D(chocs, "corps"); D(ecrasement, "corps");
-		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(aero, "corps", "trainee", "avant", "arriere");
+		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(asperites, "k"); D(relief, "hauteurs", "colonnes", "x", "z", "pas"); D(hauteur, "x", "z"); D(pente, "x", "z"); D(sol_roue, "corps", "roue", "adherence", "rugosite", "trainee", "vibreur"); D(antiblocage, "corps", "oui"); D(gomme, "corps", "temperature", "ideale");
+		D(aero, "corps", "trainee", "avant", "arriere");
 		D(adherence, "corps", "roue", "k"); D(pousse, "corps", "vitesse", "rotation"); D(dort, "corps", "oui"); D(infos, "corps"); D(energie, "corps"); D(repare, "corps"); D(coeurs, "n"); D(decoupe, "tableaux", "maximum"); D(tranche, "tableaux", "plans"); D(rebord, "tableaux", "plans", "sens", "fond"); D(deplacement, "corps", "point"); D(ouvrant, "corps", "reglages"); D(ouvrant_etat, "corps", "ouvrant"); D(ouvre, "corps", "ouvrant", "arrache");
 #undef D
 	}
@@ -52,6 +53,7 @@ public:
 		soft::Wheel r;
 		r.rest = v(d["pos"]); r.radius = d["rayon"]; r.width = d["largeur"]; r.m = d["masse"]; r.k = d["ressort"]; r.c = d["amorti"]; r.travel = d["course"];
 		r.kt = d["pneu"]; r.mu = d["mu"]; r.bar = d["barre"]; r.front = d["avant"];
+		r.fz0 = std::max(300.0, (double)d["charge"] + r.m * 9.81);
 		// la suspension est montée précontrainte : au repos, le modèle garde sa hauteur
 		R0(o, r, d);
 		o.w.push_back(r);
@@ -79,6 +81,18 @@ public:
 	void adherence(int c, int k, double q) { if (okw(c, k)) w.b[c].w[k].grip = q; }
 	void coeurs(int n) { w.cores = n; }
 	void sol(double mu) { w.ground_mu = mu; }
+	void asperites(double k) { w.uneven = k; }
+	// Grille de hauteurs : nx colonnes selon x, le reste selon z.
+	void relief(const PackedFloat32Array &h, int nx, double x0, double z0, double pas) {
+		soft::Land &l = w.land;
+		l.nx = nx; l.nz = nx > 0 ? h.size() / nx : 0; l.x0 = x0; l.z0 = z0; l.step = pas;
+		l.h.assign(h.ptr(), h.ptr() + h.size());
+	}
+	double hauteur(double x, double z) const { return w.land.at(x, z); }
+	Vector3 pente(double x, double z) const { V n; w.land.at(x, z, &n); return g(n); }
+	void sol_roue(int c, int k, double mu, double rough, double drag, double kerb) { if (okw(c, k)) { soft::Wheel &r = w.b[c].w[k]; r.smu = mu; r.rough = rough; r.drag = drag; r.kerb = kerb; } }
+	void antiblocage(int c, bool on) { if (ok(c)) for (soft::Wheel &r : w.b[c].w) r.abs = on; }
+	void gomme(int c, double t, double ideal) { if (ok(c)) for (soft::Wheel &r : w.b[c].w) { r.temp = t; r.t_opt = ideal; } }
 	void lacet(int c, double t) { if (ok(c)) w.b[c].extra_yaw = t; }
 	void aero(int c, double t, double a, double r) { if (ok(c)) { w.b[c].drag = t; w.b[c].down_f = a; w.b[c].down_r = r; } }
 	void pousse(int c, const Vector3 &s, const Vector3 &r) {
@@ -110,6 +124,7 @@ public:
 		if (!okw(c, k)) return d;
 		const soft::Wheel &r = w.b[c].w[k];
 		d["w"] = r.w; d["fz"] = r.fz; d["glisse"] = r.slip; d["derive"] = r.alpha; d["comp"] = r.comp; d["arrachee"] = r.off; d["contact"] = r.contact; d["pente"] = r.slope; d["plie"] = r.bend.len();
+		d["temp"] = r.temp; d["auto"] = r.mz; d["glissade"] = r.vs; d["abs"] = r.bleed < 0.98;
 		return d;
 	}
 	Dictionary etat(int c) const {
@@ -152,7 +167,7 @@ public:
 		soft::Body &o = w.b[c];
 		for (soft::Beam &e : o.e) e.len = e.len0;
 		for (soft::Node &n : o.n) n.strain = 0;
-		for (soft::Wheel &r : o.w) { r.bend = V(); r.off = false; r.w = 0; r.axle = V(); }
+		for (soft::Wheel &r : o.w) { r.bend = V(); r.off = false; r.w = 0; r.lag = 0; r.bleed = 1; r.axle = V(); }
 		for (soft::Panel &p : o.pan) { p.state = 0; p.sleep = false; }
 		o.plastic = 0; o.dirty = 1; o.hits.clear();
 	}

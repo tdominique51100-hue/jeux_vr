@@ -49,3 +49,63 @@ static func wind() -> AudioStreamWAV:
 	return _wav("vent", 2.0, func(_t):
 		lp[0] += (randf_range(-1, 1) - lp[0]) * 0.06
 		return lp[0] * 1.6, true)
+
+## Roulement : grondement de la carcasse et souffle de la sculpture sur l'enrobé.
+static func roll() -> AudioStreamWAV:
+	var s := [0.0, 0.0, 0.0, 0.0]
+	return _wav("roulement", 3.0, func(t):
+		var x := randf_range(-1, 1)
+		s[0] += (x - s[0]) * 0.045
+		s[1] += (x - s[1]) * 0.25; s[2] += (s[1] - s[2]) * 0.10
+		s[3] = s[3] * 0.985 + x * 0.02
+		return (s[0] * 1.5 + (s[1] - s[2]) * 0.55 + s[3] * sin(t * TAU * 150.0) * 1.6) * 0.55, true)
+
+## Gravier et herbe : souffle granuleux et cailloux sous la caisse.
+static func gravel() -> AudioStreamWAV:
+	var s := [0.0, 0.0, 0.0]
+	return _wav("gravier", 2.5, func(_t):
+		s[0] += (randf_range(-1, 1) - s[0]) * 0.30
+		s[1] *= 0.986
+		if randf() < 0.004: s[1] = randf_range(0.3, 1.0)
+		s[2] += (randf_range(-1, 1) * s[1] - s[2]) * 0.5
+		return s[0] * 0.28 + s[2] * 1.1, true)
+
+## Vibreur : un coup par cran ; la hauteur suit la vitesse. Dix crans par seconde à vitesse normale.
+static func kerb() -> AudioStreamWAV:
+	var lp := [0.0]
+	return _wav("vibreur", 1.0, func(t):
+		var u := fmod(t * 10.0, 1.0) / 10.0
+		lp[0] += (randf_range(-1, 1) - lp[0]) * 0.18
+		return sin(u * TAU * 78.0) * exp(-u * 32.0) * 0.8 + lp[0] * exp(-u * 45.0) * 0.8, true)
+
+## Débattement encaissé par la suspension.
+static func thump() -> AudioStreamWAV:
+	var lp := [0.0]
+	return _wav("suspension", 0.22, func(t):
+		lp[0] += (randf_range(-1, 1) - lp[0]) * 0.10
+		return sin(t * TAU * (74.0 - t * 110.0)) * exp(-t * 24.0) * 0.9 + lp[0] * exp(-t * 40.0) * 0.9)
+
+## Crissement : la gomme colle et décroche des centaines de fois par seconde, jamais tout à fait à la même cadence.
+static func screech() -> AudioStreamWAV:
+	var s := [0.0, 0.0, 0.0, 0.0]
+	return _wav("crissement", 2.0, func(t):
+		s[2] += (randf_range(-1, 1) - s[2]) * 0.004
+		var f: float = 760.0 + s[2] * 900.0
+		s[0] = fmod(s[0] + f / 22050.0, 1.0)
+		s[1] = fmod(s[1] + f * 1.483 / 22050.0, 1.0)
+		s[3] += (randf_range(-1, 1) - s[3]) * 0.35
+		var a: float = (2.0 * s[0] - 1.0) * 0.30 + sin(s[0] * TAU) * 0.35 + sin(s[1] * TAU) * 0.22
+		var edge := minf(minf(t, 2.0 - t) * 40.0, 1.0)
+		return (a * (0.75 + s[2] * 2.0) + s[3] * 0.30) * lerpf(0.6, 1.0, edge) * 0.8, true)
+
+## Pompe d'antiblocage : claquements à une douzaine de hertz.
+static func abs_pump() -> AudioStreamWAV:
+	var lp := [0.0]
+	return _wav("abs", 1.0, func(t):
+		var u := fmod(t * 13.0, 1.0) / 13.0
+		lp[0] += (randf_range(-1, 1) - lp[0]) * 0.28
+		return lp[0] * exp(-u * 60.0) * 0.9 + sin(t * TAU * 118.0) * 0.10 + sin(u * TAU * 160.0) * exp(-u * 70.0) * 0.35, true)
+
+## Sifflement des pignons.
+static func whine() -> AudioStreamWAV:
+	return _wav("pignons", 1.0, func(t): return sin(t * TAU * 400.0) * 0.5 + sin(t * TAU * 800.0) * 0.22 + sin(t * TAU * 1200.0) * 0.10 + sin(t * TAU * 404.0) * 0.12, true)

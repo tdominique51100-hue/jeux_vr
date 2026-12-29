@@ -81,6 +81,53 @@ func tufts(pts: Array) -> void:
 		world.add_child(mi)
 	src.free()
 
+## Bois lointains : trois essences, regroupées par massifs, une planche photographique par arbre.
+func forest(places: PackedVector3Array) -> void:
+	var grove := FastNoiseLite.new()
+	grove.seed = 9; grove.frequency = 0.011
+	var lots := {"sapin": [], "feuillu": [], "grand": []}
+	for p in places:
+		var k := grove.get_noise_2d(p.x, p.z) + rng.randf_range(-0.18, 0.18)
+		lots["sapin" if k > 0.10 else ("grand" if k < -0.16 else "feuillu")].append(p)
+	for id in lots:
+		if lots[id].is_empty(): continue
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/pc/models/bois/%s.png" % id)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.28
+		m.roughness = 1.0
+		m.metallic_specular = 0.1
+		m.vertex_color_use_as_albedo = true
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var asp := 0.5 if id == "sapin" else 1.0
+		for k in 3:
+			var d := Vector3(cos(k * PI / 3), 0, sin(k * PI / 3)) * 0.5 * asp
+			for side: float in [1.0, -1.0]:
+				# les deux faces sont dessinées, normales vers le ciel : pas de face noire à contre-jour
+				var q := [[-d, 0, 1], [d, 1, 1], [d + Vector3.UP, 1, 0], [-d + Vector3.UP, 0, 0]]
+				for i in ([0, 1, 2, 0, 2, 3] if side > 0 else [2, 1, 0, 3, 2, 0]):
+					st.set_normal((Vector3.UP + d.cross(Vector3.UP).normalized() * side * 0.5).normalized())
+					st.set_uv(Vector2(q[i][1], q[i][2]))
+					st.add_vertex(q[i][0])
+		var mesh := st.commit()
+		mesh.surface_set_material(0, m)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = lots[id].size()
+		for i in mm.instance_count:
+			var s: float = {"sapin": rng.randf_range(13.0, 21.0), "feuillu": rng.randf_range(7.5, 12.0), "grand": rng.randf_range(10.0, 16.0)}[id]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * rng.randf_range(0.9, 1.15), s, s)), lots[id][i] - Vector3(0, s * 0.015, 0)))
+			var g := rng.randf_range(0.62, 0.95)
+			mm.set_instance_color(i, Color(g * rng.randf_range(0.80, 0.98), g, g * 0.72))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(mi)
+
 func block(c: Vector2, a: float, h: Vector2, height: float, m: Material, crush := 1.2) -> void:
 	Kit.add(world, Kit.box(Vector3(h.x * 2.0, height, h.y * 2.0), 0.02), m, to3(c, height * 0.5), Vector3(0, a, 0))
 	boxes.append({"c": c, "a": a, "h": h, "r": crush, "y": height})
@@ -172,18 +219,201 @@ func mast(c: Vector2, a: float) -> void:
 	world.add_child(s)
 	s.look_at_from_position(s.position, to3(c + Vector2.from_angle(a) * 16.0))
 
+## Point posé sur le terrain.
+static func on(p: Vector2, y := 0.0) -> Vector3: return Vector3(-p.x, y + Relief.h(p), p.y)
+
+func _shader(path: String, tex: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(path)
+	for k in [["col", "col"], ["nor", "nor"], ["rough", "rough"]]:
+		if k[0] == "rough" and tex == "leafy_grass": continue
+		m.set_shader_parameter(k[0], load("res://assets/pc/tex/%s_%s.jpg" % [tex, k[1]]))
+	m.set_shader_parameter("wet", 1.0 if wet() else 0.0)
+	return m
+
+func _asphalt(side: bool) -> ShaderMaterial:
+	var k := "bord" if side else "piste"
+	if not _w.has(k):
+		_w[k] = _shader("res://view/chaussee.gdshader", "asphalt_track")
+		_w[k].set_shader_parameter("shoulder", 1.0 if side else 0.0)
+	return _w[k]
+
+func _turf() -> ShaderMaterial:
+	if not _w.has("herbe"): _w.herbe = _shader("res://view/herbe.gdshader", "leafy_grass")
+	return _w.herbe
+
+func _line() -> StandardMaterial3D: return Gfx.flat(Color(0.66, 0.66, 0.63), 0.6 if not wet() else 0.25)
+
+## Trajectoire idéale : large à l'entrée, corde, large à la sortie. Écart à l'axe pour chaque échantillon, et zones de freinage.
+var line := PackedFloat32Array()
+var braking := PackedFloat32Array()
+
+func _racing(t: Track) -> void:
+	if not line.is_empty(): return
+	var n := t.pts.size()
+	var c := PackedFloat32Array()
+	for i in n: c.append(clampf(t.curvature(i) * 110.0, -1.0, 1.0))
+	var blur := func(a: PackedFloat32Array, r: int) -> PackedFloat32Array:
+		var o := PackedFloat32Array()
+		for i in n:
+			var s := 0.0; var w := 0.0
+			for k in range(-r, r + 1): var q := 1.0 - absf(k) / (r + 1.0); s += a[posmod(i + k, n)] * q; w += q
+			o.append(s / w)
+		return o
+	var near: PackedFloat32Array = blur.call(c, 4)
+	var wide: PackedFloat32Array = blur.call(c, 16)
+	for i in n:
+		line.append(clampf(near[i] * 8.0 - wide[i] * 6.0, -4.3, 4.3))
+		var ahead := 0.0
+		for k in range(3, 16): ahead = maxf(ahead, absf(near[posmod(i + k, n)]))
+		braking.append(clampf(ahead * 1.6 - absf(near[i]) * 1.8, 0.0, 1.0))
+
+## Ruban drapé sur le relief, avec coordonnées le long et en travers de la piste.
+func _ribbon(t: Track, o0: float, o1: float, y: float, m: Material, cuts := 1, pick := Callable(), lift := Callable()) -> void:
+	_racing(t)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := t.pts.size()
+	var flip := o1 < o0
+	for i in n:
+		if pick.is_valid() and not pick.call(i): continue
+		for step in 2:
+			# un pas de 2 mètres : le ruban suit les crêtes
+			var row := []
+			for e in 2:
+				var f := (step + e) * 0.5
+				var j := (i + 1) % n
+				var p := t.pts[i].lerp(t.pts[j], f)
+				var d := t.dirs[i].lerp(t.dirs[j], f).normalized()
+				var c := Color(lerpf(line[i], line[j], f) / 16.0 + 0.5, lerpf(braking[i], braking[j], f), 0)
+				for k in cuts + 1:
+					var o := lerpf(o0, o1, float(k) / cuts)
+					var q := p - d.orthogonal() * o
+					var up: float = y + (lift.call(float(k) / cuts, i + f) if lift.is_valid() else 0.0)
+					row.append([Vector3(-q.x, Relief.h(q) + up, q.y), Vector2(o, (i + f) * Track.STEP), c if absf(o) < 7.4 else Color(absf(o) / 40.0, 0, 0), Relief.normal(q)])
+			for k in cuts:
+				var a: int = k; var b: int = k + cuts + 1
+				for x in ([a, b + 1, b, a, a + 1, b + 1] if not flip else [a, b, b + 1, a, b + 1, a + 1]):
+					st.set_uv(row[x][1]); st.set_color(row[x][2]); st.set_normal(row[x][3]); st.add_vertex(row[x][0])
+	if lift.is_valid(): st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mi)
+
+## Vibreur bombé, peint par tronçons de deux mètres.
+func _kerb(t: Track, sg: float, col: int, m: Material) -> void:
+	_ribbon(t, sg * Track.HALF, sg * (Track.HALF + 1.1), 0.004, m, 5, func(i): return absf(t.curvature(i)) > 0.009 and i % 2 == col, func(k: float, _s: float) -> float: return 0.032 * sin(k * PI * 0.85))
+
+## Terrain : grille de 6 mètres au loin, creusée sous la piste que recouvrent les rubans.
+func _land(t: Track) -> void:
+	var g := Relief.grid()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nx := Relief.NX / 2 - 1
+	var nz := Relief.NZ / 2 - 1
+	var close := {}
+	for p in t.pts:
+		for dx in range(-3, 4): for dz in range(-3, 4):
+			var k := Vector2i(int((-p.x - Relief.X0) / 6.0) + dx, int((p.y - Relief.Z0) / 6.0) + dz)
+			var w := Vector2(-(Relief.X0 + k.x * 6.0), Relief.Z0 + k.y * 6.0)
+			close[k] = minf(close.get(k, 99.0), w.distance_to(p))
+	for j in nz:
+		for i in nx:
+			var p := Vector2(-(Relief.X0 + i * 6.0), Relief.Z0 + j * 6.0)
+			var d: float = close.get(Vector2i(i, j), 99.0)
+			var q := (j * 2) * Relief.NX + i * 2
+			var y: float = g[q] if i in range(1, nx - 1) and j in range(1, nz - 1) else -0.04
+			st.set_color(Color(minf(d / 40.0, 1.0), 0, 0))
+			st.set_uv(Vector2(0, p.x))
+			st.add_vertex(Vector3(-p.x, y - 0.03 - 0.45 * (1.0 - smoothstep(8.0, 14.5, d)), p.y))
+	for j in nz - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			for x in [a, a + 1, a + nx, a + 1, a + nx + 1, a + nx]: st.add_index(x)
+	st.generate_normals()
+	Kit.add(world, st.commit(), _turf())
+	# au-delà de la grille, prairie plate
+	var m := _turf()
+	var x1 := Relief.X0 + (nx - 1) * 6.0
+	var z1 := Relief.Z0 + (nz - 1) * 6.0
+	for r in [Rect2(-3000, -3000, 6000, 3000 + Relief.Z0), Rect2(-3000, z1, 6000, 3000 - z1), Rect2(-3000, Relief.Z0, 3000 + Relief.X0, z1 - Relief.Z0), Rect2(x1, Relief.Z0, 3000 - x1, z1 - Relief.Z0)]:
+		var pm := PlaneMesh.new()
+		pm.size = r.size
+		Kit.add(world, pm, m, Vector3(r.position.x + r.size.x * 0.5, -0.07, r.position.y + r.size.y * 0.5))
+
+## Panneaux de freinage à 150, 100 et 50 mètres des gros virages, postes de commissaires, réclames sur les glissières.
+func _signs(t: Track) -> void:
+	var n := t.pts.size()
+	var steel := Gfx.flat(Color(0.52, 0.54, 0.56), 0.42, 0.85)
+	var font: Font = load("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+	var sheet := Gfx.flat(Color(0.88, 0.88, 0.86), 0.5)
+	var last := -99
+	for i in n:
+		var c := absf(t.curvature(i))
+		if c < 0.014 or absf(t.curvature(i - 4)) > 0.012 or i - last < 26 or i < 6: continue
+		last = i
+		var sg := signf(t.curvature(i))
+		for k in 3:
+			var j := posmod(i - [37, 25, 12][k], n)
+			var side := t.dirs[j].orthogonal() * sg
+			var p := t.pts[j] + side * 11.2
+			var a := t.dirs[j].angle()
+			for z: float in [-0.35, 0.35]: Kit.add(world, Geo.cyl(0.025, 1.9, 8), steel, on(p + side * z, 0.95))
+			Kit.add(world, Kit.box(Vector3(0.03, 0.85, 1.05), 0.01), sheet, on(p, 1.55), Vector3(0, a, 0))
+			var l := Label3D.new()
+			l.text = ["150", "100", "50"][k]
+			l.font = font; l.font_size = 150; l.pixel_size = 0.0048
+			l.modulate = Color(0.02, 0.02, 0.02); l.outline_size = 0; l.shaded = true
+			l.position = on(p, 1.55) + to3(-t.dirs[j]) * 0.022
+			l.rotation.y = a + PI / 2
+			world.add_child(l)
+		# poste de commissaires à la corde, côté extérieur
+		var q := t.pts[i] + t.dirs[i].orthogonal() * sg * 18.6
+		var hut := Node3D.new()
+		hut.position = on(q)
+		hut.rotation.y = t.dirs[i].angle()
+		world.add_child(hut)
+		var or_ := _paint(Color(0.85, 0.25, 0.02))
+		for x: float in [-1.1, 1.1]:
+			for z: float in [-0.8, 0.8]: Kit.add(hut, Kit.box(Vector3(0.09, 2.5, 0.09), 0.01), steel, Vector3(x, 1.25, z))
+		Kit.add(hut, Kit.box(Vector3(2.5, 0.08, 1.9), 0.02), or_, Vector3(0, 2.52, 0))
+		Kit.add(hut, Kit.box(Vector3(2.3, 0.95, 0.04), 0.01), or_, Vector3(0, 0.62, 0.8 * -signf(sg)))
+	var ads := [["MÉCANO", Color(0.92, 0.42, 0.03), Color(0.03, 0.03, 0.04)], ["HUILES DURANCE", Color(0.02, 0.10, 0.32), Color(0.95, 0.85, 0.1)], ["PNEUS VELAY", Color(0.86, 0.80, 0.05), Color(0.02, 0.02, 0.02)], ["FREINS KORBA", Color(0.55, 0.02, 0.03), Color(0.95, 0.95, 0.95)], ["OUTILLAGE RIVOL", Color(0.03, 0.25, 0.12), Color(0.95, 0.95, 0.95)]]
+	for i in range(4, rails.size(), 9):
+		var a: Vector2 = rails[i][0]
+		var b: Vector2 = rails[i][1]
+		var j := 0
+		var best := INF
+		for k in n: if t.pts[k].distance_squared_to(a) < best: best = t.pts[k].distance_squared_to(a); j = k
+		var inw := (t.pts[j] - a).normalized()
+		var ad: Array = ads[(i / 9) % ads.size()]
+		var mid := (a + b) * 0.5 + inw * 0.10
+		var ang := (b - a).angle()
+		var pz := atan2(Relief.h(b) - Relief.h(a), a.distance_to(b))
+		var pan := Kit.add(world, Kit.box(Vector3(a.distance_to(b) * 0.96, 0.62, 0.02), 0.005), _paint(ad[1]), Vector3.ZERO)
+		pan.transform = Transform3D(Basis(Vector3.UP, ang) * Basis(Vector3(0, 0, 1), -pz), on(mid, 0.62))
+		var l := Label3D.new()
+		l.text = ad[0]; l.font = font; l.font_size = 110; l.pixel_size = 0.0045; l.modulate = ad[2]; l.outline_size = 0; l.shaded = true
+		l.transform = Transform3D(Basis.looking_at(-to3(inw)), on(mid + inw * 0.016, 0.62))
+		l.visibility_range_end = 160.0
+		world.add_child(l)
+
 func track(t: Track, ribbon: Callable, billboards: Callable) -> void:
-	ground()
-	ribbon.call(-Track.HALF - 1.2, Track.HALF + 1.2, 0.0, road())
-	# bande de roulement gommée et accotement
-	var grav := Gfx.mat("asphalt_track", 0.12, Color(0.86, 0.78, 0.62))
-	for sg: float in [-1.0, 1.0]: ribbon.call(sg * (Track.HALF + 1.2), sg * (Track.HALF + 2.6), -0.012, grav)
+	_land(t)
+	var lane := _asphalt(false)
+	var grass_m := _turf()
+	_ribbon(t, -Track.HALF - 1.2, Track.HALF + 1.2, 0.0, lane, 10)
+	for sg: float in [-1.0, 1.0]:
+		_ribbon(t, sg * (Track.HALF + 1.2), sg * (Track.HALF + 2.6), -0.004, _asphalt(true), 2)
+		_ribbon(t, sg * (Track.HALF + 2.6), sg * 15.2, -0.02, grass_m, 4)
 	var white := _paint(Color(0.88, 0.88, 0.86))
-	ribbon.call(-Track.HALF + 0.05, -Track.HALF + 0.25, 0.012, white)
-	ribbon.call(Track.HALF - 0.25, Track.HALF - 0.05, 0.012, white)
+	_ribbon(t, -Track.HALF + 0.05, -Track.HALF + 0.20, 0.006, _line())
+	_ribbon(t, Track.HALF - 0.20, Track.HALF - 0.05, 0.006, _line())
 	var red := _paint(Color(0.68, 0.03, 0.025))
 	for sg: float in [-1.0, 1.0]:
-		for col in 2: ribbon.call(sg * Track.HALF, sg * (Track.HALF + 1.1), 0.03, red if col == 0 else white, func(i): return absf(t.curvature(i)) > 0.009 and i % 2 == col)
+		for col in 2: _kerb(t, sg, col, red if col == 0 else white)
 	var clear := func(p: Vector2, d: float) -> bool:
 		for q in t.pts: if q.distance_squared_to(p) < d * d: return false
 		return true
@@ -209,23 +439,23 @@ func track(t: Track, ribbon: Callable, billboards: Callable) -> void:
 				for k in prof.size() - 1:
 					var q: Vector2 = prof[k]
 					var r: Vector2 = prof[k + 1]
-					var v := [to3(a - na * q.x, q.y), to3(b - nb * q.x, q.y), to3(b - nb * r.x, r.y), to3(a - na * r.x, r.y)]
+					var v := [on(a - na * q.x, q.y), on(b - nb * q.x, q.y), on(b - nb * r.x, r.y), on(a - na * r.x, r.y)]
 					var nr := (to3(-na) * (r.y - q.y) + Vector3.UP * (q.x - r.x)).normalized()
 					for x in [0, 1, 2, 0, 2, 3]: st.set_normal(nr); st.add_vertex(v[x])
-				posts.append(to3(a + na * 0.06, 0.4))
+				posts.append(on(a + na * 0.06, 0.4))
 				rails.append([a, b])
 				if t.curvature(i) * sg < -0.011:
-					for q in 5: tyres.append(to3(a.lerp(b, q / 5.0) - na * 0.55, 0.0))
-			for q in 5:
+					for q in 5: tyres.append(on(a.lerp(b, q / 5.0) - na * 0.55, 0.0))
+			for q in 7:
 				var g := t.pts[i] + na * rng.randf_range(8.9, 15.0) + t.dirs[i] * rng.randf_range(-2.0, 2.0)
-				if clear.call(g, 8.7): grass.append(to3(g, -0.04))
+				if clear.call(g, 8.7): grass.append(on(g, -0.03))
 			var d := rng.randf_range(20.0, 95.0)
 			var p := t.pts[i] + na * d + t.dirs[i] * rng.randf_range(-3.0, 3.0)
 			if clear.call(p, 20.0):
-				if d < 46.0 and rng.randf() < 0.42: near.append(to3(p, -0.1))
-				elif d >= 46.0: far.append(to3(p))
+				if d < 46.0 and rng.randf() < 0.42: near.append(on(p, -0.1))
+				elif d >= 46.0: far.append(on(p))
 			var u := t.pts[i] + na * rng.randf_range(17.5, 27.0)
-			if rng.randf() < 0.5 and clear.call(u, 17.0): bush.append(to3(u, -0.05))
+			if rng.randf() < 0.5 and clear.call(u, 17.0): bush.append(on(u, -0.05))
 	var steel := Gfx.flat(Color(0.52, 0.54, 0.56), 0.42, 0.85).duplicate() as StandardMaterial3D
 	steel.cull_mode = BaseMaterial3D.CULL_DISABLED
 	Kit.add(world, st.commit(), steel)
@@ -236,14 +466,19 @@ func track(t: Track, ribbon: Callable, billboards: Callable) -> void:
 		_many(ty, Gfx.flat(Color(0.030, 0.030, 0.032), 0.85) if h != 2 else _paint(Color(0.82, 0.82, 0.8)), c, 0.0, false)
 	scatter("island_tree_02", near.slice(0, 130), 1.7, 2.9, 170.0)
 	scatter("shrub_03", bush, 2.2, 4.2, 90.0, false)
+	# massifs forestiers sur les collines
+	for i in 2600:
+		var p := Vector2(rng.randf_range(-370, 760), rng.randf_range(-220, 600))
+		if clear.call(p, 48.0) and absf(sin(p.x * 0.021) + sin(p.y * 0.017 + 1.0)) < 1.15: far.append(on(p))
 	billboards.call(far)
 	tufts(grass)
+	_signs(t)
 	# portique, muret des stands, tribune
 	var s := t.pts[2]
 	var d := t.dirs[2]
 	var o := d.orthogonal()
 	var g := Node3D.new()
-	g.position = to3(s)
+	g.position = on(s)
 	g.rotation.y = d.angle()
 	world.add_child(g)
 	var dk := Gfx.flat(Color(0.05, 0.055, 0.065), 0.45, 0.4)
@@ -262,14 +497,14 @@ func track(t: Track, ribbon: Callable, billboards: Callable) -> void:
 		l.rotation.y = PI / 2 * sg
 		g.add_child(l)
 	for k in 12:
-		for r in 2: Kit.add(world, Kit.box(Vector3(0.5, 0.004, 1.0), 0.0005), white if (k + r) % 2 == 0 else dk, to3(s + d * (r * 0.5) + o * (k - 5.5), 0.016)).rotation.y = d.angle()
+		for r in 2: Kit.add(world, Kit.box(Vector3(0.5, 0.004, 1.0), 0.0005), white if (k + r) % 2 == 0 else dk, on(s + d * (r * 0.5) + o * (k - 5.5), 0.016)).rotation.y = d.angle()
 	var con := Gfx.mat("concrete_wall_008", 0.35, Color(0.72, 0.72, 0.72))
-	for k in 9: Kit.add(world, Kit.box(Vector3(60.0, 0.42, 0.85), 0.02), con, to3(s + d * 40.0 + o * -(22.0 + k * 0.85), 0.21 + k * 0.42), Vector3(0, d.angle(), 0))
+	for k in 9: Kit.add(world, Kit.box(Vector3(60.0, 0.42, 0.85), 0.02), con, on(s + d * 40.0 + o * -(22.0 + k * 0.85), 0.21 + k * 0.42), Vector3(0, d.angle(), 0))
 	var seats := []
-	for k in 9: for x in 96: seats.append(to3(s + d * (10.8 + x * 0.61) + o * -(22.05 + k * 0.85), 0.62 + k * 0.42))
+	for k in 9: for x in 96: seats.append(on(s + d * (10.8 + x * 0.61) + o * -(22.05 + k * 0.85), 0.62 + k * 0.42))
 	_many(Kit.box(Vector3(0.42, 0.42, 0.40), 0.05), Gfx.flat(Color(0.75, 0.22, 0.02), 0.5), seats, d.angle())
-	Kit.add(world, Kit.box(Vector3(62.0, 0.12, 11.0), 0.03), dk, to3(s + d * 40.0 + o * -26.5, 7.8), Vector3(0.09, d.angle(), 0))
-	for k in 7: Kit.add(world, Geo.cyl(0.12, 7.8, 14), steel, to3(s + d * (11.0 + k * 9.6) + o * -30.6, 3.9))
+	Kit.add(world, Kit.box(Vector3(62.0, 0.12, 11.0), 0.03), dk, on(s + d * 40.0 + o * -26.5, 7.8), Vector3(0.09, d.angle(), 0))
+	for k in 7: Kit.add(world, Geo.cyl(0.12, 7.8, 14), steel, on(s + d * (11.0 + k * 9.6) + o * -30.6, 3.9))
 	for i in range(0, n, 14): mast(t.pts[i] + t.dirs[i].orthogonal() * 14.2, (t.dirs[i].orthogonal() * -1.0).angle())
 
 func _many(mesh: Mesh, m: Material, pts: Array, yaw: float, shadow := true) -> void:

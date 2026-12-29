@@ -16,4 +16,6 @@ static func hand() -> bool: return Input.is_key_pressed(KEY_SPACE) or Input.is_j
 static func steer() -> float:
 	var j := _dead(Input.get_joy_axis(0, JOY_AXIS_LEFT_X))
 	return -signf(j) * pow(absf(j), 1.6) if j != 0.0 else _k(KEY_A, KEY_LEFT) - _k(KEY_D, KEY_RIGHT)
+## Pédales à la manette : la course est déjà dosée par le pouce.
+static func analog_pedals() -> bool: return Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.05 or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.05
 static func analog() -> bool: return absf(Input.get_joy_axis(0, JOY_AXIS_LEFT_X)) > 0.12

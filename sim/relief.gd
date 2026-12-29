@@ -1,0 +1,65 @@
+class_name Relief
+extends RefCounted
+## Relief du circuit : grille de hauteurs lissée par une B-spline quadratique, la même que dans la bibliothèque native.
+## Axes de la grille : x et z du monde (x = -position.x). Calculée par tools/bake_relief.gd.
+const FILE := "res://assets/pc/relief_piste.res"
+const NX := 392
+const NZ := 292
+const X0 := -790.0
+const Z0 := -250.0
+const STEP := 3.0
+static var on := false                 ## circuit vallonné à l'écran
+static var _h := PackedFloat32Array()
+
+## Altitude de la piste le long du tour, de 0 à 1 : ligne droite plate, montée, crête, descente vers une cuvette, bosse, retour.
+const PROFILE := [Vector2(0.0, 0.0), Vector2(0.085, 0.0), Vector2(0.17, 2.6), Vector2(0.27, 9.0), Vector2(0.35, 11.5), Vector2(0.43, 7.5), Vector2(0.52, 0.5), Vector2(0.58, -2.8), Vector2(0.66, 0.8), Vector2(0.74, 5.2), Vector2(0.80, 4.4), Vector2(0.90, 0.6), Vector2(0.95, 0.0), Vector2(1.0, 0.0)]
+
+static func altitude(f: float) -> float:
+	f = fposmod(f, 1.0)
+	for i in PROFILE.size() - 1:
+		var a: Vector2 = PROFILE[i]
+		var b: Vector2 = PROFILE[i + 1]
+		if f > b.x: continue
+		# Hermite à pente continue
+		var p: Vector2 = PROFILE[i - 1] if i > 0 else PROFILE[PROFILE.size() - 2] - Vector2(1, 0)
+		var n: Vector2 = PROFILE[i + 2] if i + 2 < PROFILE.size() else PROFILE[1] + Vector2(1, 0)
+		var d := b.x - a.x
+		var m0 := (b.y - p.y) / (b.x - p.x) * d
+		var m1 := (n.y - a.y) / (n.x - a.x) * d
+		if a.y == b.y: m0 = 0.0; m1 = 0.0
+		var t := (f - a.x) / d
+		return (2 * t * t * t - 3 * t * t + 1) * a.y + (t * t * t - 2 * t * t + t) * m0 + (-2 * t * t * t + 3 * t * t) * b.y + (t * t * t - t * t) * m1
+	return 0.0
+
+static func grid() -> PackedFloat32Array:
+	if _h.is_empty() and ResourceLoader.exists(FILE): _h = (load(FILE) as Image).get_data().to_float32_array()
+	return _h
+
+## Hauteur sous un point du plan de jeu ; 0 hors du circuit.
+static func h(p: Vector2) -> float:
+	if not on: return 0.0
+	if _h.is_empty(): grid()
+	if _h.is_empty(): return 0.0
+	var u := clampf((-p.x - X0) / STEP, 1.0, NX - 2.001)
+	var v := clampf((p.y - Z0) / STEP, 1.0, NZ - 2.001)
+	var i := clampi(int(u + 0.5), 1, NX - 2)
+	var j := clampi(int(v + 0.5), 1, NZ - 2)
+	var a := u - i
+	var b := v - j
+	var a0 := 0.5 * (0.5 - a) * (0.5 - a)
+	var a1 := 0.75 - a * a
+	var a2 := 0.5 * (0.5 + a) * (0.5 + a)
+	var k := (j - 1) * NX + i - 1
+	return (_h[k] * a0 + _h[k + 1] * a1 + _h[k + 2] * a2) * 0.5 * (0.5 - b) * (0.5 - b) \
+		+ (_h[k + NX] * a0 + _h[k + NX + 1] * a1 + _h[k + NX + 2] * a2) * (0.75 - b * b) \
+		+ (_h[k + 2 * NX] * a0 + _h[k + 2 * NX + 1] * a1 + _h[k + 2 * NX + 2] * a2) * 0.5 * (0.5 + b) * (0.5 + b)
+
+static func normal(p: Vector2) -> Vector3:
+	if not on: return Vector3.UP
+	var e := 0.8
+	return Vector3(h(p + Vector2(e, 0)) - h(p - Vector2(e, 0)), 2.0 * e, h(p - Vector2(0, e)) - h(p + Vector2(0, e))).normalized()
+
+## Assiette d'une voiture posée au point p, cap yaw.
+static func seat(p: Vector2, yaw: float) -> Basis:
+	var n := normal(p)
+	return Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, yaw) if n.y < 0.99999 else Basis(Vector3.UP, yaw)

@@ -12,6 +12,13 @@ var lost := [false, false, false, false]
 ## Ouvrants : {id, k (indice dans la structure), state 0 fermé, 1 battant, 2 arraché}
 var panels: Array = []
 var steer_angle := 0.0
+## Sol sous chaque roue : reçoit une position en plan, rend [adhérence, rugosité, traînée, vibreur]. Sans lui, bitume partout.
+var under := Callable()
+var wheels: Array = [{}, {}, {}, {}]  ## dernier état lu de chaque roue
+var ground: Array = [[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]]  ## sol lu sous chaque roue
+var abs_live := false     ## l'antiblocage travaille en ce moment
+var aligning := 0.0       ## couple ressenti dans le volant, en Nm
+var _self := 0.0
 ## Relevé du dernier choc : comme l'enregistreur d'un crash-test, accélération filtrée sur 3 ms.
 var rec := {}
 var _felt := Vector3.ZERO
@@ -20,6 +27,7 @@ var _quiet := 9.0
 func _init(b: Build) -> void:
 	super(b)
 	hurt["toit"] = 0.0
+	abs_on = b.year() >= 1998
 
 func _record(dt: float, v: Vector3, a: Vector3, news: Array) -> void:
 	_felt = _felt.lerp(a, clampf(dt / 0.003 * 0.5, 0.0, 1.0))
@@ -56,16 +64,27 @@ func attach(w: RefCounted, verts: PackedVector3Array, raw: Array, prop := false)
 	var ms := m - wm * 4.0
 	id = w.corps(verts, {"masse": ms, "avant": fs, "h": h + 0.02, "x_avant": x0, "x_arriere": x1, "figurant": prop})
 	var sport := 1.0 if build.tyres == "route" else 1.35
+	# antiroulis : une traction de série est réglée sous-vireuse, une propulsion plus neutre
+	var bars: Array = [0.85, 0.15] if drv == "FWD" else [0.62, 0.32]
 	for i in 4:
 		var front := i < 2
 		var load := ms * 9.81 * (fs if front else 1.0 - fs) * 0.5
 		var f := (1.45 if front else 1.6) * (1.0 if sport == 1.0 else 1.2)   # fréquence propre de caisse, en Hz
 		var k := load / 9.81 * pow(TAU * f, 2.0)
 		world.roue(id, {"pos": hubs[i], "rayon": radius_of(hubs[i]), "largeur": 0.2, "masse": wm, "ressort": k, "amorti": 2.0 * 0.38 * sqrt(k * load / 9.81), "course": 0.11,
-			"pneu": 2.1e5, "mu": mu, "barre": k * (0.55 if front else 0.35) * sport, "avant": front, "charge": load})
+			"pneu": 2.1e5, "mu": mu, "barre": k * bars[0 if front else 1] * sport, "avant": front, "charge": load})
+	for i in 4: world.adherence(id, i, 0.99 if i < 2 else 1.05)
+	_rubber()
+
+## Gomme : une semi-slick froide glisse, un pneu de route s'accommode de tout.
+func _rubber() -> void:
+	var q: Array = {"route": [50.0, 70.0], "sport": [50.0, 85.0], "slick": [62.0, 98.0], "drag": [88.0, 100.0]}.get(build.tyres, [50.0, 70.0])
+	world.gomme(id, q[0], q[1])
 
 func repair() -> void:
 	world.repare(id)
+	_rubber()
+	brake_t = [80.0, 70.0]
 	wheel_off = false
 	dead = false
 	align = 0.0
@@ -86,9 +105,14 @@ func step(dt: float) -> void:
 	var driven := wf if drv == "FWD" else (wr if drv == "RWD" else wf * 0.4 + wr * 0.6)
 	var t := _drive(dt, driven)
 	var g := 9.81
-	steer_angle = steer * 0.55 / (1.0 + maxf(vx, 0.0) * maxf(vx, 0.0) * 0.0035)
+	# chasse : quand l'arrière décroche, les roues avant se tournent d'elles-mêmes vers la trajectoire
+	var drift := atan2(vy, maxf(vx, 1.0)) if vx > 6.0 else 0.0
+	_self = lerpf(_self, clampf(signf(drift) * maxf(absf(drift) - 0.05, 0.0) * 0.65, -0.42, 0.42), clampf(dt * 14.0, 0.0, 1.0))
+	steer_angle = clampf(wheel_angle() + _self, -0.62, 0.62)
+	var tn := tan(steer_angle)
+	world.antiblocage(id, abs_on)
 	var bk := brake if not launch_hold else 1.0
-	var brk := bk * m * g * 1.25 * radius
+	var brk := bk * m * g * 1.65 * radius
 	var stop := hand
 	for i in 4:
 		var front := i < 2
@@ -96,11 +120,23 @@ func step(dt: float) -> void:
 		# différentiel à glissement limité : la roue qui s'emballe rend du couple à l'autre
 		var me: float = _w[i]
 		var mate: float = _w[i ^ 1]
-		if tq != 0.0: tq -= clampf((me - mate) * 45.0, -500.0, 500.0)
+		var lsd := 500.0 if drv != "FWD" or build.gearbox != "origine" else 90.0
+		if tq != 0.0: tq -= clampf((me - mate) * 45.0, -lsd, lsd)
 		var bt := brk * (0.31 if front else 0.19)
 		if not front and vx > 3.0: bt *= 0.85
+		# les plaquettes perdent leur mordant au-delà de 450 °C
+		var ax_i := 0 if front else 1
+		bt *= 1.0 - clampf((brake_t[ax_i] - 450.0) / 500.0, 0.0, 0.55)
+		brake_t[ax_i] += dt * (bt * absf(me) * 0.5 / (3100.0 if front else 2300.0) - (brake_t[ax_i] - 25.0) * (0.006 + absf(vx) * 0.0009) * 0.5)
 		if roll_extra > 0.0 and absf(vx) > 0.3: bt += roll_extra * m * g * radius * 0.25
-		world.commande(id, i, tq, bt, steer_angle if front else 0.0, stop and not front)
+		# épure de Jeantaud : la roue intérieure braque davantage
+		var sa := atan(tn / (1.0 - tn * (0.42 if i % 2 == 0 else -0.42) * 0.7)) if front else 0.0
+		if under.is_valid():
+			var p: Vector2 = pos + Vector2(a if front else -b, 0.75 if i % 2 == 0 else -0.75).rotated(yaw)
+			var q: Array = under.call(p)
+			ground[i] = q
+			world.sol_roue(id, i, q[0], q[1], q[2], q[3])
+		world.commande(id, i, tq, bt, sa, stop and not front)
 	var yawt := 0.0
 	if stability and vx > 5.0 and absf(steer) < 1.01 and not hand:
 		var want := clampf(vx * steer_angle / ((a + b) * (1.0 + vx * vx * 0.0022)), -mu * surface * g / vx, mu * surface * g / vx)
@@ -141,6 +177,7 @@ func _read(dt: float, live: bool) -> void:
 	for i in 4:
 		var r: Dictionary = world.roue_etat(id, i)
 		_w[i] = r.w
+		wheels[i] = r
 		sl[i] = r.glisse
 		var front := i < 2
 		if drv == "AWD" or (drv == "FWD") == front: _eff_i += 1.3 + float(r.pente) * radius * dt
@@ -148,6 +185,8 @@ func _read(dt: float, live: bool) -> void:
 			lost[i] = true
 			wheel_off = true
 			event.emit("Roue %s arrachée." % ["avant gauche", "avant droite", "arrière gauche", "arrière droite"][i])
+	aligning = float(wheels[0].auto) + float(wheels[1].auto)
+	abs_live = brake > 0.05 and vx > 2.0 and wheels.any(func(q): return q.abs)
 	for p in panels:
 		if p.state == 2: continue
 		var now: int = world.ouvrant_etat(id, p.k)[0]

@@ -93,6 +93,7 @@ func restart() -> void:
 	sim.ready_to_go()
 	sim.traction = Game.data.tc
 	sim.stability = Game.data.tc
+	if Game.data.tc: sim.abs_on = true
 	sim.auto_shift = Game.data.auto
 	sim.event.connect(func(t): fell = t; UI.toast(self, t, UI.BAD, 5.0))
 	fell = ""
@@ -578,8 +579,9 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 		sim.brake = 1.0 if sim.vx < -0.5 else 0.0
 		if sim.vx > -0.5: sim.gear = 1
 	var off := absf(track.offset(sim.pos))
-	sim.surface = (pc.grip() if pc else 1.0) if off < Track.HALF + 1.2 else 0.52
-	sim.roll_extra = 0.0 if off < Track.HALF + 1.2 else 0.12
+	var on_road := off < Track.HALF + 1.2 or pc != null and pc.soft          # structure souple : le sol est lu roue par roue
+	sim.surface = (pc.grip() if pc else 1.0) if on_road else 0.52
+	sim.roll_extra = 0.0 if on_road else 0.12
 	sim.advance(dt)
 	if pc == null and off > 15.2 and track.pts[track.idx].distance_to(sim.pos) > 15.2:
 		# glissière : on perd presque toute la vitesse
@@ -602,9 +604,8 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 static func lap_text(t: float) -> String: return "%d:%05.2f" % [int(t / 60.0), fmod(t, 60.0)]
 
 func _show(dt: float) -> void:
-	car.position = to3(sim.pos)
-	car.rotation.y = sim.yaw
-	var st := sim.steer * 0.55 / (1.0 + sim.vx * sim.vx * 0.0035)
+	car.transform = Transform3D(Relief.seat(sim.pos, sim.yaw), Scenery.on(sim.pos))
+	var st := sim.wheel_angle()
 	car.animate(st, sim.wf, sim.wr, dt, clampf(sim.ax * 0.0035, -0.045, 0.045), clampf(sim.ay * 0.0045, -0.06, 0.06), sim.brake)
 	if pc and pc.soft: pc.show_soft()
 	cam_yaw = lerp_angle(cam_yaw, sim.yaw + clampf(sim.vy * 0.015, -0.2, 0.2), clampf(dt * 5.0, 0.0, 1.0))
@@ -619,13 +620,14 @@ func _show(dt: float) -> void:
 	var slide := absf(sim.vy) / maxf(sim.vx, 4.0)
 	var q := clampf(maxf(slip - 0.16, slide * 2.0 - 0.16) * 2.0, 0.0, 1.0) if sim.vx > 1.0 or slip > 0.3 else 0.0
 	if sim.surface < 0.65: q *= 0.2
-	squeal.volume_db = linear_to_db(maxf(q * 0.28, 0.0001))
+	if pc: q = pc.road_noise(dt, q)
+	squeal.volume_db = linear_to_db(maxf(q * 0.28 if pc == null else 0.0, 0.0001))
 	squeal.pitch_scale = 0.85 + q * 0.3
 	if q > 0.02 and not squeal.playing: squeal.play()
 	elif q <= 0.02 and squeal.playing: squeal.stop()
 	var back_ := absf(sim.slip_r) >= absf(sim.slip_f)
 	var wb: float = Game.build.car().wb
-	smoke.position = to3(sim.pos + Vector2.from_angle(sim.yaw) * (-0.5 if back_ else 0.5) * wb, 0.12)
+	smoke.position = Scenery.on(sim.pos + Vector2.from_angle(sim.yaw) * (-0.5 if back_ else 0.5) * wb, 0.12)
 	smoke.rotation.y = sim.yaw
 	smoke.emitting = q > 0.35 and sim.surface > 0.65
 	rpm.set_value(sim.eng.rpm)

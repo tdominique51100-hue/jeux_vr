@@ -1,8 +1,16 @@
 class_name Pc
 extends RefCounted
-## Éléments d'interface de l'édition PC : bandeau, cartes, puces, jauges horizontales.
+## Éléments d'interface des écrans de métier : bandeau, cartes, puces, jauges horizontales.
 const INK := Color(0.030, 0.034, 0.041)
 const ACC2 := Color(0.24, 0.62, 1.0)
+
+## Marge latérale : plus large sur téléphone, pour l'encoche et les coins arrondis.
+static func edge() -> int: return 26 if Gfx.on else UI.MARGIN
+
+## Colonne à gauche ou à droite, sous le bandeau. Sur téléphone, pas de ligne d'aide en bas : elle descend plus loin.
+static func column(s: Control, right: bool, w: int, sep := 8) -> VBoxContainer:
+	var m := edge() - 6
+	return panel(s, [float(right), 0, float(right), 1], [-m - w if right else m, 78 if Gfx.on else 72, -m if right else m + w, -44 if Gfx.on else -14], sep)
 
 ## Bandeau supérieur : retour, titre, caisse. Rend la boîte où ajouter des boutons.
 static func header(s: Control, title: String, back: Callable, money := true) -> HBoxContainer:
@@ -11,7 +19,7 @@ static func header(s: Control, title: String, back: Callable, money := true) -> 
 	bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	s.add_child(UI.place(bar, [0, 0, 1, 0], [0, 0, 0, 62]))
 	var h := UI.hbox(14)
-	bar.add_child(UI.place(h, [0, 0, 1, 1], [26, 9, -26, -9]))
+	bar.add_child(UI.place(h, [0, 0, 1, 1], [edge(), 9, -edge(), -9]))
 	h.add_child(UI.button("‹  Retour", back, false, 44))
 	var t := UI.title(title, 30)
 	h.add_child(t)
@@ -75,7 +83,7 @@ static func pick(txt: String, keys: Array, cur: String, cb: Callable) -> Control
 	l.size_flags_stretch_ratio = 0.8
 	h.add_child(l)
 	var o := OptionButton.new()
-	o.custom_minimum_size.y = 38
+	o.custom_minimum_size.y = 38 if Gfx.on else 48
 	o.fit_to_longest_item = false
 	o.clip_text = true
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -100,18 +108,20 @@ static func bar(txt: String, k: float, val: String, good := true) -> Control:
 	v.add_child(p)
 	return v
 
+## Aide clavier et souris, sans objet sur téléphone.
 static func hint(s: Control, txt: String) -> Label:
 	var l := UI.label(txt, 18, Color(1, 1, 1, 0.62))
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	l.add_theme_constant_override("outline_size", 5)
 	s.add_child(UI.place(l, [0, 1, 1, 1], [26, -34, -26, -8]))
+	l.visible = Gfx.on
 	return l
 
 static func tabs(names: Array, cur: String, cb: Callable) -> HBoxContainer:
 	var h := UI.hbox(5)
 	var g := ButtonGroup.new()
 	for n in names:
-		var b := UI.toggle(n, n == cur, func(on): if on: cb.call(n), 40)
+		var b := UI.toggle(n, n == cur, func(on): if on: cb.call(n), 40 if Gfx.on else 48)
 		b.button_group = g
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 19)

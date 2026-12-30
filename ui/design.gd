@@ -17,6 +17,8 @@ var _dirty := 0.0
 var _shape := ""
 var _live := false
 var _gas := false
+var pad_gas: TouchPad        ## commandes au doigt, sur téléphone seulement
+var btn_run: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -34,13 +36,20 @@ func _ready() -> void:
 	var h := Pc.header(self, "Bureau d'études moteur", back)
 	h.add_child(UI.button("Mes moteurs", _library, false, 44))
 	h.add_child(UI.button("Commandes", _briefs, false, 44))
-	left = Pc.panel(self, [0, 0, 0, 1], [20, 78, 440, -44], 6)
-	right = Pc.panel(self, [1, 0, 1, 1], [-440, 78, -20, -44], 6)
+	left = Pc.column(self, false, 420, 6)
+	right = Pc.column(self, true, 420, 6)
 	Pc.hint(self, "Clic glissé : tourner    Molette : zoomer    Espace : démarrer le prototype    Flèche haut : gaz")
+	if not Gfx.on: _pads()
 	graph = CurveGraph.new()
 	graph.custom_minimum_size.y = 230
 	_fill()
 	_rebuild()
+
+func _pads() -> void:
+	btn_run = UI.button("Démarrer", _start, true, 64)
+	add_child(UI.place(btn_run, [0.5, 1, 0.5, 1], [-140, -78, 30, -14]))
+	pad_gas = TouchPad.new("slide", "Gaz", KEY_UP)
+	add_child(UI.place(pad_gas, [0.5, 1, 0.5, 1], [44, -214, 134, -14]))
 
 func _put(k: String, v, refill := false) -> void:
 	d[k] = v
@@ -160,7 +169,8 @@ func _process(dt: float) -> void:
 		_dirty -= dt
 		if _dirty <= 0.0: _rebuild()
 	sim.starter = _live and not sim.running
-	sim.pedal = move_toward(sim.pedal, 0.62 if _gas else 0.0, dt * 2.0)
+	sim.pedal = pad_gas.value if pad_gas else move_toward(sim.pedal, 0.62 if _gas else 0.0, dt * 2.0)
+	if btn_run: btn_run.text = "Arrêter" if _live else "Démarrer"
 	sim.advance(dt)
 	var n := sim.rpm
 	theta = fmod(theta + (50.0 if n < 5.0 else (n if n < 300.0 else 300.0 + (n - 300.0) * 0.07) * 6.0) * dt, 720.0)

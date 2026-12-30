@@ -21,11 +21,12 @@ func screens(t) -> void:
 	t.ok(g.current_name == "menu", "le jeu s'ouvre sur le menu")
 	g.data = g.defaults()
 	for s in [["settings", {}], ["campaign", {}], ["garage", {}], ["bench", {"mode": "start", "engine": "ev_leaf"}], ["bench", {"mode": "sandbox", "engine": "z_13b"}],
-		["bench", {"mode": "start"}], ["drive", {"mode": "drag"}], ["drive", {"mode": "track"}]]:
+		["bench", {"mode": "start"}], ["design", {}], ["market", {}], ["drive", {"mode": "drag"}], ["drive", {"mode": "track"}]]:
 		g.go(s[0], s[1])
 		await frames(t, 4)
 		t.ok(g.current_name == s[0] and g.current.is_inside_tree(), "écran %s ouvert" % s[0])
 		t.ok(g.current.size.x > 600, "écran %s à la bonne taille" % s[0])
+	await trades(t)
 	# atelier : tous les onglets
 	g.go("bench", {"mode": "sandbox", "engine": "b_m57"})
 	await frames(t, 2)
@@ -80,6 +81,72 @@ func finger(i: int, p: Vector2, down: bool) -> void:
 	var e := InputEventScreenTouch.new()
 	e.index = i; e.position = p; e.pressed = down
 	Input.parse_input_event(e)
+
+## Métiers au doigt : dessiner un moteur, le faire tourner, le monter ; acheter une voiture, la réparer, l'essayer, la vendre.
+func trades(t) -> void:
+	g.data = g.defaults()
+	g.go("design", {})
+	await frames(t, 3)
+	var s = g.current
+	var xf: Transform2D = t.root.get_final_transform()
+	var pr: Vector2 = xf * s.btn_run.get_global_rect().get_center()
+	finger(0, pr, true); await frames(t, 2); finger(0, pr, false); await frames(t, 2)
+	t.ok(s._live, "le doigt démarre le prototype")
+	for i in 600:
+		if s.sim.running: break
+		s.sim.advance(0.016)
+	t.ok(s.sim.running, "le prototype tourne")
+	var idle: float = s.sim.rpm
+	finger(1, xf * (s.pad_gas.global_position + Vector2(40, 60)), true)
+	await frames(t, 2)
+	t.ok(s.sim.pedal > 0.4, "gaz au doigt : %.2f" % s.sim.pedal)
+	for i in 60: s.sim.advance(0.016)
+	t.ok(s.sim.rpm > idle + 500, "il prend ses tours : %d" % s.sim.rpm)
+	finger(1, Vector2.ZERO, false)
+	s._put("layout", Designer.LAYOUTS.keys()[-1], true)
+	s._put("bore", 90.0)
+	for i in 200:
+		await t.process_frame
+		if s._dirty <= 0.0: break
+	s._library(); s._briefs()
+	await frames(t, 2)
+	var inside: Rect2 = s.get_global_rect()
+	for p in [s.left.get_parent(), s.right.get_parent(), s.pad_gas, s.btn_run]: t.ok(inside.encloses(p.get_global_rect()), "bureau d'études dans l'écran")
+	t.ok(not s.left.get_parent().get_global_rect().intersects(s.btn_run.get_global_rect()) and not s.right.get_parent().get_global_rect().intersects(s.pad_gas.get_global_rect()), "commandes hors des panneaux")
+	s._mount()
+	await frames(t, 3)
+	t.ok(g.current_name == "garage" and g.build.engine_id.begins_with("perso_"), "la création arrive au garage")
+	g.go("drive", {"mode": "track"})
+	await frames(t, 3)
+	t.ok(g.current.is_inside_tree(), "elle roule")
+	g.data.money = 200000
+	g.go("market", {})
+	await frames(t, 3)
+	s = g.current
+	t.ok(s._list and not g.data.ads.is_empty() and s.car != null, "annonces présentes")
+	for n in ["Cotes", "Mon parc", "Annonces"]: s.tab = n; s._list(); s._side()
+	var o: Dictionary = s.pick
+	for k in [["body", 0], ["test", 40], ["valise", 180]]: s._inspect(o, k[0], k[1])
+	t.ok(o.known.size() == o.faults.size(), "contrôle complet : tout est connu")
+	s._haggle(o, o.ask)
+	t.ok(g.data.cars.size() == 1 and s.tab == "Mon parc", "voiture achetée")
+	await frames(t, 2)
+	for w in [["bench", {"mode": "job", "own": o.uid, "job": {"id": "own", "engine": o.build.engine_id, "faults": o.faults.duplicate(true), "client": "x", "story": "y"}}], ["garage", {"own": o.uid}], ["drive", {"mode": "track", "own": o.uid}]]:
+		if w[0] != "bench": g.build = Build.from_dict(o.build)
+		g.go(w[0], w[1])
+		await frames(t, 4)
+		t.ok(g.current_name == w[0], "voiture du parc : " + w[0])
+		g.current.back()
+		await frames(t, 3)
+		t.ok(g.current_name == "market" and g.current.tab == "Mon parc", "retour au parc depuis " + w[0])
+	s = g.current
+	s.offer = Market.buyer(o, g.data.day, s.rng)
+	s._side()
+	var cash: int = g.data.money
+	s._sell(o)
+	t.ok(g.data.cars.is_empty() and g.data.money > cash, "voiture vendue")
+	g.data = g.defaults()
+	g.build = Build.new()
 
 ## Vrais touchers : démarreur et gaz à deux doigts, tap sur une pièce, bouton qui ne traverse pas.
 func touch(t) -> void:

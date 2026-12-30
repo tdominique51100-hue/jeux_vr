@@ -1,5 +1,5 @@
 extends Control
-## Marché de l'occasion et parc du joueur.
+## Marché de l'occasion et parc du joueur, sur PC et sur téléphone.
 var tab := "Annonces"
 var pick := {}
 var world: Node3D
@@ -32,8 +32,8 @@ func _ready() -> void:
 		offer = {}
 		if tab == "Annonces" and not pick in Game.data.ads: pick = {}
 		Pc.refresh(self); _list(); _show(), false, 44))
-	list = Pc.panel(self, [0, 0, 0, 1], [20, 78, 430, -44])
-	side = Pc.panel(self, [1, 0, 1, 1], [-430, 78, -20, -44])
+	list = Pc.column(self, false, 410)
+	side = Pc.column(self, true, 410)
 	Pc.hint(self, "Clic glissé : tourner autour de la voiture    Molette : zoomer    Loyer de l'atelier : %s par jour" % UI.money(Market.RENT))
 	var ps: Array = Game.data.ads if tab == "Annonces" else Game.data.cars
 	if not ps.is_empty(): pick = ps[0]
@@ -100,8 +100,10 @@ func _buy_box(v: Control, o: Dictionary) -> void:
 	v.add_child(Pc.head("Inspection"))
 	for t in [["body", "Tour de carrosserie", 0, "Révèle l'état réel de la caisse."], ["test", "Essai et écoute moteur", 40, "Révèle ce qui se voit ou s'entend."], ["valise", "Contrôle complet à l'atelier", 180, "Révèle tous les défauts mécaniques."]]:
 		var did: bool = o.seen_body if t[0] == "body" else o.get(t[0], false)
-		var bt := UI.button("%s%s" % [t[1], "" if t[2] == 0 else "   " + UI.money(t[2])], func(): _inspect(o, t[0], t[2]), false, 42)
-		bt.tooltip_text = t[3]
+		var bt := UI.button("%s%s" % [t[1], "" if t[2] == 0 else "   " + UI.money(t[2])], func(): _inspect(o, t[0], t[2]), false, 42 if Gfx.on else 62)
+		# pas de survol au doigt : l'explication est écrite sur le bouton
+		if Gfx.on: bt.tooltip_text = t[3]
+		else: bt.text += "\n" + t[3]; bt.add_theme_font_size_override("font_size", 19)
 		bt.disabled = did
 		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		v.add_child(bt)
@@ -178,7 +180,7 @@ func _own_box(v: Control, o: Dictionary) -> void:
 		["Nettoyage complet   40 €", func():
 			if o.clean > 0.97 or not _pay(40): return
 			o.spent += 40; o.clean = 1.0; Game.save(); car.queue_free(); car = null; _list(); _show()],
-		["Prendre le volant", func(): Game.build = Build.from_dict(o.build); Game.challenge = {}; Game.go("drive", {"mode": "zone", "own": o.uid})]]:
+		["Prendre le volant", func(): Game.build = Build.from_dict(o.build); Game.challenge = {}; Game.go("drive", {"mode": "zone" if Gfx.on else "track", "own": o.uid})]]:
 		var bt := UI.button(x[0], x[1], false, 44)
 		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		v.add_child(bt)

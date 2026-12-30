@@ -44,7 +44,8 @@ func _ready() -> void:
 	car = CarView.new()
 	world.add_child(car)
 	car.setup(Game.build)
-	if pc: pc.ready_car(); _own_look()
+	if pc: pc.ready_car()
+	_own_look()
 	cam = Camera3D.new()
 	cam.fov = 62
 	cam.far = 1200 if not pc else 2500

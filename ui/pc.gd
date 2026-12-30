@@ -82,13 +82,7 @@ static func pick(txt: String, keys: Array, cur: String, cb: Callable) -> Control
 	var l := UI.label(txt, 19, UI.DIM)
 	l.size_flags_stretch_ratio = 0.8
 	h.add_child(l)
-	var o := OptionButton.new()
-	o.custom_minimum_size.y = 38 if Gfx.on else 48
-	o.fit_to_longest_item = false
-	o.clip_text = true
-	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for k in keys: o.add_item(k)
-	o.select(maxi(keys.find(cur), 0))
+	var o := Choice.make(txt, keys, keys.find(cur), 38 if Gfx.on else 48)
 	o.item_selected.connect(func(i): cb.call(keys[i]))
 	h.add_child(o)
 	return h

@@ -62,16 +62,17 @@ func attach(w: RefCounted, verts: PackedVector3Array, raw: Array, prop := false)
 	var x1: float = hubs[2].x
 	var wm := 21.0
 	var ms := m - wm * 4.0
-	id = w.corps(verts, {"masse": ms, "avant": fs, "h": h + 0.02, "x_avant": x0, "x_arriere": x1, "figurant": prop})
+	id = w.corps(verts, {"masse": ms, "avant": fs, "h": h - build.ride() + 0.02, "x_avant": x0, "x_arriere": x1, "figurant": prop})
 	var sport := 1.0 if build.tyres == "route" else 1.35
 	# antiroulis : une traction de série est réglée sous-vireuse, une propulsion plus neutre
 	var bars: Array = [0.85, 0.15] if drv == "FWD" else [0.62, 0.32]
+	var stiff: float = Build.SUSP[build.susp][1]
 	for i in 4:
 		var front := i < 2
 		var load := ms * 9.81 * (fs if front else 1.0 - fs) * 0.5
 		var f := (1.45 if front else 1.6) * (1.0 if sport == 1.0 else 1.2)   # fréquence propre de caisse, en Hz
-		var k := load / 9.81 * pow(TAU * f, 2.0)
-		world.roue(id, {"pos": hubs[i], "rayon": radius_of(hubs[i]), "largeur": 0.2, "masse": wm, "ressort": k, "amorti": 2.0 * 0.38 * sqrt(k * load / 9.81), "course": 0.11,
+		var k := load / 9.81 * pow(TAU * f, 2.0) * stiff
+		world.roue(id, {"pos": hubs[i] - Vector3(0, build.ride(), 0), "rayon": radius_of(hubs[i]), "largeur": 0.2, "masse": wm, "ressort": k, "amorti": 2.0 * 0.38 * sqrt(k * load / 9.81), "course": 0.11,
 			"pneu": 2.1e5, "mu": mu, "barre": k * bars[0 if front else 1] * sport, "avant": front, "charge": load})
 	for i in 4: world.adherence(id, i, 0.99 if i < 2 else 1.05)
 	# un pneu de dragster a des flancs mous : il tient en long, peu en travers. Et une gomme trop tendre
@@ -117,7 +118,8 @@ func step(dt: float) -> void:
 	var tn := tan(steer_angle)
 	world.antiblocage(id, abs_on)
 	var bk := brake if not launch_hold else 1.0
-	var brk := bk * m * g * 1.65 * radius
+	var brk := bk * m * g * 1.65 * radius * (Build.BRAKES[build.brakes][1] as float)
+	var soak: float = Build.BRAKES[build.brakes][2]
 	var stop := hand
 	for i in 4:
 		var front := i < 2
@@ -132,7 +134,7 @@ func step(dt: float) -> void:
 		# les plaquettes perdent leur mordant au-delà de 450 °C
 		var ax_i := 0 if front else 1
 		bt *= 1.0 - clampf((brake_t[ax_i] - 450.0) / 500.0, 0.0, 0.55)
-		brake_t[ax_i] += dt * (bt * absf(me) * 0.5 / (3100.0 if front else 2300.0) - (brake_t[ax_i] - 25.0) * (0.006 + absf(vx) * 0.0009) * 0.5)
+		brake_t[ax_i] += dt * (bt * absf(me) * 0.5 / ((3100.0 if front else 2300.0) * soak) - (brake_t[ax_i] - 25.0) * (0.006 + absf(vx) * 0.0009) * 0.5)
 		if roll_extra > 0.0 and absf(vx) > 0.3: bt += roll_extra * m * g * radius * 0.25
 		# épure de Jeantaud : la roue intérieure braque davantage
 		var sa := atan(tn / (1.0 - tn * (0.42 if i % 2 == 0 else -0.42) * 0.7)) if front else 0.0

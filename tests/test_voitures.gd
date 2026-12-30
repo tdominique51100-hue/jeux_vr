@@ -52,6 +52,23 @@ func run(t) -> void:
 	c.throttle = 0.0; c.brake = 1.0; c.steer = 0.0
 	for i in 240 * 5: c.step(CarSim.DT)
 	t.ok(absf(c.vx) < 0.3, "s'arrête au frein %.2f" % c.vx)
+	# pièces de châssis : chaque boîte roule, de meilleurs freins arrêtent plus court avec de la gomme
+	for k in Build.GEARBOXES:
+		b = Build.new()
+		b.gearbox = k
+		r = CarSim.drag_run(b)
+		t.ok(r.t100 > 5.0 and r.t100 < 13.0 and r.broken == "", "boîte %s : 0-100 en %.1f" % [k, r.t100])
+	var stop := []
+	for k in ["origine", "carbone"]:
+		b = Build.new()
+		b.tyres = "drag"; b.brakes = k
+		c = CarSim.new(b)
+		c.ready_to_go(); c.vx = 40.0; c.wf = 40.0 / c.radius; c.wr = c.wf; c.gear = 5; c.brake = 1.0
+		for i in 240 * 12:
+			if c.vx < 0.5: break
+			c.step(CarSim.DT)
+		stop.append(c.dist)
+	t.ok(stop[1] < stop[0] - 2.0, "freins : %.0f m puis %.0f m" % stop)
 	# sauvegarde abîmée
 	b = Build.from_dict({"car_id": 12, "engine_id": "zzz", "gearbox": "x", "tune": {"boost": "a"}})
 	t.ok(b.car_id == "cita" and b.engine_id == "r_c1j" and b.gearbox == "origine" and b.tune.boost == 0.0, "montage abîmé toléré")

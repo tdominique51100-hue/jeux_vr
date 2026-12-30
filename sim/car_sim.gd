@@ -74,7 +74,7 @@ func _init(bd: Build) -> void:
 	var fs := bd.front_share()
 	b = wb * fs
 	a = wb - b
-	h = c.h
+	h = c.h + bd.ride()
 	iz = m * wb * wb * 0.24
 	mu = bd.grip()
 	radius = c.wheel
@@ -84,6 +84,7 @@ func _init(bd: Build) -> void:
 	limit = bd.gear_limit()
 	shift_time = Build.GEARBOXES[bd.gearbox][4]
 	if bd.gearbox == "origine" and not eng.spec.is_ev(): box = c.get("box", "man")
+	elif not eng.spec.is_ev(): box = Build.BOX.get(bd.gearbox, "man")
 	if box != "man": shift_time = 0.16 if box == "conv" else 0.09
 	eng.broke.connect(func(_id, t): event.emit(t))
 
@@ -223,7 +224,7 @@ func step(dt: float) -> void:
 	var tf := tq.x
 	var trr := tq.y
 	var bk := brake if not launch_hold else 1.0
-	var brk := bk * m * g * 1.25 * radius
+	var brk := bk * m * g * 1.25 * radius * (Build.BRAKES[build.brakes][1] as float)
 	_eff_i = 0.0
 	var ra := _wheel(dt, wf, tf, brk * clampf(fzf / (m * g), 0.3, 0.8), fzf, muz)
 	if drv != "RWD": _eff_i += 2.6 + _slope * radius * dt

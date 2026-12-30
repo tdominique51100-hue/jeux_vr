@@ -2,9 +2,10 @@ extends RefCounted
 ## Structure souple : tenue au repos, comparaison avec le châssis simple, chocs, trains, indépendance au nombre de cœurs.
 const DT := 1.0 / 240.0
 
-func make(id: String, tr: Transform3D, v: Vector3, w: RefCounted = null, tyres := "route") -> SoftCar:
+func make(id: String, tr: Transform3D, v: Vector3, w: RefCounted = null, tyres := "route", susp := "origine") -> SoftCar:
 	var b := Build.new()
 	b.tyres = tyres
+	b.susp = susp
 	b.car_id = id
 	b.engine_id = CarDB.C[id].engine
 	var cv := CarView.new()
@@ -42,6 +43,12 @@ func run(t) -> void:
 		var k := crush(c)
 		t.ok(k[0] > 0.2 and k[0] < 0.85 and k[1] < 0.1, "%s à 56 km/h : %.2f m" % [id, k[0]])
 		t.ok(c.rec.g > 12.0 and c.rec.g < 60.0 and c.rec.dv * 3.6 > 54.0 and c.rec.dv * 3.6 < 82.0, "%s : %.0f g, %.0f km/h" % [id, c.rec.g, c.rec.dv * 3.6])
+	# suspension : la caisse descend ou monte d'autant, et la voiture reste droite
+	for k in Build.SUSP:
+		var c := make("compacte", at(0), Vector3.ZERO, null, "route", k)
+		c.brake = 1.0
+		go(c, 1.5)
+		t.ok(absf(c.y - Build.SUSP[k][2]) < 0.03 and absf(c.vx) < 0.05 and not c.flipped, "suspension %s : caisse à %+.3f m" % [k, c.y])
 	# plus vite, plus écrasé
 	var last := 0.0
 	for kmh: float in [20.0, 40.0, 64.0, 90.0]:

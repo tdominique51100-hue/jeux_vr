@@ -27,6 +27,7 @@ func screens(t) -> void:
 		t.ok(g.current_name == s[0] and g.current.is_inside_tree(), "écran %s ouvert" % s[0])
 		t.ok(g.current.size.x > 600, "écran %s à la bonne taille" % s[0])
 	await trades(t)
+	await custom(t)
 	# atelier : tous les onglets
 	g.go("bench", {"mode": "sandbox", "engine": "b_m57"})
 	await frames(t, 2)
@@ -81,6 +82,64 @@ func finger(i: int, p: Vector2, down: bool) -> void:
 	var e := InputEventScreenTouch.new()
 	e.index = i; e.position = p; e.pressed = down
 	Input.parse_input_event(e)
+
+## Appui d'un vrai doigt : il glisse un peu avant de se lever. mv en points d'écran du jeu.
+func slide(t, c: Control, mv: Vector2, at := Vector2(0.5, 0.5)) -> void:
+	var xf: Transform2D = t.root.get_final_transform()
+	var p: Vector2 = c.global_position + c.size * at
+	finger(0, xf * p, true); await frames(t, 2)
+	for i in 4:
+		var e := InputEventScreenDrag.new()
+		e.index = 0; e.position = xf * (p + mv * (i + 1) / 4.0); e.relative = xf.basis_xform(mv / 4.0)
+		Input.parse_input_event(e); await frames(t, 1)
+	finger(0, xf * (p + mv), false); await frames(t, 4)
+
+func veil() -> Control:
+	for c in g.current.get_children(): if c is ColorRect and not c.is_queued_for_deletion(): return c
+	return null
+
+## Personnaliser une voiture au doigt : boîte, châssis, voiture, et tout doit être gardé.
+func custom(t) -> void:
+	g.challenge = {}
+	g.build = Build.new()
+	g.go("garage", {"tab": "Boîte"})
+	await frames(t, 4)
+	var n := 0
+	for k in Build.GEARBOXES:
+		var bt: Button = g.current.body.find_children("*", "Button", true, false)[n]
+		await slide(t, bt, [Vector2(3, 2), Vector2(4, 13), Vector2(0, -14)][n % 3])
+		t.ok(g.build.gearbox == k, "boîte %s choisie au doigt : %s" % [k, g.build.gearbox])
+		n += 1
+	g.current.set("tab", "Châssis"); g.current._refresh()
+	await frames(t, 3)
+	var keys := ["tyres", "cooler", "drive", "brakes", "susp", "diet"]
+	for i in keys.size():
+		var ch: Choice = g.current.body.find_children("*", "Choice", true, false)[i]
+		(g.current.body.get_child(0) as ScrollContainer).ensure_control_visible(ch)
+		await frames(t, 2)
+		var was: String = g.build.get(keys[i])
+		await slide(t, ch, Vector2(4, 13))
+		t.ok(veil() != null, "%s : la liste s'ouvre" % keys[i])
+		if veil() == null: continue
+		await slide(t, veil().find_children("*", "Button", true, false)[1], Vector2(3, -12))
+		t.ok(veil() == null and g.build.get(keys[i]) != was, "%s changé au doigt : %s" % [keys[i], g.build.get(keys[i])])
+	g.current.set("tab", "Voiture"); g.current._refresh()
+	await frames(t, 3)
+	for b: Button in g.current.body.find_children("*", "Button", true, false):
+		if b.text.begins_with("Compacte"): await slide(t, b, Vector2(4, 13)); break
+	t.ok(g.build.car_id == "compacte", "voiture changée au doigt")
+	for i in 900:
+		if g.current._now[1] > 0.0 and g.current._probe == null and g.current._wait <= 0.0: break
+		await t.process_frame
+	t.ok(g.current._now[1] > 5.0, "temps mesuré : %s" % [g.current._now])
+	g.current.set("tab", "Boîte"); g.build.gear_k = [1.1, 1.0, 1.0, 1.0, 1.0, 0.9, 1.0]; g.current._refresh()
+	t.ok(g.build.gears()[0] > g.build.gears_base()[0], "premier rapport raccourci")
+	var c := Build.from_dict(JSON.parse_string(JSON.stringify(g.build.to_dict())))
+	for k in Build.KEYS: t.ok(str(c.get(k)) == str(g.build.get(k)), "%s gardé après sauvegarde" % k)
+	g.go("drive", {"mode": "track"})
+	await frames(t, 4)
+	t.ok(g.current.sim.box == g.build.BOX.get(g.build.gearbox, "man"), "la boîte choisie est au volant")
+	g.build = Build.new()
 
 ## Métiers au doigt : dessiner un moteur, le faire tourner, le monter ; acheter une voiture, la réparer, l'essayer, la vendre.
 func trades(t) -> void:

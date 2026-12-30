@@ -43,6 +43,11 @@ static func _arrays(m: MeshInstance3D, s: int) -> Array:
 
 func _init(c: CarView, w: RefCounted, i: int, detail := true) -> void:
 	car = c; world = w; id = i
+	# la structure souple tient déjà compte de la hauteur de caisse
+	var up := c.body.position.y
+	c.body.position.y = 0.0
+	c.engine_at.y -= up
+	if c.engine: c.engine.position.y -= up
 	for m: MeshInstance3D in _meshes(c):
 		for s in m.mesh.get_surface_count():
 			var g := m.get_surface_override_material(s) as StandardMaterial3D

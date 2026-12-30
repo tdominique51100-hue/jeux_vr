@@ -62,11 +62,8 @@ static func row(s: EngineSpec, t: Dictionary, k: String, changed: Callable) -> C
 		z.pressed.connect(func(): c.button_pressed = false)
 		v.add_child(c)
 	elif "|" in d[6]:
-		var o := OptionButton.new()
-		o.custom_minimum_size.y = 38
-		for n in (d[6] as String).split("|"): o.add_item(n)
 		var idx := func(x: float) -> int: return Tuning.OCT.find(x) if k == "octane" else int(round((x - d[2]) / d[4]))
-		o.select(maxi(idx.call(t[k]), 0))
+		var o := Choice.make(d[1], Array((d[6] as String).split("|")), idx.call(t[k]), 38 if Gfx.on else 48)
 		o.item_selected.connect(func(i): put.call(Tuning.OCT[i] if k == "octane" else d[2] + d[4] * i))
 		z.pressed.connect(func(): o.select(idx.call(d[5])); put.call(d[5]))
 		v.add_child(o)

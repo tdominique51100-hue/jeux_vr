@@ -30,7 +30,7 @@ func _ready() -> void:
 	cam.target = Vector3(0, 0.55, 0)
 	var top := UI.hbox(8)
 	top.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(UI.place(top, [0, 0, 1, 0], [UI.MARGIN, 12, -UI.MARGIN - 430, 60]))
+	add_child(UI.place(top, [0, 0, 1, 0], [UI.MARGIN, 12, -UI.MARGIN - 450, 60]))
 	top.add_child(UI.button("Retour", back, false, 46))
 	top.add_child(UI.toggle("Fermer la carrosserie", false, func(on): shell_on = on; _rebuild(false), 46))
 	info = UI.label("", 21, UI.TXT)
@@ -44,7 +44,7 @@ func _ready() -> void:
 	UI.solid(top)
 	UI.solid(acts)
 	var p := PanelContainer.new()
-	add_child(UI.place(p, [1, 0, 1, 1], [-UI.MARGIN - 410, 12, -UI.MARGIN, -14]))
+	add_child(UI.place(p, [1, 0, 1, 1], [-UI.MARGIN - 430, 12, -UI.MARGIN, -14]))
 	var v := UI.vbox(10)
 	p.add_child(v)
 	if not Game.challenge.is_empty():
@@ -52,12 +52,12 @@ func _ready() -> void:
 		v.add_child(UI.label("Défi : %s\n%s" % [z.title, _campaign_text(z)], 19, UI.ACC, true))
 	var h := UI.hbox(4)
 	var grp := ButtonGroup.new()
-	for t in ["Voiture", "Moteur", "Châssis", "Réglages"]:
+	for t in ["Voiture", "Moteur", "Boîte", "Châssis", "Réglages"]:
 		var b := UI.toggle(t, t == tab, func(on): if on: tab = t; _refresh(), 42)
 		b.button_group = grp
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 18)
-		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, UI.box({"normal": Color(0.15, 0.165, 0.19), "hover": Color(0.19, 0.21, 0.24), "pressed": UI.ACC}[st], 6, Color.TRANSPARENT, 5))
+		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, UI.box({"normal": Color(0.15, 0.165, 0.19), "hover": Color(0.19, 0.21, 0.24), "pressed": UI.ACC}[st], 6, Color.TRANSPARENT, 3))
 		h.add_child(b)
 	v.add_child(h)
 	body = UI.vbox(8)
@@ -87,7 +87,10 @@ func _changed(rebuild := false, drop := false) -> void:
 	if rebuild: _rebuild(drop)
 	_foot()
 
-func _refresh() -> void:
+func _refresh(stay := false) -> void:
+	var old := body.get_child(0) as ScrollContainer if stay and body.get_child_count() > 0 else null
+	var at := old.scroll_vertical if old else 0
+	if stay: (func(): if body.get_child_count() > 0: (body.get_child(0) as ScrollContainer).scroll_vertical = at).call_deferred()
 	UI.clear(body)
 	var b := Game.build
 	var v := UI.vbox(6)
@@ -104,11 +107,24 @@ func _refresh() -> void:
 				for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, UI.box(cc.lightened(0.12), 6, Color(1, 1, 1, 0.35)))
 				g.add_child(sw)
 			v.add_child(g)
+			v.add_child(UI.label("Jantes", 19, UI.DIM))
+			var j := GridContainer.new()
+			j.columns = 8
+			for col in ["", "d8dade", "5a5d62", "0c0d0f", "b08a2e", "8a4a1e", "a01212", "e8e8e4"]:
+				var sw := UI.button("Origine" if col == "" else "", func(): b.rims = col; _changed(true), false, 38)
+				sw.add_theme_font_size_override("font_size", 15)
+				sw.size_flags_horizontal = SIZE_EXPAND_FILL
+				if col != "":
+					for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, UI.box(Color.html(col), 6, Color(1, 1, 1, 0.35)))
+				j.add_child(sw)
+			v.add_child(j)
+			if own_uid != "" or not Game.challenge.is_empty(): v.add_child(UI.label("La voiture est imposée ici ; tout le reste se change.", 18, UI.WARN, true))
 			for id in CarDB.C:
 				var c: Dictionary = CarDB.C[id]
 				var on: bool = id == b.car_id
 				var bt := UI.button("%s\n%s, %d kg, %s" % [c.name, {"FWD": "traction", "RWD": "propulsion", "AWD": "intégrale"}[c.drive], c.mass, UI.money(c.price)], func():
 					b.car_id = id
+					b.gear_k = []
 					_changed(true); _refresh(), on, 62)
 				bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				bt.disabled = (not Game.challenge.is_empty() or own_uid != "") and not on
@@ -129,24 +145,19 @@ func _refresh() -> void:
 			for r in [["Longueur", d.x, bay.x], ["Largeur", d.y, bay.y], ["Hauteur", d.z, bay.z]]:
 				v.add_child(UI.row("%s moteur / place" % r[0], "%d / %d mm" % [r[1], r[2]], UI.TXT if r[1] <= r[2] else UI.WARN))
 			v.add_child(UI.label(f.text if b.is_swap() else "Montage d'origine.", 19, [UI.OK, UI.WARN, UI.WARN, UI.BAD][f.level], true))
+		"Boîte": _gearbox(v, b)
 		"Châssis":
-			for g in [["Boîte de vitesses", "gearbox", Build.GEARBOXES, 2], ["Pneus", "tyres", Build.TYRES, 2], ["Refroidissement", "cooler", Build.COOLERS, 2], ["Transmission", "drive", Build.DRIVES, 1], ["Allègement", "diet", Build.DIETS, 2]]:
+			for g in [["Pneus", "tyres", Build.TYRES, 2], ["Refroidissement", "cooler", Build.COOLERS, 2], ["Transmission", "drive", Build.DRIVES, 1], ["Freins", "brakes", Build.BRAKES, 3], ["Suspension", "susp", Build.SUSP, 3], ["Allègement", "diet", Build.DIETS, 2]]:
 				v.add_child(UI.label(g[0], 19, UI.DIM))
-				var o := OptionButton.new()
-				o.custom_minimum_size.y = 48
-				o.fit_to_longest_item = false
-				o.get_popup().add_theme_font_size_override("font_size", 25)
-				o.get_popup().add_theme_constant_override("v_separation", 18)
 				var keys: Array = g[2].keys()
-				for k in keys:
+				var o := Choice.make(g[0], keys.map(func(k):
 					var pr: int = g[2][k][g[3]]
-					o.add_item(g[2][k][0] + ("" if pr == 0 else "  " + UI.money(pr)))
-				o.select(keys.find(b.get(g[1])))
+					return [g[2][k][0], b.effect(g[1], k), "" if pr == 0 else UI.money(pr)]), keys.find(b.get(g[1])))
 				o.item_selected.connect(func(i):
 					b.set(g[1], keys[i])
-					_changed(g[1] == "tyres" or g[1] == "diet"))
+					_changed(g[1] in ["tyres", "susp"])
+					UI.toast(self, "Monté : " + g[2][keys[i]][0], UI.OK, 1.6))
 				v.add_child(o)
-			v.add_child(UI.slider("Rapport de pont", 0.7, 1.4, 0.05, b.final_k, func(x): return "×%.2f %s" % [x, "(long)" if x < 0.96 else ("(court)" if x > 1.04 else "")], func(x): b.final_k = x; _foot()))
 			v.add_child(UI.slider("Appui aérodynamique", 0, 1, 0.1, b.wing, func(x): return "%d %%" % (x * 100), func(x):
 				var was := b.wing > 0.0
 				b.wing = x
@@ -157,15 +168,106 @@ func _refresh() -> void:
 	body.add_child(UI.scroll(v))
 	_foot()
 
+## Toutes les boîtes sous les yeux, puis l'étagement et la vitesse atteinte sur chaque rapport.
+func _gearbox(v: VBoxContainer, b: Build) -> void:
+	for k in Build.GEARBOXES:
+		var g: Array = Build.GEARBOXES[k]
+		var on: bool = k == b.gearbox
+		var bt := UI.button("", func():
+			if b.gearbox == k: return
+			b.gearbox = k
+			b.gear_k = []
+			_refresh(true), on, 66)
+		UI.two_lines(bt, g[0], b.effect("gearbox", k), "" if g[2] == 0 else UI.money(g[2]), on)
+		v.add_child(bt)
+	var rows := UI.vbox(2)
+	var show := func():
+		UI.clear(rows)
+		var s := b.gear_speeds()
+		for i in s.size(): rows.add_child(UI.row("%s rapport" % ("1er" if i == 0 else "%de" % (i + 1)), "jusqu'à %d km/h" % s[i]))
+	v.add_child(UI.slider("Rapport de pont", 0.7, 1.4, 0.05, b.final_k, func(x): return "×%.2f %s" % [x, "(long)" if x < 0.96 else ("(court)" if x > 1.04 else "")], func(x):
+		b.final_k = x
+		show.call()
+		_foot()))
+	v.add_child(UI.label("Vitesse au régime maxi", 19, UI.DIM))
+	v.add_child(rows)
+	show.call()
+	if b.spec().is_ev(): return
+	if b.gear_k.is_empty():
+		v.add_child(UI.button("Régler chaque rapport (600 €)", func():
+			b.gear_k = b.gears_base().map(func(_x): return 1.0)
+			_refresh(true)))
+		return
+	for i in b.gear_k.size():
+		v.add_child(UI.slider("1er rapport" if i == 0 else "%de rapport" % (i + 1), 0.75, 1.3, 0.01, b.gear_k[i], func(x): return ("%.2f" % (b.gears_base()[i] * x)).replace(".", ","), func(x):
+			b.gear_k[i] = x
+			show.call()
+			_foot()))
+	v.add_child(UI.button("Remettre l'étagement de la boîte", func(): b.gear_k = []; _refresh(true)))
+
+# --- mesure : un départ arrêté calculé en tâche de fond, avec le vrai simulateur
+var _probe: CarSim
+var _wait := 0.0
+var _clock := 0.0
+var _t100 := -1.0
+var _was := [-1.0, -1.0]      ## mesure précédente, pour montrer l'écart
+var _now := [-1.0, -1.0]
+var _perf: Label
+
+func _measure(dt: float) -> void:
+	if _wait > 0.0:
+		_wait -= dt
+		if _wait > 0.0: return
+		_probe = CarSim.new(Game.build)
+		_probe.ready_to_go()
+		_probe.traction = true
+		_probe.launch_hold = true
+		_probe.throttle = 0.6
+		_clock = -0.8
+		_t100 = -1.0
+	if _probe == null: return
+	var end := Time.get_ticks_usec() + 5000
+	while Time.get_ticks_usec() < end:
+		if _clock >= 0.0 and _probe.launch_hold: _probe.launch_hold = false; _probe.throttle = 1.0
+		_probe.step(CarSim.DT)
+		_clock += CarSim.DT
+		if _t100 < 0.0 and _probe.kmh() >= 100.0: _t100 = _clock
+		if _probe.gear_broken or _clock > 45.0 or _probe.dist >= 400.0:
+			var broke := _probe.gear_broken
+			_now = [_t100, _clock if _probe.dist >= 400.0 else -1.0]
+			_probe = null
+			_show_perf(broke)
+			if not broke: _was = _now
+			return
+
+func _show_perf(broke := false) -> void:
+	if not is_instance_valid(_perf): return
+	var part := func(i: int) -> String:
+		if _now[i] < 0.0: return "hors d'atteinte"
+		var d: float = _now[i] - _was[i]
+		return UI.num(_now[i]) + " s" + (" (%s%s)" % ["+" if d > 0.0 else "−", UI.num(absf(d))] if _was[i] > 0.0 and absf(d) >= 0.05 else "")
+	_perf.text = "la boîte casse au départ" if broke else "%s / %s" % [part.call(0), part.call(1)]
+	var gain: float = _now[1] - _was[1] if _was[1] > 0.0 else 0.0
+	_perf.add_theme_color_override("font_color", UI.BAD if broke else (UI.OK if gain < -0.05 else (UI.WARN if gain > 0.05 else UI.TXT)))
+
 func _foot() -> void:
 	UI.clear(foot)
 	var b := Game.build
 	foot.add_child(HSeparator.new())
 	foot.add_child(UI.row("Masse, répartition avant", "%d kg, %d %%" % [b.mass(), b.front_share() * 100]))
 	foot.add_child(UI.row("Poids / puissance", "%s kg/ch" % UI.num(b.mass() / b.spec().hp)))
+	var pr := UI.row("0 à 100 / 400 m", "mesure…")
+	_perf = pr.get_child(1)
+	pr.get_child(1).size_flags_stretch_ratio = 1.9
+	foot.add_child(pr)
+	_wait = 0.35
+	_probe = null
 	var c := b.cost()
 	var over: bool = not Game.challenge.is_empty() and c > Game.challenge.budget
 	foot.add_child(UI.row("Coût du projet", UI.money(c) + ("" if Game.challenge.is_empty() else " / " + UI.money(Game.challenge.budget)), UI.BAD if over else UI.TXT))
+	if own_uid != "":
+		var due := _due()
+		foot.add_child(UI.row("Facture / en caisse", "%s / %s" % [UI.money(due), UI.money(Game.data.money)], UI.BAD if due > Game.data.money else UI.TXT))
 	var w := b.warnings()
 	for i in mini(w.size(), 3): foot.add_child(UI.label(w[i], 17, UI.WARN, true))
 	info.text = "%s, %s" % [b.car().name, b.spec().full_name()]
@@ -223,6 +325,7 @@ static func peaks(pts: Array) -> Array:
 func _process(dt: float) -> void:
 	th = fmod(th + dt * 60.0, 720.0)
 	if ev: ev.animate(th, null, dt)
+	_measure(dt)
 
 func _unhandled_input(e: InputEvent) -> void: cam.handle(e)
 
@@ -231,12 +334,15 @@ func back() -> void:
 	if own_uid != "": _leave_own(); return
 	Game.go(Game.home() if Game.challenge.is_empty() else "campaign")
 
+func _due() -> int:
+	var was := Build.from_dict(Game.car_of(own_uid).build)
+	return maxi(Game.build.cost(false) - was.cost(false), 0) + (600 if was.paint != Game.build.paint else 0)
+
 ## Travaux sur une voiture du parc : la différence de prix est facturée.
 func _leave_own() -> void:
 	var o: Dictionary = Game.car_of(own_uid)
 	var was := Build.from_dict(o.build)
-	var due := maxi(Game.build.cost(false) - was.cost(false), 0)
-	if was.paint != Game.build.paint: due += 600
+	var due := _due()
 	if JSON.stringify(was.to_dict()) == JSON.stringify(Game.build.to_dict()): Game.go("market", {"tab": "Mon parc"}); return
 	var swapped := was.engine_id != Game.build.engine_id
 	UI.dialog(self, "Valider les travaux ?", UI.label("Facture : %s. En caisse : %s.%s" % [UI.money(due), UI.money(Game.data.money), " Le moteur posé est révisé : les anciens défauts partent avec l'ancien moteur." if swapped else ""], 21, UI.TXT, true),

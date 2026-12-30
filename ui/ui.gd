@@ -77,6 +77,20 @@ static func button(txt: String, cb: Callable, primary := false, h := 52) -> Butt
 	if cb.is_valid(): b.pressed.connect(cb)
 	return b
 
+## Bouton à deux lignes : nom et prix, puis explication.
+static func two_lines(b: Button, name: String, note: String, price: String, on: bool) -> void:
+	var dark := Color(0.09, 0.07, 0.04)
+	var v := vbox(-1)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	var h := row(name, price, dark if on else TXT, 22)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	(h.get_child(0) as Label).add_theme_color_override("font_color", dark if on else TXT)
+	h.get_child(0).size_flags_stretch_ratio = 2.6
+	v.add_child(h)
+	v.add_child(label(note, 18, Color(0.25, 0.18, 0.06) if on else DIM))
+	b.add_child(place(v, [0, 0, 1, 1], [14, 0, -14, 0]))
+
 static func toggle(txt: String, on: bool, cb: Callable, h := 46) -> Button:
 	var b := button(txt, Callable(), false, h)
 	b.toggle_mode = true
@@ -103,7 +117,8 @@ static func scroll(child: Control) -> ScrollContainer:
 	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s.scroll_deadzone = 12
+	# un doigt posé bouge toujours un peu : en dessous, c'est un appui et non un défilement
+	s.scroll_deadzone = 24
 	child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.add_child(child)
 	return s

@@ -46,6 +46,7 @@ func setup(bd: Build, open_bay := false) -> void:
 		w.position = Vector3.ZERO
 		w.scale.z = wide if not front or bd.tyres != "drag" else 0.8
 		_materials(w, false)
+		if bd.rims != "": _rim(w, Color.html(bd.rims), r)
 		wheels.append([piv, w, front])
 	hood = null
 	wing = null
@@ -59,6 +60,7 @@ func setup(bd: Build, open_bay := false) -> void:
 		if id == "Capot": hood = m
 		else: shell = m
 	src.free()
+	body.position.y = bd.ride()
 	var bx := shell.get_aabb()
 	length = bx.size.x
 	engine_yaw = PI / 2 if c.trans else 0.0
@@ -76,6 +78,7 @@ func setup(bd: Build, open_bay := false) -> void:
 				for v in (m.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
 					if absf(v.z) < 0.3 and absf(v.x - bay_center.x) < 0.2: top = maxf(top, v.y)
 		engine_at.y = top + 0.12 - bd.spec().dims().z * 0.001 * 0.62
+	engine_at.y += bd.ride()
 	if bd.fit().level >= 2 and not open_bay and not bd.spec().is_ev():
 		# le moteur dépasse : on le voit sortir du capot
 		if hood: hood.visible = false
@@ -159,6 +162,17 @@ func _materials(mi: MeshInstance3D, ghost: bool) -> void:
 			m.roughness = 0.6
 		mi.set_surface_override_material(s, m)
 	if ghost: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Jantes peintes : tout ce qui n'est ni pneu ni frein, dans le rayon de la jante.
+func _rim(w: MeshInstance3D, c: Color, r: float) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://view/jante.gdshader")
+	m.set_shader_parameter("tint", c)
+	m.set_shader_parameter("radius", r * 0.70)
+	for s in w.mesh.get_surface_count():
+		var g := w.get_surface_override_material(s)
+		var nm := g.resource_name.to_lower()
+		if not ["tire", "tier", "pneu", "rubber", "brake", "disque", "joint"].any(func(x): return x in nm) or w.mesh.get_surface_count() == 1: g.next_pass = m
 
 func _wing(shell: MeshInstance3D, bx: AABB, k: float) -> void:
 	var top := 0.6

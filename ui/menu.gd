@@ -44,8 +44,9 @@ func _ready() -> void:
 		["Démarrage", "Choisir un moteur, tourner la clé, écouter", "bench", {"mode": "start"}, false],
 		["Bac à sable", "Provoquer des pannes, régler, casser", "bench", {"mode": "sandbox"}, false],
 		["Garage et swap", "Greffer n'importe quel moteur, puis essayer", "garage", {}, false],
+		["Poste de réglage", "73 réglages et cartographies, moteur tournant", "tune", {}, false],
 		["Réglages", "", "settings", {}, false]]:
-		var bt := UI.button("", func(): Game.challenge = {}; Game.go(b[2], b[3]), b[4], 78 if b[1] != "" else 52)
+		var bt := UI.button("", func(): Game.challenge = {}; Game.go(b[2], b[3]), b[4], 70 if b[1] != "" else 52)
 		var vb := UI.vbox(-2)
 		vb.mouse_filter = MOUSE_FILTER_IGNORE
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER

@@ -43,7 +43,8 @@ android)
   mkdir -p build "$T/assets"
   cp -r project.godot export_presets.cfg icon.png* data sim ui view "$T/"
   for f in assets/*; do [ "$f" = assets/pc ] || cp -r "$f" "$T/assets/"; done
-  sed -i 's/import_etc2_astc=false/import_etc2_astc=true/' "$T/project.godot"
+  # l'éditeur retire les valeurs par défaut de project.godot : la ligne est ajoutée, pas remplacée
+  sed -i '/import_etc2_astc/d; s/^\[rendering\]$/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true/' "$T/project.godot"
   godot --headless --path "$T" --import
   godot --headless --path "$T" --export-release Android "$R/build/mecano-simulateur.apk"
   rm -r "$T" ;;

@@ -1,12 +1,14 @@
-"""Fabrique assets/reims/ville.bin : la ville de Reims à partir d'OpenStreetMap (diffusé par Overture Maps) et du relief SRTM.
+"""Fabrique assets/reims/ville.bin : la ville de Reims à partir d'OpenStreetMap (diffusé par Overture Maps), des mesures de l'IGN (voir reims_ign.py) et de la BDNB.
 Sources (parquet Overture et hgt) dans le dossier donné en argument. Repère : x vers l'est, z vers le sud, en mètres depuis la cathédrale.
 Dépendances : pyarrow shapely numpy scipy zstandard. Données dérivées sous licence ODbL."""
 import sys, gzip, json, struct, math, zlib
 from multiprocessing import Pool
-import numpy as np, shapely, zstandard
+import numpy as np, shapely, shapely.geometry, zstandard
+import reims_monuments as Mo
 import pyarrow.parquet as pq
 from shapely import STRtree, Point, LineString, Polygon, box
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates, distance_transform_edt
+from scipy.spatial import cKDTree
 D = sys.argv[1] if len(sys.argv) > 1 else '/tmp/reims'
 LON, LAT = 4.0341, 49.2539
 KX, KY = 111320 * math.cos(math.radians(LAT)), 111200.0
@@ -30,7 +32,9 @@ def relief():
     lon = LON + x / KX; lat = LAT - z / KY
     a = gaussian_filter(a, (2.6, 2.6 / math.cos(math.radians(LAT))) if n > 2000 else 1.2)
     return map_coordinates(a, [(50 - lat) * (n - 1), (lon - 3) * (n - 1)], order=1)
-H = relief(); BASE = float(H[RX // 2, RX // 2]); H = (H - BASE).astype(np.float32)
+try: H = np.load(f'{D}/ign/relief.npy')          # sol nu mesuré au laser (IGN)
+except OSError: H = relief()
+BASE = float(H[RX // 2, RX // 2]); H = (H - BASE).astype(np.float32)
 def hgt(x, z):
     """B-spline quadratique, la même que sim/relief.gd."""
     u = np.clip((np.asarray(x) - RX0) / RS, 1, RX - 2.001); v = np.clip((np.asarray(z) - RX0) / RS, 1, RX - 2.001)
@@ -47,6 +51,12 @@ CID = {k: i for i, k in enumerate(WID)}
 WALK = {'motorway': 0, 'trunk': 0, 'primary': 2.6, 'secondary': 2.4, 'tertiary': 2.1, 'unclassified': 1.8, 'residential': 1.7, 'living_street': 1.2, 'service': 0, 'pedestrian': 0, 'track': 0}
 def roads(blds):
     tree = STRtree(blds)
+    # largeur de chaussée mesurée par l'IGN ; au-dessous de 5 m le fichier ne donne qu'une valeur type
+    tl, tw = [], []
+    for x in json.load(open(f'{D}/ign/topo_troncon_de_route.json')):
+        v = x['properties'].get('largeur_de_chaussee')
+        if v and v >= 5: g = shapely.force_2d(shapely.geometry.shape(x['geometry'])); g = geo(shapely.to_wkb(g)); tl += list(getattr(g, 'geoms', [g])); tw += [float(v)] * (len(tl) - len(tw))
+    tt = STRtree(tl); wide = 0
     nodes, nid, edges, names, nix, paths, rails = [], {}, [], [''], {'': 0}, [], []
     for s in load('segment'):
         c = s['class']; g = geo(s['geometry'])
@@ -86,6 +96,9 @@ def roads(blds):
             w = (ONE if one and c in ONE else WID)[c]
             if 'is_link' in fl: w = min(w, 4.5)
             ln = LineString(p)
+            if c not in ('service', 'track', 'pedestrian'):
+                q = [ln.interpolate(f, True) for f in (.3, .5, .7)]; i = tt.query_nearest(q[1], max_distance=5)
+                if len(i) and all(tl[i[0]].distance(z) < 5 for z in q): w = min(max(w, tw[i[0]]), w * 1.7); wide += 1
             if c not in ('motorway', 'trunk'):
                 near = tree.query(ln, 'dwithin', w / 2 + 1.2)
                 if len(near):
@@ -97,6 +110,7 @@ def roads(blds):
                 bt = r['between'] or [0, 1]
                 if bt[0] <= mid <= bt[1]: v = r['max_speed']['value']
             edges.append((nid[a], nid[b], one, int(v), CID[c], w, nix[nm], p, c))
+    print('largeurs mesurées', wide)
     return nodes, edges, names, paths, rails
 
 # --- bâtiments
@@ -111,51 +125,82 @@ def buildings():
             x0, z0 = g.centroid.coords[0]
             if abs(x0) > -X0 - 30 or abs(z0) > -Z0 - 30: continue
             out.append((shapely.orient_polygons(g), x['id'], x['class'], x['subtype'] if not x.get('part') else 'part', x['height'], x['num_floors'], x['roof_shape'], x['roof_height'], x['min_height'] or 0, (x['names'] or {}).get('primary') or ''))
+    # bâtiments connus de l'IGN (BD TOPO) et absents d'OpenStreetMap
+    t = STRtree([b[0] for b in out]); n = len(out)
+    for x in json.load(open(f'{D}/ign/topo_batiment.json')):
+        p = x['properties']
+        if p['etat_de_l_objet'] != 'En service' or p['construction_legere'] and False: continue
+        g = geo(shapely.to_wkb(shapely.force_2d(shapely.geometry.shape(x['geometry']))))
+        for g in getattr(g, 'geoms', [g]):
+            g = shapely.make_valid(g.simplify(.12)); c = g.centroid
+            if g.geom_type != 'Polygon' or g.area < 12 or abs(c.x) > -X0 - 30 or abs(c.y) > -Z0 - 30: continue
+            q = t.query(g, 'intersects')
+            if len(q) and sum(g.intersection(out[i][0]).area for i in q) > .08 * g.area: continue
+            if len(q): g = g.difference(shapely.union_all([out[i][0].buffer(.05) for i in q])); g = max(shapely.get_parts(g), key=lambda a: a.area)
+            if g.geom_type == 'Polygon' and g.area > 12: out.append((shapely.orient_polygons(g), x['id'], None, None, None, None, None, None, 0, ''))
+    print('ajoutés depuis la BD TOPO', len(out) - n)
     return out
-def dress(B, shops, R, rtree):
-    """Hauteur, style, toit : relevés quand OSM les donne, sinon estimés selon l'usage, la surface et la densité du quartier."""
-    geoms = [b[0] for b in B]; tr = STRtree(geoms); area = np.array([g.area for g in geoms])
-    cen = np.array([g.centroid.coords[0] for g in geoms])
-    pts = STRtree([Point(p) for p in cen]); shop = set()
-    if len(shops):
-        q = tr.query(shops, 'dwithin', 3.0)
-        shop = set(q[1].tolist())
-    out = []
-    near = pts.query([Point(p) for p in cen], 'dwithin', 90.0); cov = np.zeros(len(B)); np.add.at(cov, near[0], area[near[1]]); cov /= math.pi * 90 ** 2
+def dress(B, shops):
+    """Style, étages et toit de chaque bâtiment : mesures laser IGN, époque et matériaux de la BDNB ; le reste est déduit du voisinage."""
+    import pickle
+    F = pickle.load(open(f'{D}/ign/bati.pkl', 'rb')); K = pickle.load(open(f'{D}/ign/bdnb.pkl', 'rb'))
+    geoms = [b[0] for b in B]; tr = STRtree(geoms); area = np.array([g.area for g in geoms]); cen = np.array([g.centroid.coords[0] for g in geoms])
+    shop = set(tr.query(shops, 'dwithin', 3.0)[1].tolist()) if len(shops) else set()
+    kn = [i for i, k in enumerate(K) if k and k['annee_construction'] and 1600 < k['annee_construction'] < 2030 and area[i] > 35]; kt = cKDTree(cen[kn]); ky = np.array([K[i]['annee_construction'] for i in kn])
+    nb = kt.query(cen, 5)[1]; yr = np.median(ky[nb], 1)
+    for i, y in zip(kn, ky): yr[i] = y
+    out = []; todo = []
     for i, (g, id, cl, sub, h, nf, rs, rh, mh, nm) in enumerate(B):
         r = rnd(id); a = area[i]; d = math.hypot(*cen[i]); rel = cl in ('cathedral', 'church', 'chapel') or 'Basilique' in nm or sub == 'part' and d < 95
-        mono = any(k in nm for k in ('Opéra de', 'Hôtel de Ville', 'Palais du Tau', 'Porte de Mars', 'Carnegie', 'Musée'))
+        mono = any(k in nm for k in ('Opéra de', 'Hôtel de Ville', 'Palais du Tau', 'Porte de Mars', 'Carnegie', 'Musée')); f = F[i] or {}; k = K[i] or {}; x = {'c': tuple(cen[i])}
         if sub == 'part' and d < 95 and h:
             if h == 21 and a < 40: continue                 # porche nord : repris dans la façade sculptée
             west = a > 450 and h == 42                      # façade occidentale : sculptée à part, voir facade()
-            out.append((g, 14 if west else 5, max(round((h - mh) / 15), 1), h, 0, 1 if (rh or 0) > 0 or rs else 0, rh or (4 if rs else 0), mh, r, 2)); continue
-        if rel: H_ = h or (22 if 'Basilique' in nm else (17 if a > 500 else 9)); st, n = 5, max(round(H_ / 11), 1)
-        elif cl in ('garage', 'garages', 'shed', 'shelter', 'roof', 'service', 'carport') or a < 34 and not nf: st, n, H_ = 6, 1, h or 2.5 + r * .5
-        elif cl in ('industrial', 'warehouse', 'hangar', 'retail', 'supermarket', 'greenhouse', 'sports_centre') and d > 900 or a > 1500 and d > 1300 and cl not in ('apartments', 'school', 'university', 'hospital', 'residential', 'dormitory') and not nf: st, n, H_ = 4, 1, h or 5.5 + min(a / 1500, 3.5) + r
-        else:
-            if nf: n = int(nf)
-            elif h: n = max(1, round(h / 3.0))
-            elif mono: n = 3
-            elif cl in ('house', 'detached', 'semidetached_house'): n = 1 + (r > .25)
-            elif cl in ('apartments', 'dormitory'): n = 5 + int(r * 3) if a > 260 and d > 900 else 4
-            else:
-                q = cov[i] + (r - .5) * .1
-                n = 5 if q > .52 else 4 if q > .42 else 3 if q > .30 else 2
-                if d > 1500: n = min(n, 2 if a < 220 else 3)
-                if a < 60: n = min(n, 2)
-            st = 1 if mono or d < 1000 and (r > .22 or n > 3 and n < 6) else 3 if n >= 5 or cl in ('school', 'university', 'hospital', 'office') else 2 if r < .42 else 0
-            if n >= 8: st = 3
-            H_ = h or n * (3.3 if st == 1 else 2.85) + .5
-        n = max(n, 1)
-        fr = 0
-        if st == 6: rk = 0
-        elif st in (3, 4) or rs == 'flat' or H_ > 22: rk = 0
-        elif st == 5: rk, fr = 1, rh or 5
-        else: rk, fr = 1, rh or 0
-        roof = 2 if rk == 0 and st != 4 else 3 if st == 4 else 1 if st in (1, 5) or r > .62 else 0
-        if 'Porte de Mars' in nm: st = 18                   # arc romain : sculpté à part, voir gate()
-        elif not nm and h and abs(h - 6.156) < .01 and math.hypot(cen[i][0] + 295, cen[i][1] + 736) < 3: continue   # doublon détecté par image au pied de l'arc
-        out.append((g, st, n, H_, int(i in shop and st < 4 and not mono), rk, fr, mh, r, roof))
+            x['old'] = 1; out.append((g, 14 if west else 5, max(round((h - mh) / 15), 1), h, 0, 1 if (rh or 0) > 0 or rs else 0, rh or (4 if rs else 0), mh, r, 2, r, x)); continue
+        if not nm and h and abs(h - 6.156) < .01 and math.hypot(cen[i][0] + 295, cen[i][1] + 736) < 3: continue      # doublon au pied de la Porte de Mars
+        if Mo.replaced(*cen[i]): continue                   # monuments sculptés à part
+        todo.append((i, g, f, a))
+    for i, g, f, a in [(i, shapely.from_wkb(w), dict(q, rgb=q.get('rgb') or f.get('rgb')), a) for i, g, f, a in todo for w, q in (f.get('parts') or [(shapely.to_wkb(g), f)])]:
+        _, id, cl, sub, h, nf, rs, rh, mh, nm = B[i]; r = rnd(id); d = math.hypot(*cen[i]); rel = cl in ('cathedral', 'church', 'chapel') or 'Basilique' in nm
+        mono = any(k in nm for k in ('Opéra de', 'Hôtel de Ville', 'Palais du Tau', 'Porte de Mars', 'Carnegie', 'Musée')); k = K[i] or {}; x = {'c': tuple(cen[i])}
+        # volume : mesure laser, sinon hauteur IGN, sinon plan
+        kd = f.get('kind'); H_ = f.get('e', 0); rise = f.get('rise', 0)
+        if kd == 'shed' and math.hypot(*f['pl'][1:]) < .05: kd = 'flat'; H_ = f['med']
+        if kd == 'flat': H_ = f['med']
+        if kd is None or f['med'] < 1.7: kd = 'flat'; f = {q: f[q] for q in ('rgb',) if q in f}; H_ = k.get('hauteur') or h or (2.6 if a < 40 else 4.0 + r); rise = 0
+        o = obb(g); wd = np.hypot(*(o[2] - o[1])) if o is not None else 3
+        if (H_ + rise > 2.4 * wd or a < 70 and H_ > 9) and a < 110 and not rel and not mono:      # kiosque ou cabanon sous un arbre : le laser a mesuré la cime
+            H_ = min(k.get('hauteur') or 3.0, 1.6 * wd + 2); kd = 'flat'; rise = 0; f = {q: f[q] for q in ('rgb',) if q in f}
+        H_ = min(max(H_, 1.9), 130)
+        mat = k.get('mat_mur_txt') or ''; mt = k.get('mat_toit_txt') or ''; us = k.get('usage_niveau_1_txt') or ''; y = yr[i]; nv = k.get('nb_niveau') or nf or 0; coll = us == 'Résidentiel collectif' or cl in ('apartments', 'dormitory') or H_ > 9.5
+        big = cl in ('industrial', 'warehouse', 'hangar', 'retail', 'supermarket', 'greenhouse', 'sports_centre')
+        if 'Porte de Mars' in nm: st = 18
+        elif rel: st = 5
+        elif cl in ('garage', 'garages', 'shed', 'shelter', 'roof', 'service', 'carport') or us == 'Dépendance' or a < 34 and H_ < 4 or a < 60 and H_ < 2.9: st = 6
+        elif not mono and (big and (d > 700 or a > 1200) or a > 1400 and H_ < 14 and d > 900 and us != 'Résidentiel collectif' and cl not in ('school', 'university', 'hospital', 'residential') and not (y < 1940 and H_ > 9)): st = 4
+        elif mono: st = 1
+        elif y < 1919: st = 2 if mat.startswith('BRIQUES') and 'PIERRE' not in mat or not mat and r < .3 else 1 if coll or 'PIERRE' in mat or d < 1100 else 0 if r < .45 else 2
+        elif y < 1942: st = 19 if coll or d < 1200 and H_ > 6.5 else 2 if mat.startswith('BRIQUES') or 'MEULIERE' in mat and r < .6 or not mat and r < .5 else 0
+        elif y < 1976: st = 22 if coll else 21 if y > 1958 else 0
+        elif y < 2001: st = 3 if coll else 21
+        else: st = 20
+        if st == 4 and mat.startswith('BRIQUES') and y < 1945: st = 2
+        if st in (20, 21) and H_ < 3.2 and a > 400: st = 4
+        ht = {1: 3.35, 19: 3.15, 4: 99, 5: 11, 6: 99, 2: 3.0}.get(st, 2.8); n = max(1, round(H_ / ht))
+        if nv and st not in (4, 5, 6) and 2.35 <= H_ / nv <= 4.3: n = int(nv)
+        # toit : couleur de la photo aérienne, recoupée avec le fichier foncier
+        c = f.get('rgb') or [120, 118, 112]; q = c[0] / (c[2] + 1); lum = sum(c) / 3
+        flat_ = kd == 'flat' or kd == 'shed' and math.hypot(*f['pl'][1:]) < .12
+        if st == 4: roof = 3 if lum > 95 else 2
+        elif q > 1.17 or q > 1.0 and mt.startswith('TUILES') and not flat_: roof = 0
+        elif flat_: roof = 2 if lum < 165 else 3
+        elif mt.startswith('ZINC') or lum > 158: roof = 3
+        else: roof = 1
+        if st == 5 and d < 4000: roof = 1 if roof == 2 else roof
+        x['kd'] = kd
+        for z in ('pl', 'ext'):
+            if z in f: x[z] = f[z]
+        out.append((g, st, n, H_, int(i in shop and st in (0, 1, 2, 3, 19, 20, 21, 22) and not mono), int(kd != 'flat'), rise, 0, r, roof, min(max((lum - 70) / 110, 0), 1), x))
     return out
 
 def quad(V, I, p, uv, uv2):
@@ -167,63 +212,144 @@ def obb(g):
     c = np.array(q.exterior.coords)[:4]
     if np.hypot(*(c[1] - c[0])) < np.hypot(*(c[2] - c[1])): c = np.roll(c, -1, 0)
     return c
-def mesh(b, road, V, I, W):
-    """Murs en unités de travée et d'étage (le motif des fenêtres tombe toujours juste), toit à deux pans ou brisé."""
-    g, st, n, h, shop, rk, rh, mh, r, roof = b
-    c = g.centroid; y0 = float(hgt(c.x, c.y)); fh = (h - (mh if mh > 2 else 0)) / max(n, 1); top = y0 + h
-    if rh and st == 5: top = y0 + max(h - rh, 1.0)
+BAY = {1: 2.3, 3: 2.9, 4: 6.0, 5: 5.0, 19: 2.9, 20: 3.2, 21: 3.4, 22: 3.0}
+def mesh(b, road, V, I, W, fine=True):
+    """Murs en unités de travée et d'étage (le motif des fenêtres tombe toujours juste), toit mesuré, et ce qui dépasse : corniche, cheminées, lucarnes, stores."""
+    g, st, n, h, shop, rk, rh, mh, r, roof, rt, x = b
+    c = x['c']; y0 = float(hgt(*c)); fh = (h - (mh if mh > 2 else 0)) / max(n, 1); top = y0 + h; kd = x.get('kd', 'flat'); old = 'old' in x
+    if rh and st == 5 and old: top = y0 + max(h - rh, 1.0)
     low = y0 + mh if mh > 0 else y0 - 2.5
-    uv2 = (st + r * .9, n + (.5 if shop else 0))
-    rr = (10 + roof + r * .9, 0)
-    par = .5 if rk == 0 and st not in (6, 4) else 0
+    rr = (10 + roof + rt * .9, 0); par = .5 if not rk and st not in (6, 4) else 0
+    K_ = lambda s, q=r: (s + q * .9, 1)
+    pl = x.get('pl') if kd == 'shed' else None
+    def head(q):
+        if pl: return y0 + min(max(pl[0] + pl[1] * q[0] + pl[2] * q[1], h - 6, 1.8), h + 6)
+        return top + par
+    front = []
     for R in rings(g):
         for a, q in zip(R[:-1], R[1:]):
             L = math.hypot(*(q - a))
             if L < .02: continue
-            bay = max(1, round(L / {1: 2.3, 3: 2.9, 4: 6.0, 5: 5.0}.get(st, 2.7)))
-            u0, u1 = (0, bay) if L > 1.5 else (.02, .06)
-            T_ = top + par
+            bay = max(1, round(L / BAY.get(st, 2.7))); cut = [(0., head(a)), (1., head(q))]
             if mh > 2: y0 = low
-            quad(V, I, [(a[0], low, a[1]), (q[0], low, q[1]), (q[0], T_, q[1]), (a[0], T_, a[1])], [(u0, (low - y0) / fh), (u1, (low - y0) / fh), (u1, (T_ - y0) / fh), (u0, (T_ - y0) / fh)], uv2)
+            for (s0, t0), (s1, t1) in zip(cut[:-1], cut[1:]):
+                p0, p1 = a + (q - a) * s0, a + (q - a) * s1; u0, u1 = (bay * s0, bay * s1) if L > 1.5 else (.02, .06)
+                nn = n if not pl else max(1, int((min(t0, t1) - y0) / fh + .2)); uv2 = (st + r * .9, min(nn, 60) + (.5 if shop else 0))
+                quad(V, I, [(p0[0], low, p0[1]), (p1[0], low, p1[1]), (p1[0], t1, p1[1]), (p0[0], t0, p0[1])], [(u0, (low - y0) / fh), (u1, (low - y0) / fh), (u1, (t1 - y0) / fh), (u0, (t0 - y0) / fh)], uv2)
             if mh < 2: W.append((a[0], a[1], q[0], q[1]))
+            if L > 3.5 and road is not None and fine:
+                m = (a + q) / 2; o = np.array([(q - a)[1], -(q - a)[0]]) / L; f = road.interpolate(road.project(Point(m))); f = np.array([f.x, f.y]) - m; fd = math.hypot(*f)
+                if fd < 16 and abs(f @ o) > .8 * fd:
+                    if f @ o < 0: o = -o
+                    front.append((a, q, L, o, cut, bay))
+    uv2 = (st + r * .9, n + (.5 if shop else 0))
     def tri(ps, uv, k):
         a, b_, c_ = (np.array(p) for p in ps)
         if np.cross(b_ - a, c_ - a)[1] < 0 and k[0] >= 10: ps = ps[::-1]; uv = uv[::-1]
         s = len(V[0]); V[0].extend(ps); V[1].extend(uv); V[2].extend([k] * 3); I.extend((s, s + 1, s + 2))
+    def slab(a, q, o, y1, y2, e, k):       # bandeau en saillie le long d'un mur
+        a1, q1 = a + o * e, q + o * e; L = math.hypot(*(q - a)); P = lambda p, y: (p[0], y, p[1])
+        quad(V, I, [P(a1, y1), P(q1, y1), P(q1, y2), P(a1, y2)], [(0, y1), (L, y1), (L, y2), (0, y2)], k); quad(V, I, [P(a, y1), P(q, y1), P(q1, y1), P(a1, y1)], [(0, 0), (L, 0), (L, e), (0, e)], k); quad(V, I, [P(a, y2), P(q, y2), P(q1, y2), P(a1, y2)], [(0, 0), (L, 0), (L, e), (0, e)], k)
+    def post(p, u, w, d_, y1, y2, k):      # souche de cheminée
+        v = np.array([-u[1], u[0]]); c4 = [p + u * s * w + v * t * d_ for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        for a, q in zip(c4, c4[1:] + c4[:1]): quad(V, I, [(a[0], y1, a[1]), (q[0], y1, q[1]), (q[0], y2, q[1]), (a[0], y2, a[1])], [(0, y1), (1, y1), (1, y2), (0, y2)], k)
+        quad(V, I, [(a[0], y2, a[1]) for a in c4], [(0, 0), (1, 0), (1, 1), (0, 1)], K_(12, .2))
+    stone = K_(14)
+    if fine and not old:
+        for a, q, L, o, cut, bay in front:
+            lv = abs(cut[0][1] - cut[-1][1]) < .3 and len(cut) == 2; t = cut[0][1]
+            if lv and st in (1, 19) and n >= 2 and L > 4:
+                slab(a, q, o, t - .42, t - (.05 if rk else .0), .34, stone)
+                if n >= 3: slab(a, q, o, y0 + fh - .13, y0 + fh + .03, .14, stone)
+            elif lv and st in (20, 22, 3) and not rk: slab(a, q, o, t - .16, t + .02, .07, K_(14))
+            if shop and L > 3 and rnd('%.1f%.1f' % tuple(a)) < .42:
+                P = lambda p, y: (p[0], y, p[1]); u_ = (q - a) / L; w = min(L - .6, 9.0); a_, q_ = a + u_ * .3, a + u_ * (.3 + w); y = y0 + min(fh * .78, 3.0); e = 1.15; k = (23 + .9 * rnd('b%.1f' % a[0]), 1)
+                quad(V, I, [P(a_ + o * e, y - .55), P(q_ + o * e, y - .55), P(q_, y), P(a_, y)], [(0, 0), (w, 0), (w, 1), (0, 1)], k); quad(V, I, [P(a_ + o * e, y - .8), P(q_ + o * e, y - .8), P(q_ + o * e, y - .55), P(a_ + o * e, y - .55)], [(0, 0), (w, 0), (w, .2), (0, .2)], k)
+    def lucarnes(a, q, o, sl, t, rise):    # lucarnes posées sur un versant : o vers la rue, sl la pente
+        if sl < .55 or rise < 2.1 or st not in (1, 2, 19) or n < 2: return
+        L = math.hypot(*(q - a)); m = int(L / (BAY.get(st, 2.7) * 2)); u_ = (q - a) / L
+        if m < 1 or r < .25: return
+        d0 = .45; y1 = t + d0 * sl - .05; y2 = y1 + min(1.45, rise - d0 * sl - .25); d1 = (y2 - t) / sl
+        if y2 - y1 < .9: return
+        for i in range(m):
+            p = a + (q - a) * (i + .5) / m; w = .58; P = lambda s, d_, y: (*(p + u_ * s - o * d_)[:1], y, *(p + u_ * s - o * d_)[1:])
+            quad(V, I, [P(-w, d0, y1), P(w, d0, y1), P(w, d0, y2), P(-w, d0, y2)], [(0, 0), (1, 0), (1, 1), (0, 1)], K_(24))
+            for s in (-w, w): tri([P(s, d0, y1), P(s, d0, y2), P(s, d1, y2)], [(0, 0), (0, 1), (1, 1)], rr)
+            quad(V, I, [P(-w - .12, d0 - .15, y2 - .02), P(w + .12, d0 - .15, y2 - .02), P(w + .12, d1, y2 + .12), P(-w - .12, d1, y2 + .12)], [(0, 0), (1.3, 0), (1.3, 1.2), (0, 1.2)], K_(13, .4))
+    if pl:
+        for t in shapely.constrained_delaunay_triangles(g).geoms:
+            cc = np.array(t.exterior.coords)[:3]; tri([(q[0], head(q), q[1]) for q in cc], [(q[0], q[1]) for q in cc], rr)
+        return
     if rk:
-        O = obb(g)
-        if O is not None and not g.interiors and g.area / max(shapely.Polygon(O).area, 1) > (.86 if g.area < 400 else .95):
-            if st != 5 and road is not None and np.hypot(*(O[1] - O[0])) < 1.9 * np.hypot(*(O[2] - O[1])):
-                # maison de ville : faîtage parallèle à la rue
-                p = road.interpolate(road.project(c)); e = road.interpolate(min(road.project(c) + 2, road.length)); s = road.interpolate(max(road.project(c) - 2, 0))
-                dr = np.array([e.x - s.x, e.y - s.y])
-                if p.distance(c) < 30 and abs(dr @ (O[1] - O[0])) / np.hypot(*(O[1] - O[0])) < abs(dr @ (O[2] - O[1])) / np.hypot(*(O[2] - O[1])): O = np.roll(O, -1, 0)
+        O = obb(g); full = g.area / max(shapely.Polygon(O).area, 1) if O is not None else 0
+        if O is not None and not g.interiors and (old and full > .86 or not old and (kd in ('gable', 'gableb') and full > .7 or kd == 'hip' and x['ext'] > 4.2 and full > .8)):
+            if kd == 'gableb': O = np.roll(O, -1, 0)
             wd = np.hypot(*(O[2] - O[1])); ln = np.hypot(*(O[1] - O[0]))
-            up = rh or min(wd * .5 * (.85 if roof == 1 else .68), 4.6)
-            k = 0 if st != 5 or ln > wd * 1.35 else .5            # clochers et pinacles : pyramide
-            A, B_ = (O[1] + O[2]) / 2, (O[3] + O[0]) / 2
-            m = (A + B_) / 2; A = A + (m - A) * 2 * k; B_ = B_ + (m - B_) * 2 * k
-            P = lambda q, y: (q[0], y, q[1]); sl = math.hypot(wd / 2, up)
+            up = rh or min(wd * .5 * (.85 if roof == 1 else .68), 4.6); ev = 0
+            k = (0 if ln > wd * 1.35 else .5) if old else min(wd / (2 * ln), .5) if kd == 'hip' else 0         # clochers et pinacles : pyramide
+            if not old and fine:
+                ev = .32; dn = (O[1] - O[0]) / ln; dv = (O[2] - O[1]) / wd; gv = .18; O = np.array([O[0] - dn * gv - dv * ev, O[1] + dn * gv - dv * ev, O[2] + dn * gv + dv * ev, O[3] - dn * gv + dv * ev]); top -= ev * up / (wd / 2)
+            A, B_ = (O[1] + O[2]) / 2, (O[3] + O[0]) / 2; m = (A + B_) / 2; A = A + (m - A) * 2 * k; B_ = B_ + (m - B_) * 2 * k
+            P = lambda q, y: (q[0], y, q[1]); sl = math.hypot(wd / 2, up); rg = y0 + h + up if not old else top + up
             for p0, p1, q1, q0 in ((O[0], O[1], A, B_), (O[2], O[3], B_, A)):
-                tri([P(p0, top), P(p1, top), P(q1, top + up)], [(0, 0), (ln, 0), (ln, sl)], rr); tri([P(p0, top), P(q1, top + up), P(q0, top + up)], [(0, 0), (ln, sl), (0, sl)], rr)
+                tri([P(p0, top), P(p1, top), P(q1, rg)], [(0, 0), (ln, 0), (ln, sl)], rr); tri([P(p0, top), P(q1, rg), P(q0, rg)], [(0, 0), (ln, sl), (0, sl)], rr)
+                if fine and not old:
+                    o = (p0 + p1) / 2 - (A + B_) / 2; o /= max(math.hypot(*o), .01)
+                    if any((o @ f[3]) > .8 for f in front): lucarnes(p0 + o * -ev, p1 + o * -ev, o, up / (wd / 2), y0 + h, up)
             for p0, p1, q in ((O[1], O[2], A), (O[3], O[0], B_)):
-                if k: tri([P(p0, top), P(p1, top), P(q, top + up)], [(0, 0), (wd, 0), (wd / 2, sl)], rr)
+                if k: tri([P(p0, top), P(p1, top), P(q, rg)], [(0, 0), (wd, 0), (wd / 2, sl)], rr)
                 else:
-                    tri([P(p0, top), P(p1, top), P(q, top + up)], [(.02, n), (.04, n), (.03, n + .4)], uv2); s = I[-3:]; I.extend(s[::-1])
+                    i_ = (q - m) / max(math.hypot(*(q - m)), .01) * (.18 if ev else 0); z = .04; tri([P(p0 - i_, top + z), P(p1 - i_, top + z), P(q - i_, rg)], [(.02, n), (.04, n), (.03, n + .4)], uv2); s = I[-3:]; I.extend(s[::-1])
+            if fine and not old and st in (0, 1, 2, 19, 21) and g.area > 38:
+                u_ = (O[1] - O[0]) / ln
+                for i, (q, s) in enumerate(((A, -1), (B_, 1))):
+                    if rnd('h%d%.1f%.1f' % (i, *c)) < (.75 if st != 21 else .45) and (i == 0 or ln > 9): post(q + u_ * s * .7, u_, .24, .42 if st in (0, 21) else .62, rg - .7, rg + (.75 if st in (0, 21) else 1.15), K_(26))
             return
-        ins = 2.2 if h > 8 else 1.6
-        up = rh or (3.0 if roof == 1 else 1.7)
-        q = g.buffer(-ins, join_style='mitre')
-        if not q.is_empty and q.area > 4:
+        if kd == 'barrel' and O is not None:
+            N = 12; u_ = O[2] - O[1]; w = [(O[1] + u_ * (.5 - .5 * math.cos(math.pi * i / N)), O[0] + u_ * (.5 - .5 * math.cos(math.pi * i / N)), y0 + h + rh * math.sin(math.pi * i / N)) for i in range(N + 1)]
+            for i, ((a, b_, y1), (a2, b2, y2)) in enumerate(zip(w[:-1], w[1:])):
+                quad(V, I, [(a[0], y1, a[1]), (b_[0], y1, b_[1]), (b2[0], y2, b2[1]), (a2[0], y2, a2[1])], [(0, i), (20, i), (20, i + 1), (0, i + 1)], (12.3, 0))
+                for p, q in ((a, a2), (b_, b2)): quad(V, I, [(p[0], y0 + h, p[1]), (q[0], y0 + h, q[1]), (q[0], y2, q[1]), (p[0], y1, p[1])], [(.02, 0), (.04, 0), (.04, .5), (.02, .5)], (3.3, 0))
+            return
+        if kd == 'mans' and O is not None and front and full > .8 and not g.interiors:
+            # comble sur rue : versant brisé côté rue et côté cour, pignons mitoyens
+            a, q, L, o, *_z = max(front, key=lambda f: f[2]); e = (O[1] - O[0]) / max(np.hypot(*(O[1] - O[0])), .01)
+            if abs(e @ o) > .7: O = np.roll(O, -1, 0)
+            if (O[0] - O[2]) @ o < 0: O = np.roll(O, 2, 0)
+            dv = O[3] - O[0]; wd = np.hypot(*dv); dv /= wd; ln = np.hypot(*(O[1] - O[0]))
+            if roof == 0 or rh < 2.3: pf = [(-.3, -.15), (wd / 2, rh), (wd + .3, -.15)]
+            else: w = min(1.25, wd * .2); pf = [(-.12, -.05), (w, rh * .74), (wd / 2, rh), (wd - w, rh * .74), (wd + .12, -.05)]
+            P = lambda p, d_, y: (p[0] + dv[0] * d_, top + y, p[1] + dv[1] * d_); s = 0
+            for (d0, h0), (d1, h1) in zip(pf[:-1], pf[1:]):
+                l = math.hypot(d1 - d0, h1 - h0); ps = [P(O[0], d0, h0), P(O[1], d0, h0), P(O[1], d1, h1), P(O[0], d1, h1)]; u4 = [(0, s), (ln, s), (ln, s + l), (0, s + l)]; s += l
+                tri([ps[0], ps[1], ps[2]], u4[:3], rr); tri([ps[0], ps[2], ps[3]], [u4[0], u4[2], u4[3]], rr)
+            for p in (O[0], O[1]):
+                for (d0, h0), (d1, h1) in zip(pf[1:-1], pf[2:]): tri([P(p, pf[0][0], pf[0][1]), P(p, d0, h0), P(p, d1, h1)], [(.02, n), (.03, n), (.04, n + .4)], uv2); I.extend(I[-3:][::-1])
+            if fine: lucarnes(O[0], O[1], -dv, (pf[1][1] - pf[0][1]) / (pf[1][0] - pf[0][0]), top, pf[1][1] + .2)
+            if fine and st in (0, 1, 2, 19):
+                for i, p in enumerate((O[0], O[1])):
+                    if rnd('m%d%.1f%.1f' % (i, *c)) < .7: u_ = (O[1] - O[0]) / ln * (.5 if i == 0 else -.5); post(p + u_ + dv * wd * .42, dv, .75, .3, top + rh - 1.3, top + rh + 1.2, K_(26))
+            return
+        ins = x['ext'] if kd == 'hip' else 2.2 if h > 8 else 1.6
+        up = rh or (3.0 if roof == 1 else 1.7); q = g.buffer(-ins, join_style='mitre')
+        if q.is_empty or q.area < 3:
+            from shapely import maximum_inscribed_circle as mic
+            z = mic(g, .3).length; f_ = .8 * z / ins; ins *= f_; up *= min(f_, 1); q = g.buffer(-ins, join_style='mitre')
+        if not q.is_empty and q.area > .5:
             ring = g.difference(q)
             for t in shapely.constrained_delaunay_triangles(ring).geoms:
                 cc = np.array(t.exterior.coords)[:3]; dd = shapely.distance(shapely.points(cc), g.boundary)
-                tri([(x, top + (up if d_ > .5 else 0), z) for (x, z), d_ in zip(cc, dd)], [(x, z) for x, z in cc], rr)
+                tri([(x_, top + (up if d_ > ins * .3 else 0), z) for (x_, z), d_ in zip(cc, dd)], [(x_, z) for x_, z in cc], rr)
             for t in shapely.constrained_delaunay_triangles(q).geoms:
-                cc = np.array(t.exterior.coords)[:3]; tri([(x, top + up, z) for x, z in cc], [(x, z) for x, z in cc], (12 + r * .9, 0))
+                cc = np.array(t.exterior.coords)[:3]; tri([(x_, top + up, z) for x_, z in cc], [(x_, z) for x_, z in cc], (12 + r * .9, 0))
+            if fine and not old:
+                for a, q_, L, o, cut, bay in front:
+                    if L > 5: lucarnes(a, q_, o, up / ins, top, up)
+                if st in (1, 2, 19) and g.area > 120:
+                    for i, (a, q_, L, *_z) in enumerate(front[:3]): p = np.array(a) + (np.array(q_) - a) * .03 - _z[0] * (ins + .8); post(p, _z[0], .8, .3, top + up - 1.2, top + up + 1.2, K_(26)) if shapely.contains_xy(g, *p) else None
             return
     for t in shapely.constrained_delaunay_triangles(g).geoms:
-        cc = np.array(t.exterior.coords)[:3]; tri([(x, top, z) for x, z in cc], [(x, z) for x, z in cc], rr if not rk else (12 + r * .9, 0))
+        cc = np.array(t.exterior.coords)[:3]; tri([(x_, top, z) for x_, z in cc], [(x_, z) for x_, z in cc], rr if not rk else (12 + r * .9, 0))
 
 def facade(V, I):
     """Façade occidentale de la cathédrale : trois portails à voussures, grande rose, galerie des rois."""
@@ -330,7 +456,9 @@ def tile(k):
     if f_ and G['front']:
         g = sub(shapely.intersection(shapely.intersection(flat(q('front')).buffer(r_, quad_segs=2), flat(f_).buffer(r_, quad_segs=2)), bx), taken)
         if not g.is_empty: L.append((SW, g)); taken = taken.union(g)
-    L.append((UR, bx.difference(taken)))
+    ur = bx.difference(taken); bits = [w for w in polys(ur) if w.area < 120 and w.buffer(-2.2).is_empty or w.area < 25] if G['front'] else []
+    if bits and len(G['front'][0].query(bx, 'intersects')): L.append((SW, flat(bits))); ur = ur.difference(flat(bits))      # miettes entre deux trottoirs
+    L.append((UR, ur))
     P, C, I = [], [], []
     ras = np.full((400, 400), UR, np.uint8); rx, rz = np.meshgrid(x0 + .25 + np.arange(400) * .5, z0 + .25 + np.arange(400) * .5)
     lowp = []
@@ -379,6 +507,9 @@ def tile(k):
         if b[1] == 18: gate(b[0], V, J, W); continue
         mesh(b, rd, V, J, W)
         if b[1] == 14: facade(V, J)
+    for MV, MI, MW in G['mon'].get(k, []):
+        n0 = len(V[0]); J += [i + n0 for i in MI]; W += MW
+        for a, b in zip(V, MV): a.extend(b)
     for ring, hh in G['fence'].get(k, []):
         for a, b in zip(ring[:-1], ring[1:]):
             y = [float(hgt(*a)), float(hgt(*b))]; st_ = 7 if hh < 1.3 else 9 if hh < 1.5 else 8; Lf = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -416,25 +547,22 @@ def main():
         g = geo(x['geometry']); c, s = x['class'], x['subtype']
         area = g.geom_type in ('Polygon', 'MultiPolygon')
         if s in ('river', 'canal', 'stream', 'water', 'pond', 'reservoir', 'human_made') and area: lay['water'].append(shapely.make_valid(g))
-        elif c == 'tree':
-            if free(g, .3): pt(5, g.x, g.y, 7.5 + rnd(x['id']) * 6)
-        elif c == 'tree_row':
-            for g in getattr(g, 'geoms', [g]):
-                if g.geom_type == 'LineString':
-                    for d in np.arange(3, g.length, 8.5): p = g.interpolate(d); pt(5, p.x, p.y, 8 + rnd(x['id'] + str(d)) * 4) if free(p, .4) else None
         elif area:
             g = shapely.make_valid(g)
             if c in ('grass', 'park', 'garden', 'flowerbed', 'village_green', 'cemetery', 'allotments', 'recreation_ground', 'wood', 'forest', 'scrub', 'grassland', 'greenfield', 'meadow', 'shrubbery', 'heath', 'golf_course', 'playground', 'wetland'): lay['grass'].append(g)
             elif c in ('farmland', 'vineyard', 'orchard'): lay['farm'].append(g)
             elif c in ('pedestrian', 'plaza', 'schoolyard'): lay['plaza'].append(g)
             elif c in ('pitch', 'track'): lay['pitch'].append(g)
-            n = {'wood': 90, 'forest': 90, 'park': 420, 'cemetery': 700, 'scrub': 160, 'garden': 900, 'village_green': 420}.get(c)
-            if n:
-                x0, z0, x1, z1 = g.bounds; R = np.random.default_rng(zlib.crc32(x['id'].encode()))
-                m = min(int((x1 - x0) * (z1 - z0) / n), 4000)
-                q = R.uniform((x0, z0), (x1, z1), (m, 2))
-                for p in q[shapely.contains_xy(g, q[:, 0], q[:, 1])]:
-                    if free(Point(p), 2.0): pt(5, *p, 6.5 + R.random() * 8 if c != 'garden' else 4 + R.random() * 3)
+    # arbres relevés au laser, un par un ; le tronc est écarté de la chaussée quand seule la cime la surplombe
+    nt = 0
+    for x, z, h in np.load(f'{D}/ign/arbres.npy'):
+        p = Point(x, z)
+        if not free(p, .45):
+            q = [c for r_ in (1.2, 2.4, 3.4) for a in np.arange(0, 6.28, .79) for c in [Point(x + r_ * math.cos(a), z + r_ * math.sin(a))] if free(c, .45)][:1]
+            if not q: continue
+            p = q[0]
+        pt(5, p.x, p.y, float(h)); nt += 1
+    print('arbres', nt)
     deg = {}
     for e in edges:
         if e[8] != 'service':
@@ -547,12 +675,12 @@ def main():
                 r = shapely.get_coordinates(r.segmentize(40))
                 for p, q in zip(r[:-1], r[1:]): band(p, q, .07, ST, KERB + .13 if c != 'tram' else KERB + .01)
     shops = [geo(p['geometry']) for p in load('place') if (p['confidence'] or 0) > .5 and any(k in str(p.get('taxonomy') or p.get('basic_category')) for k in ('store', 'shop', 'restaurant', 'bakery', 'bank', 'cafe', 'bar', 'pharmacy', 'salon', 'market', 'boutique'))]
-    DB = dress(B, shops, None, None); print('commerces', sum(b[4] for b in DB), 'voitures', ncar)
+    DB = dress(B, shops); print('commerces', sum(b[4] for b in DB), 'voitures', ncar)
     bld, far, skip = {}, [], 0
     carb = [c.buffer(.35) for c in car]
     for b in DB:
         g = b[0]
-        if b[1] != 5 or b[9] != 2:
+        if 'old' not in b[11]:
             hit = cartree.query(g, 'intersects')
             if len(hit): g = g.difference(shapely.union_all([carb[i] for i in hit]))
         i = dt.query_nearest(g.centroid, max_distance=40) if not g.is_empty else []
@@ -561,17 +689,24 @@ def main():
             k = key(g.centroid.coords[0])
             if ok(k): bld.setdefault(k, []).append(((shapely.orient_polygons(g),) + b[1:], lines[drv[i[0]]] if len(i) else None))
             if b[3] > 13.5: far.append((g,) + b[1:])
+    mon = {}
+    for n, c, MV, MI in Mo.build(hgt, MW := []): mon[key(c)] = mon.get(key(c), []) + [(MV, MI, MW[:])]; MW.clear(); print('monument', n, len(MV[0]))
     # silhouettes lointaines : une boîte par grand bâtiment
     V, J, CC = ([], [], []), [], []
     for b in far:
         o = obb(b[0]); c = o.mean(0); s = math.sqrt(min(b[0].area / max(Polygon(o).area, 1), 1)); o = c + (o - c) * s
-        n0 = len(V[0]); mesh((Polygon(o), b[1], b[2], b[3], 0, b[5], b[6], b[7], b[8], b[9]), None, V, J, [])
+        n0 = len(V[0]); mesh((Polygon(o), b[1], b[2], b[3] if 'old' in b[11] else b[3] + b[6] * .5, 0, 0, 0, b[7], b[8], b[9], b[10], {'c': b[11]['c']}), None, V, J, [], False)
         CC += [tuple(c)] * (len(V[0]) - n0)
+    for v in mon.values():
+        for MV, MI, _ in v:
+            if len(MV[0]) < 1500: continue
+            n0 = len(V[0]); J += [i + n0 for i in MI]; c = tuple(np.mean(MV[0], 0)[[0, 2]]); CC += [c] * len(MV[0])
+            for a, b in zip(V, MV): a.extend(b)
     print('lointains', len(far), len(V[0]), 'chutes', skip)
     lay = {k: [q for q in v if not q.is_empty] for k, v in lay.items()}
     for k, v in lay.items(): G[k] = (STRtree(v), v)
     v = [w for w, e in ((l.buffer(e[5] / 2, quad_segs=2), e) for l, e in zip(lines, edges)) if WALK[e[8]]]; G['front'] = (STRtree(v), v)
-    G.update(bld=bld, pts=pts, paint=paint, fence=fence)
+    G.update(mon=mon, bld=bld, pts=pts, paint=paint, fence=fence)
     # monuments et destinations
     want = {'Cathédrale Notre-Dame': None, 'Basilique Saint-Remi': None, 'Porte de Mars': None, 'Gare de Reims': 'Gare de Reims', 'Hôtel de Ville de Reims': 'Hôtel de ville', 'Halles du Boulingrin': None, 'Opéra de Reims': None, 'Palais du Tau': None, 'Reims Arena': None}
     dest = []
@@ -586,6 +721,11 @@ def main():
     blobs, idx = [], {}
     def put(n, raw, z=None):
         z = z or zstandard.ZstdCompressor(level=19).compress(raw); idx[n] = [sum(map(len, blobs)), len(z), len(raw)]; blobs.append(z)
+    # végétation au sol ; loin de tout bâtiment, un sol nu est un champ labouré (valeur 20), pas une cour
+    vt = np.load(f'{D}/ign/vert.npy').astype(np.float32); vt = vt.reshape(2200, len(vt) // 2200, 2200, -1).mean((1, 3)).astype(np.uint8); occ = np.ones(vt.shape, bool)
+    for b in B:
+        q = ((np.array(b[0].exterior.coords) + 4400) / 4).astype(int); q = q[((q >= 0) & (q < len(vt))).all(1)]; occ[q[:, 1], q[:, 0]] = False
+    ch = (vt < 138) & (distance_transform_edt(occ) > 17); vt = np.maximum(vt, 100); vt[ch] = 20; put('vert', vt.tobytes())
     put('relief', H.astype('<f4').tobytes())
     q2 = lambda a: np.round(np.array(a, float).reshape(-1, 2) * 256).astype(float) / 256
     put('loin_v', (np.round(np.array(V[0]) * 16) / 16).astype('<f4').tobytes()); put('loin_uv', q2(V[1]).astype('<f4').tobytes()); put('loin_uv2', q2(V[2]).astype('<f4').tobytes()); put('loin_i', np.array(J, '<i4').tobytes()); put('loin_c', np.array(CC, '<f4').tobytes())
@@ -604,7 +744,7 @@ def main():
     with Pool(4) as p:
         for k, n, z, st in p.imap_unordered(tile, [(i, j) for i in range(NX) for j in range(NZ)], 4): put('%d_%d' % k, b'\0' * n, z); tot += st
     print('sommets sol, murs, objets', tot)
-    head = json.dumps({'idx': idx, 'names': names, 'dest': dest, 'nx': NX, 'nz': NZ, 't': T, 'x0': X0, 'z0': Z0, 'rx': RX, 'rx0': RX0, 'rs': RS, 'cs': cs, 'base': BASE, 'classes': list(WID), 'sources': '© contributeurs OpenStreetMap (ODbL), Overture Maps 2026-12-16.0, Microsoft ML Buildings (ODbL), relief SRTM'}, ensure_ascii=False).encode()
+    head = json.dumps({'idx': idx, 'names': names, 'dest': dest, 'nx': NX, 'nz': NZ, 't': T, 'x0': X0, 'z0': Z0, 'rx': RX, 'rx0': RX0, 'rs': RS, 'cs': cs, 'base': BASE, 'classes': list(WID), 'sources': '© contributeurs OpenStreetMap (ODbL), Overture Maps 2026-12-16.0, Microsoft ML Buildings (ODbL) ; IGN LiDAR HD, BD ORTHO, BD TOPO et CSTB BDNB (Licence Ouverte 2.0)'}, ensure_ascii=False).encode()
     with open('assets/reims/ville.bin', 'wb') as f: f.write(b'VIL1' + struct.pack('<i', len(head)) + head); [f.write(b) for b in blobs]
     print('Mo', round((len(head) + sum(map(len, blobs))) / 1e6, 1))
 import shapely.ops

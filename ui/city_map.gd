@@ -61,7 +61,7 @@ func _ready() -> void:
 	add_child(UI.place(z, [1, 1, 1, 1], [-UI.MARGIN - 62, -150, -UI.MARGIN, -34]))
 	z.add_child(UI.button("+", func(): _zoom(1.6, size * 0.5), false, 54))
 	z.add_child(UI.button("−", func(): _zoom(0.625, size * 0.5), false, 54))
-	var c := UI.label("© contributeurs OpenStreetMap (ODbL), Overture Maps", 15, UI.DIM)
+	var c := UI.label("© contributeurs OpenStreetMap (ODbL), Overture Maps, IGN, CSTB", 15, UI.DIM)
 	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(UI.place(c, [1, 1, 1, 1], [-460, -26, -UI.MARGIN, -6]))
 	_lay()

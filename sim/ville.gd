@@ -74,6 +74,12 @@ static func plan(p: Vector2) -> Vector2: return Vector2(-p.x, p.y)
 
 func relief() -> void: Relief.use(blob("relief").to_float32_array(), int(head.rx), head.rx0, head.rs)
 
+## Végétation au sol (un octet par carré de 4 m), lue sur la photo aérienne infrarouge de l'IGN.
+func green() -> ImageTexture:
+	var b := blob("vert")
+	var n := int(sqrt(float(b.size())))
+	return ImageTexture.create_from_image(Image.create_from_data(n, n, false, Image.FORMAT_L8, b))
+
 ## Couleur d'un feu : 0 vert, 1 orange, 2 rouge.
 func light(i: int, t: float) -> int:
 	var c := light_at[i]

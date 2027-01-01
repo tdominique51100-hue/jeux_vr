@@ -33,12 +33,15 @@ func build() -> void:
 	d.world.add_child(city)
 	city.setup(d.pc.sc.when if d.pc else "jour")
 	v = city.v
+	if d.pc:
+		for n in d.world.get_children():
+			if n is WorldEnvironment: _plain(n.environment, d.pc.sc.when)
 	if d.pc == null:
 		for n in d.world.get_children():
 			if n is WorldEnvironment:
 				n.environment.fog_enabled = true
-				n.environment.fog_density = 0.0008
-				n.environment.fog_light_color = Color(0.62, 0.70, 0.80)
+				n.environment.fog_density = 0.0005
+				n.environment.fog_light_color = Color(0.47, 0.57, 0.70)
 				n.environment.fog_sky_affect = 0.0
 				n.environment.fog_aerial_perspective = 0.5
 				n.environment.background_energy_multiplier = 1.35
@@ -46,6 +49,24 @@ func build() -> void:
 		snd = AudioStreamPlayer.new()
 		snd.stream = Snd.crash()
 		add_child(snd)
+
+## Les ciels photographiés montrent les collines de leur pays : en Champagne, l'horizon de la photo est relevé pour ne garder que le ciel.
+static func _plain(e: Environment, when: String) -> void:
+	var old := e.sky.sky_material as PanoramaSkyMaterial
+	var sh := Shader.new()
+	sh.code = """shader_type sky;
+uniform sampler2D pano : filter_linear, source_color, hint_default_black;
+uniform float lift = 0.1; uniform float energy = 1.0;
+void sky() {
+	float el = asin(clamp(EYEDIR.y, -1.0, 1.0)) / PI; el = el > 0.0 ? lift + el * (1.0 - 2.0 * lift) : max(lift + el, -0.5);
+	COLOR = texture(pano, vec2(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5, 0.5 - el)).rgb * energy;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("pano", old.panorama)
+	m.set_shader_parameter("lift", {"jour": 0.05, "soir": 0.05, "pluie": 0.0, "nuit": 0.13}[when])
+	m.set_shader_parameter("energy", old.energy_multiplier)
+	e.sky.sky_material = m
 
 func ready_car() -> void:
 	var s: Vector3 = Game.build.car().size
@@ -401,7 +422,7 @@ func hud() -> void:
 	sign_.add_theme_stylebox_override("normal", b)
 	sign_.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	d.add_child(UI.place(sign_, [1, 0, 1, 0], [-UI.MARGIN - 268, 14, -UI.MARGIN - 210, 72]))
-	var cr := UI.label("© contributeurs OpenStreetMap", 14, Color(1, 1, 1, 0.75))
+	var cr := UI.label("© contributeurs OpenStreetMap, IGN", 14, Color(1, 1, 1, 0.75))
 	cr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	cr.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
 	cr.add_theme_constant_override("outline_size", 4)

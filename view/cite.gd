@@ -37,6 +37,7 @@ func setup(w: String) -> void:
 	_sol.set_shader_parameter("asphalt", load(base + "asphalt_track_col.jpg"))
 	_sol.set_shader_parameter("asphalt_n", load(base + "asphalt_track_nor.jpg"))
 	_sol.set_shader_parameter("grass", load(base + ("leafy_grass_col.jpg" if hd else "grass_ground_col.jpg")))
+	_sol.set_shader_parameter("vert", v.green())
 	if hd: _sol.set_shader_parameter("herbe", Vector3(0.50, 0.50, 0.44))
 	_mur = ShaderMaterial.new()
 	_mur.shader = load("res://view/ville_murs.gdshader")

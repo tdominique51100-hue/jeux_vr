@@ -1,4 +1,4 @@
-MÉCANO SIMULATEUR 2.7, ÉDITION PC
+MÉCANO SIMULATEUR 2.8, ÉDITION PC
 
 Décompresser MecanoSimulateur-1.zip et MecanoSimulateur-2.zip au même endroit,
 (ou MecanoSimulateur-Windows.zip, qui contient tout), puis lancer MecanoSimulateur.exe.
@@ -28,8 +28,9 @@ CONDUITE     Z/S gaz et frein, Q/D direction, Espace frein à main
              Aire d'essais : 1, 2, 3 mur à 50, 80 ou 120 km/h, 4 poteau, 5 face-à-face,
              6 tonneau, 7 tremplin, 8 chute de 12 m, 9 presse hydraulique.
              Accélérer ou freiner rend la main.
-REIMS        Menu, Rouler dans Reims : la vraie ville, d'après OpenStreetMap.
+REIMS        Menu, Rouler dans Reims : la vraie ville, d'après OpenStreetMap et l'IGN.
              M plan et itinéraires (ou clic sur le petit plan), R remettre sur la route.
-             Données © contributeurs OpenStreetMap, licence ODbL.
+             Données © contributeurs OpenStreetMap, licence ODbL,
+             IGN (LiDAR HD, BD TOPO, BD ORTHO) et CSTB (BDNB), Licence Ouverte 2.0.
 PARTOUT      F11 plein écran, F12 mode photo (image à la taille de l'écran, 4K ou 8K)
 Une manette Xbox ou PlayStation fonctionne aussi.

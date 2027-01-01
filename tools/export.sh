@@ -1,6 +1,6 @@
 #!/bin/sh
 # Exporte le jeu : sh tools/export.sh pc | 4k | android
-# Android se construit dans une copie sans assets/pc, car ses textures demandent un autre format de compression.
+# Android se construit dans une copie sans assets/pc (sauf les arbres), car ses textures demandent un autre format de compression.
 set -e
 cd "$(dirname "$0")/.."
 R=$(pwd)
@@ -43,10 +43,13 @@ android)
   mkdir -p build "$T/assets"
   cp -r project.godot export_presets.cfg icon.png* data sim ui view "$T/"
   for f in assets/*; do [ "$f" = assets/pc ] || cp -r "$f" "$T/assets/"; done
+  # seule exception : les arbres de la ville, communs aux deux versions
+  mkdir -p "$T/assets/pc/models"; cp -r assets/pc/models/bois "$T/assets/pc/models/"
   # l'éditeur retire les valeurs par défaut de project.godot : la ligne est ajoutée, pas remplacée
   sed -i '/import_etc2_astc/d; s/^\[rendering\]$/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true/' "$T/project.godot"
   godot --headless --path "$T" --import
   godot --headless --path "$T" --export-release Android "$R/build/mecano-simulateur.apk"
-  rm -r "$T" ;;
+  rm -r "$T"
+  for f in assets/pc/models/bois/*.png assets/reims/*.jpg; do unzip -l build/mecano-simulateur.apk "assets/$f.import" > /dev/null || { echo "absent de l'APK : $f"; exit 1; }; done ;;
 *) echo "usage : sh tools/export.sh pc|4k|android"; exit 1 ;;
 esac

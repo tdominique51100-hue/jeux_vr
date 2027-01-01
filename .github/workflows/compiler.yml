@@ -17,7 +17,7 @@ env:
 jobs:
   jeu:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Outils
@@ -31,8 +31,9 @@ jobs:
           cd native
           scons -j4 platform=linux target=template_release lto=full optimize=speed GODOT_CPP=../../godot-cpp
           scons -j4 platform=windows use_mingw=yes target=template_release lto=full optimize=speed GODOT_CPP=../../godot-cpp
+      # avec un écran virtuel, les textures sont compressées par shader : quelques minutes au lieu d'une heure
       - name: Import des ressources
-        run: godot --headless --path . --import
+        run: xvfb-run -a godot --path . --audio-driver Dummy --import
       - name: Essais du moteur, des réglages et de la conduite
         run: sh tests/run.sh moteur reglages souple conduite pc
       - name: Export

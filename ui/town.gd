@@ -3,6 +3,7 @@ extends Node
 ## Conduite dans Reims : obstacles, trottoirs, nom des rues, plan, itinéraire et lieux à visiter.
 var d: Control                ## écran de conduite
 var city: Cite
+var perron: Perron             ## portes des logements, édition PC
 var v: Ville
 var half := Vector2(2.0, 0.85)
 var mini_: Control
@@ -34,6 +35,13 @@ func build() -> void:
 	d.world.add_child(city)
 	city.setup(d.pc.sc.when if d.pc else "jour")
 	v = city.v
+	if d.pc:
+		perron = Perron.new()
+		d.world.add_child(perron)
+		perron.setup(d.pc.sc.when)
+		# la voiture qu'on conduit n'est plus au garage
+		var e: Dictionary = Game.mine((d.get_meta("args", {}) as Dictionary).get("gar", ""))
+		if not e.is_empty(): e.lieu = ""
 	for n in d.world.get_children():
 		if n is WorldEnvironment: _plain(n.environment, d.pc.sc.when if d.pc else "tel")
 	if d.pc and d.pc.sc.when == "jour":       # rues étroites : un soleil franc et des ombres qui se lisent
@@ -75,6 +83,16 @@ func _ciel(when: String) -> void:
 		if n is WorldEnvironment: e = n.environment
 		if n is DirectionalLight3D and l == null: l = n
 	var m := e.sky.sky_material as ShaderMaterial
+	if when == "pluie":       # ciel bas et gris, pas laiteux : la rue mouillée s'assombrit
+		m.set_shader_parameter("energy", 0.50)
+		m.set_shader_parameter("bounce", Vector3(0.13, 0.135, 0.14))
+		e.fog_density = 0.0016
+		e.fog_light_color = Color(0.33, 0.36, 0.40)
+		e.ambient_light_energy = 1.25
+	if when == "nuit":
+		m.set_shader_parameter("ville", 1.0)
+		m.set_shader_parameter("bounce", Vector3(0.030, 0.022, 0.014))
+		e.tonemap_exposure = 1.25
 	if CIEL.has(when):
 		var c: Array = CIEL[when]
 		l.rotation_degrees = Vector3(-c[1], c[4], 0)
@@ -84,8 +102,13 @@ func _ciel(when: String) -> void:
 		m.set_shader_parameter("energy", c[3])
 		m.set_shader_parameter("turn", c[2] - (atan2(s.x, -s.z) / TAU + 0.5))
 		m.set_shader_parameter("haze", Vector4.ZERO)
-		m.set_shader_parameter("fill", 1.0 if when == "jour" else 0.5)
+		m.set_shader_parameter("fill", 1.0 if when == "jour" else 0.0)
 		if when == "jour": m.set_shader_parameter("bounce", Vector3(0.64, 0.59, 0.52))
+		else:       # couchant : l'ombre reste sombre et bleutée, le soleil rasant fait le reste
+			m.set_shader_parameter("bounce", Vector3(0.20, 0.13, 0.085))
+			e.ambient_light_energy = 0.62
+			e.tonemap_exposure = 1.0
+			l.light_energy = 3.2
 	city._mur.set_shader_parameter("soleil", l.transform.basis.z)
 	if city.nef: city.nef.pierre.set_shader_parameter("soleil", l.transform.basis.z)
 	l.light_angular_distance = 0.53 if Gfx.level > 2 else 0.0        # pénombre calculée au réglage maximal ; ailleurs un bord adouci, sans grain
@@ -95,7 +118,7 @@ func _ciel(when: String) -> void:
 	l.shadow_normal_bias = 1.2
 	if Gfx.level > 1:
 		e.volumetric_fog_enabled = true
-		e.volumetric_fog_density = {"jour": 0.0012, "soir": 0.0055, "pluie": 0.010, "nuit": 0.0060}[when]
+		e.volumetric_fog_density = {"jour": 0.0012, "soir": 0.0020, "pluie": 0.0030, "nuit": 0.0060}[when]
 		e.volumetric_fog_albedo = Color(0.95, 0.96, 1.0)
 		e.volumetric_fog_anisotropy = 0.55
 		e.volumetric_fog_length = 180.0
@@ -116,7 +139,7 @@ static func _plain(e: Environment, when: String) -> void:
 	sh.code = """shader_type sky;
 uniform sampler2D pano : filter_linear, source_color, hint_default_black;
 uniform float lift = 0.1; uniform float turn = 0.0; uniform float energy = 1.0;
-uniform vec3 bounce = vec3(0.3); uniform vec4 haze = vec4(0.0); uniform float fill = 0.0;
+uniform vec3 bounce = vec3(0.3); uniform vec4 haze = vec4(0.0); uniform float fill = 0.0; uniform float ville = 0.0;
 void sky() {
 	float el = asin(clamp(EYEDIR.y, -1.0, 1.0)) / PI; el = el > 0.0 ? lift + el * (1.0 - 2.0 * lift) : max(lift + el, -0.5);
 	vec3 c = texture(pano, vec2(fract(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5 + turn), 0.5 - el)).rgb * energy;
@@ -124,6 +147,7 @@ void sky() {
 	c = mix(c, haze.rgb * max(1.0, dot(c, vec3(0.3))), haze.a * (0.55 + 0.45 * exp(-max(EYEDIR.y, 0.0) * 5.0)));
 	if (AT_CUBEMAP_PASS) c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.20, 1.25, 1.36), 0.45 * haze.a / 0.6);     // à l'ombre, la rue n'est pas bleu nuit
 	if (AT_CUBEMAP_PASS) c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.03, 1.02, 1.0), 0.5 * min(fill, 1.0)) * (1.0 + 0.55 * fill);      // l'œil s'habitue à l'ombre : moins bleue, plus claire
+	if (ville > 0.0) { float g = dot(c, vec3(0.333)); c = (c * smoothstep(0.02, 0.35, g) * 0.20 + vec3(0.0016, 0.0026, 0.0062)) + vec3(0.040, 0.024, 0.012) * exp(-max(EYEDIR.y, 0.0) * 5.0); }      // au-dessus d'une ville : peu d'étoiles, halo orangé à l'horizon
 	COLOR = AT_CUBEMAP_PASS ? mix(c, bounce, smoothstep(0.02, -0.10, EYEDIR.y)) : c;
 }"""
 	var m := ShaderMaterial.new()
@@ -144,6 +168,8 @@ func ready_car() -> void:
 
 ## Départ : rue Libergier, face à la cathédrale.
 func start() -> Array:
+	var h: String = (d.get_meta("args", {}) as Dictionary).get("chez", "")
+	if h != "": return before(h)
 	var best := -1
 	var bd := INF
 	for e in v.edges():
@@ -155,6 +181,11 @@ func start() -> Array:
 	var a := v.along(best, v.len_[best] * 0.5, 1)
 	if v.along(best, 0.0)[0].length() < v.along(best, v.len_[best])[0].length(): a = v.along(best, v.len_[best] * 0.5, -1)
 	return _lane(best, a)
+
+## Chaussée devant un logement, dans le sens de la marche.
+func before(id: String) -> Array:
+	var n := v.nearest(Perron.gate(id) + Foyer.LIEUX[id].n * 5.0, v.drivable, 60.0)
+	return _lane(n.e, v.along(n.e, clampf(n.s, 4.0, v.len_[n.e] - 4.0), 1))
 
 func _lane(e: int, a: Array) -> Array:
 	var p: Vector2 = a[0] + Cite._side(v, e, a[1])
@@ -379,6 +410,7 @@ func drive(dt: float) -> void:
 	Relief.moi = here_y + 0.3
 	city.walker = false
 	city.tick(dt, q, s.yaw, maxf(s.vx, 0.0), here_y)
+	if d.foot: d.foot.at_home(q, here_y, true)
 	_t -= dt
 	if _t <= 0.0:
 		_t = 0.2
@@ -543,8 +575,20 @@ func _draw_mini() -> void:
 	for x in v.head.dest:
 		var p := (Vector2(x[1], x[2]) - q) * k + c
 		if Rect2(Vector2.ZERO, mini_.size).has_point(p): mini_.draw_circle(p, 4.5, UI.OK if Game.data.lieux.has(x[0]) else UI.WARN)
+	if perron:
+		for id: String in Foyer.LIEUX:
+			var p: Vector2 = (Foyer.LIEUX[id].q - q) * k + c
+			if Rect2(Vector2.ZERO, mini_.size).grow(-7).has_point(p): maison(mini_, p, 7.0, UI.ACC if Foyer.owned(id) else Color(0.75, 0.85, 1.0))
 	_arrow(mini_, c, s.yaw, 9.0)
 	mini_.draw_rect(Rect2(Vector2.ONE, mini_.size - Vector2.ONE * 2), Color(1, 1, 1, 0.25), false, 2.0)
+
+## Petite maison du plan : orange chez soi, bleutée à vendre.
+static func maison(on: Control, p: Vector2, r: float, c: Color) -> void:
+	var o := PackedVector2Array()
+	for x in [Vector2(-1.15, 0), Vector2(0, -1.1), Vector2(1.15, 0), Vector2(0.8, 0), Vector2(0.8, 0.95), Vector2(-0.8, 0.95), Vector2(-0.8, 0)]: o.append(p + x * r)
+	on.draw_colored_polygon(o, c)
+	o.append(o[0])
+	on.draw_polyline(o, Color(0.02, 0.03, 0.05), 1.5, true)
 
 static func _arrow(on: Control, c: Vector2, yaw: float, r: float) -> void:
 	var f := Ville.plan(Vector2.from_angle(yaw))

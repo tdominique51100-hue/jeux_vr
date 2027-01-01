@@ -33,6 +33,8 @@ var rims := ""            ## couleur des jantes ; vide : d'origine
 var gear_k: Array = []    ## correction de chaque rapport ; vide : étagement de la boîte
 var wing := 0.0           ## appui aérodynamique 0 à 1
 var tune := Tuning.defaults()
+var look := Style.look()       ## apparence
+var setup := Style.setup()     ## géométrie, suspension et freinage réglés
 
 const KEYS := ["car_id", "engine_id", "gearbox", "tyres", "cooler", "drive", "diet", "final_k", "wing", "paint", "brakes", "susp", "rims", "gear_k"]
 
@@ -40,6 +42,8 @@ func to_dict() -> Dictionary:
 	var d := {"tune": tune.duplicate(true)}
 	for k in KEYS: d[k] = get(k)
 	d.gear_k = gear_k.duplicate()
+	d.look = look.duplicate()
+	d.setup = setup.duplicate()
 	return d
 
 ## Tolère une sauvegarde incomplète ou abîmée.
@@ -54,6 +58,8 @@ static func from_dict(d: Dictionary) -> Build:
 	if b.gear_k.size() != b.gears_base().size() or not b.gear_k.all(func(x): return x is float or x is int): b.gear_k = []
 	b.gear_k = b.gear_k.map(func(x): return clampf(x, 0.75, 1.3))
 	b.tune = Tuning.clean(d.get("tune"))
+	b.look = Style.clean_look(d.get("look"))
+	b.setup = Style.clean_setup(d.get("setup"))
 	return b
 
 func car() -> Dictionary: return CarDB.C[car_id]
@@ -92,7 +98,7 @@ func mass() -> float:
 	var shell: float = c.mass - stock().mass
 	if stock().is_ev() and not spec().is_ev(): shell -= 540.0
 	shell *= 1.0 - (DIETS[diet][1] as float)
-	return shell + engine_mass() + fit_mass() + (GEARBOXES[gearbox][3] as float) + (COOLERS[cooler][3] as float) + (DRIVES[drive][2] as float) + 75.0
+	return shell - (Style.RIMS[look.rim][2] as float) * 4.0 + engine_mass() + fit_mass() + (GEARBOXES[gearbox][3] as float) + (COOLERS[cooler][3] as float) + (DRIVES[drive][2] as float) + 75.0
 
 ## Part du poids sur l'avant.
 func front_share() -> float:
@@ -126,7 +132,9 @@ func gear_speeds() -> Array:
 	var n := (spec().redline + maxf(tune.rev, 0.0)) * TAU / 60.0
 	return gears().map(func(x): return n / (x * f) * car().wheel * 3.6)
 
-func ride() -> float: return SUSP[susp][2]
+func ride() -> float: return (SUSP[susp][2] as float) + (setup.ride_f + setup.ride_r) * 0.0005
+## Assiette réglée, en radians : positive quand le nez plonge.
+func rake() -> float: return atan((setup.ride_r - setup.ride_f) * 0.001 / (car().wb as float))
 
 func gears_base() -> Array:
 	if spec().is_ev(): return [1.0]
@@ -203,7 +211,7 @@ func cost(with_car := true) -> int:
 	c += fit_cost() + tune_cost()
 	c += (GEARBOXES[gearbox][2] as int) + (TYRES[tyres][2] as int) + (COOLERS[cooler][2] as int) + (DRIVES[drive][1] as int) + (DIETS[diet][2] as int)
 	c += (BRAKES[brakes][3] as int) + (SUSP[susp][3] as int) + (400 if rims != "" else 0) + (600 if not gear_k.is_empty() else 0)
-	return c + int(wing * 900.0)
+	return c + int(wing * 900.0) + Style.cost(look, setup)
 
 ## Avertissements lisibles pour le joueur.
 func warnings() -> Array[String]:

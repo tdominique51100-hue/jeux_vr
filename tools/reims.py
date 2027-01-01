@@ -601,7 +601,7 @@ def tile(k):
         _, f_, n_ = np.unique(K_, axis=0, return_index=True, return_counts=True)
         for a, b in e_[m_[f_[n_ == 1]]]:
             if C[a][0] == WA: continue
-            s = len(P); u_, v_ = P[a], P[b]; P.extend([u_, v_, (v_[0], v_[1] - .08, v_[2]), (u_[0], u_[1] - .08, u_[2])]); C.extend([C[a], C[b], C[b], C[a]]); I.extend((s, s + 1, s + 2, s, s + 2, s + 3, s, s + 2, s + 1, s, s + 3, s + 2))
+            s = len(P); u_, v_ = P[a], P[b]; P.extend([u_, v_, (v_[0], v_[1] - .08, v_[2]), (u_[0], u_[1] - .08, u_[2])]); C.extend([(C[i_][0], C[i_][1] + 4) for i_ in (a, b, b, a)]); I.extend((s, s + 1, s + 2, s, s + 2, s + 3, s, s + 2, s + 1, s, s + 3, s + 2))
     # peinture : bandes, pointues pour les flèches
     for a, b, wd, c, y, hp in G['paint'].get(k, []):
         d = np.array(b) - a; L_ = math.hypot(*d); n = np.array([-d[1], d[0]]) / max(L_, .01) / 2; n0, n1 = (n * wd[0], n * wd[1]) if isinstance(wd, tuple) else (n * wd, n * wd)

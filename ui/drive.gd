@@ -691,5 +691,6 @@ func _unhandled_input(e: InputEvent) -> void:
 func back() -> void:
 	if foot and foot.menu: foot._close(); return
 	if town and town.big: town.close_map(); return
+	load("res://ui/garage.gd").slot = (get_meta("args", {}) as Dictionary).get("gar", "")
 	if (get_meta("args", {}) as Dictionary).get("own", "") != "": Game.go("market", {"tab": "Mon parc"})
 	else: Game.go("garage" if not Game.walking or not Gfx.on else "atelier")

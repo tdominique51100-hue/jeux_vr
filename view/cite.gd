@@ -41,6 +41,7 @@ func setup(w: String) -> void:
 	when = w
 	reach = [420.0, 420.0, 520.0][clampi(int(Game.data.quality), 0, 2)] if not Gfx.on else [500.0, 700.0, 900.0, 1200.0][Gfx.level]
 	v.relief()
+	Relief.tenant = get_instance_id()
 	var hd := Gfx.on
 	_sol = ShaderMaterial.new()
 	_sol.shader = load("res://view/ville_sol_pc.gdshader" if hd else "res://view/ville_sol.gdshader")
@@ -183,6 +184,8 @@ func stream(q: Vector2) -> void:
 func _exit_tree() -> void:
 	for k in jobs: WorkerThreadPool.wait_for_task_completion(jobs[k].task)
 	jobs.clear()
+	# la ville qui s'ouvre peut précéder la fermeture de celle-ci : ne lui retirer ni son relief ni ses données
+	if Relief.tenant != get_instance_id(): return
 	Relief.off()
 	Ville.drop()
 

@@ -14,6 +14,7 @@ func run(tt) -> void:
 	if t.mine(0): judge("Opéra de Reims", await pilot("Opéra de Reims"), " (souple)")
 	if t.mine(1): judge("Place Drouet-d’Erlon", await pilot("Place Drouet-d’Erlon"), " (souple)")
 	if t.mine(3): await stay(d.town)
+	if t.mine(1): await logis()
 	if t.mine(2):
 		d.restart()
 		d.town.city.quiet = true
@@ -181,3 +182,58 @@ func over() -> void:
 		for i in 20: d.town.drive(DT); d.pc.collide(DT)
 		if absf(d.sim.y - Relief.h(d.sim.pos)) < 1.2: low += 1
 	t.ok(n == 4 and ok == n and low == n, "voiture souple : %d ponts, %d tenus dessus, %d dessous" % [n, ok, low])
+
+## Logement en ville : on gare sa voiture modifiée au garage, on entre, on ressort à pied puis au volant.
+func logis() -> void:
+	g.data = g.defaults(); g.data.fullscreen = false; g.data.gfx = 0; g.data.money = 900000
+	var b := Build.new()
+	b.car_id = "gt"; b.look.finish = "mat"
+	g.build = b
+	g.go("drive", {"mode": "ville", "chez": "barbatre"})
+	for i in 4: await t.process_frame
+	d = g.current
+	d.town.city.quiet = true
+	var f: Pied = d.foot
+	t.ok(d.town.perron.spots.size() == Foyer.LIEUX.size(), "une façade par logement")
+	for i in 30: d._process(1.0 / 60.0)
+	t.ok(f.chez == "barbatre", "devant le logement au départ (%s)" % f.chez)
+	f.knock()
+	t.ok(f.menu != null and not Foyer.owned("barbatre"), "proposition de visite et d'achat")
+	f._close()
+	t.ok(Foyer.buy("barbatre", false), "acheté")
+	d.town.perron.refresh("barbatre")
+	f.at_home(Ville.plan(d.sim.pos), d.town.alt(), true)
+	f.knock()
+	t.ok(f.inside != null and f.on and g.current == f.inside, "voiture rentrée, joueur chez lui")
+	t.ok(Foyer.cars("barbatre").size() == 1 and not d.car.visible, "voiture rangée au garage")
+	await t.process_frame
+	t.ok(f.inside.logis.cars.size() == 1 and f.inside.logis.cars[0].build.look.finish == "mat", "on la voit dans le garage, modifiée")
+	var u: String = f.inside.logis.cars[0].uid
+	f.inside.leave()
+	t.ok(f.inside == null and f.on and g.current == d and d.visible and d.world.visible, "ressorti à pied")
+	t.ok(f._clear(f.at), "trottoir libre devant la porte")
+	for i in 30: d._process(1.0 / 60.0)
+	t.ok(f.aim.is_empty() and f.chez == "barbatre", "la voiture n'est plus dans la rue")
+	f.knock()
+	f.inside.roule(u)
+	t.ok(not f.on and d.car.visible and g.build.car_id == "gt" and g.build.look.finish == "mat", "au volant de la voiture du garage")
+	t.ok(f._arg("gar") == u and g.mine(u).lieu == "", "elle est sortie du garage")
+	for i in 60: d._process(1.0 / 60.0)
+	t.ok(absf(d.sim.pitch if "pitch" in d.sim else 0.0) < 0.3 and d.town.city.ground(Ville.plan(d.sim.pos)) != Ville.BT, "posée sur la chaussée")
+	# une autre voiture modifiée, livrée devant soi
+	var c := Build.new()
+	c.car_id = "p208"; c.look.finish = "nacre"
+	var w: String = g.keep_car(c, "Nacrée")
+	d.sim.vx = 0.0
+	t.ok(f.deliver(Build.from_dict(g.mine(w).build), "", w) and g.build.car_id == "p208" and g.build.look.finish == "nacre" and f._arg("gar") == w, "voiture modifiée livrée dans la rue")
+	t.ok(f.fleet.size() == 1 and f.fleet[0].gar == u, "la précédente attend dehors")
+	# garage : ses voitures figurent en tête du catalogue
+	f.catalogue()
+	t.ok(f.menu != null, "catalogue ouvert")
+	f._close()
+	# depuis l'intérieur, partir à l'atelier referme aussi la ville en pause
+	f.enter("barbatre")
+	var old: Node = d
+	Chez.GarageSlot.edit(w)
+	for i in 3: await t.process_frame
+	t.ok(not is_instance_valid(old) and g.current_name == "garage" and g.build.car_id == "p208", "la ville en pause est refermée")

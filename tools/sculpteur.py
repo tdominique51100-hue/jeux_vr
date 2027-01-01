@@ -317,14 +317,14 @@ def barres(x0, x1, zk):
         NN = np.stack([np.zeros((60, 11)), np.repeat(np.sin(a)[None], 60, 0), np.repeat(np.cos(a)[None], 60, 0)], -1)
         f = lambda m: np.concatenate([np.stack([m[:-1, :-1], m[1:, :-1], m[1:, 1:]], 2).reshape(-1, 3, 3), np.stack([m[:-1, :-1], m[1:, 1:], m[:-1, 1:]], 2).reshape(-1, 3, 3)])
         flush("Caisse", "alu", f(R), f(NN), (0, 0, 0), sg)
-def antenne(x, y):
+def antenne(x, y, mat="body"):
     # antenne requin
     c = np.array([x, y, 0.]); 
     def f2(p):
         q = p - c; h = np.clip((q[..., 1]) / .062, 0, 1); lx = .095 * (1 - h) + .012
         return np.maximum(np.maximum(np.sqrt(((q[..., 0] - .055 * h) / lx) ** 2 + (q[..., 2] / (.030 * (1 - .75 * h))) ** 2) - 1, 0) * .02 + np.minimum(np.sqrt(((q[..., 0] - .055 * h) / lx) ** 2 + (q[..., 2] / (.030 * (1 - .75 * h))) ** 2) - 1, 0) * .02, q[..., 1] - .060)
     v, n, t = implicit(f2, c - [.13, .004, .05], c + [.13, .075, .05], .008, 2)
-    flush("Caisse", "body", v[t], n[t])
+    flush("Caisse", mat, v[t], n[t])
 
 def habitacle(dx=0.0, dy=0.0, rang2=3.02, fond=2.95, toit=(2.02, 4.35), portes=(1.40, 4.25), larg=1.0, coffre=True):
     I = "interieur"; S = "sellerie"

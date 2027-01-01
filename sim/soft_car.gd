@@ -67,14 +67,16 @@ func attach(w: RefCounted, verts: PackedVector3Array, raw: Array, prop := false)
 	# antiroulis : une traction de série est réglée sous-vireuse, une propulsion plus neutre
 	var bars: Array = [0.85, 0.15] if drv == "FWD" else [0.62, 0.32]
 	var stiff: float = Build.SUSP[build.susp][1]
+	var su := build.setup
 	for i in 4:
 		var front := i < 2
+		var e := "_f" if front else "_r"
 		var load := ms * 9.81 * (fs if front else 1.0 - fs) * 0.5
 		var f := (1.45 if front else 1.6) * (1.0 if sport == 1.0 else 1.2)   # fréquence propre de caisse, en Hz
-		var k := load / 9.81 * pow(TAU * f, 2.0) * stiff
-		world.roue(id, {"pos": hubs[i] - Vector3(0, build.ride(), 0), "rayon": radius_of(hubs[i]), "largeur": 0.2, "masse": wm, "ressort": k, "amorti": 2.0 * 0.38 * sqrt(k * load / 9.81), "course": 0.11,
-			"pneu": 2.1e5, "mu": mu, "barre": k * bars[0 if front else 1] * sport, "avant": front, "charge": load})
-	for i in 4: world.adherence(id, i, 0.99 if i < 2 else 1.05)
+		var k := load / 9.81 * pow(TAU * f, 2.0) * stiff * (su["spring" + e] as float)
+		world.roue(id, {"pos": hubs[i] - Vector3(0, (Build.SUSP[build.susp][2] as float) + su["ride" + e] * 0.001, 0), "rayon": radius_of(hubs[i]), "largeur": 0.2, "masse": wm, "ressort": k, "amorti": (su["damp" + e] as float) * 2.0 * 0.38 * sqrt(k * load / 9.81), "course": 0.11,
+			"pneu": 2.1e5, "mu": mu, "barre": (su["bar" + e] as float) * k * bars[0 if front else 1] * sport, "avant": front, "charge": load})
+	for i in 4: world.adherence(id, i, (0.99 if i < 2 else 1.05) * axle_grip(i < 2))
 	# un pneu de dragster a des flancs mous : il tient en long, peu en travers. Et une gomme trop tendre
 	# coucherait une voiture haute : la carcasse cède avant, à une part de la limite de renversement.
 	var tip := absf(hubs[0].z) / (h + 0.02)
@@ -86,6 +88,11 @@ func attach(w: RefCounted, verts: PackedVector3Array, raw: Array, prop := false)
 func _rubber() -> void:
 	var q: Array = {"route": [50.0, 70.0], "sport": [50.0, 85.0], "slick": [62.0, 98.0], "drag": [88.0, 100.0]}.get(build.tyres, [50.0, 70.0])
 	world.gomme(id, q[0], q[1])
+
+## Réglage des trains vu du pneu : carrossage et pression.
+func axle_grip(front: bool) -> float:
+	var e := "_f" if front else "_r"
+	return lerpf(Style.hold(build.setup["camber" + e], build.setup["press" + e]), Style.bite(build.setup["camber" + e], build.setup["press" + e]), 0.7)
 
 func repair() -> void:
 	world.repare(id)
@@ -128,8 +135,9 @@ func step(dt: float) -> void:
 		var me: float = _w[i]
 		var mate: float = _w[i ^ 1]
 		var lsd := 500.0 if drv != "FWD" or build.gearbox != "origine" else 90.0
+		lsd += 1500.0 * build.setup.lock
 		if tq != 0.0: tq -= clampf((me - mate) * 45.0, -lsd, lsd)
-		var bt := brk * (0.31 if front else 0.19)
+		var bt: float = brk * (0.31 * build.setup.bias / 62.0 if front else 0.19 * (100.0 - build.setup.bias) / 38.0)
 		if not front and vx > 3.0: bt *= 0.85
 		# les plaquettes perdent leur mordant au-delà de 450 °C
 		var ax_i := 0 if front else 1

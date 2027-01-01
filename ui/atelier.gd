@@ -106,7 +106,7 @@ func _ask(head: String, items: Array) -> void:
 	_grab(false)
 	var v := UI.vbox(8)
 	for i in items:
-		var b := UI.button("%s\n%s" % [i[0], i[1]], func(): menu = null; _keep(); i[2].call(), false, 66)
+		var b := UI.button("%s\n%s" % [i[0], i[1]], func(): menu.queue_free(); menu = null; _keep(); i[2].call(), false, 66)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		v.add_child(b)
 	menu = UI.dialog(self, head, v, [["Revenir", func(): menu = null; _grab(true)]], 620)
@@ -116,7 +116,8 @@ func _bench() -> void:
 		["Bac à sable", "Pannes, réglages, mesures, démontage libre", func(): Game.go("bench", {"mode": "sandbox"})]])
 
 func _drive() -> void:
-	_ask("Où rouler ?", [["Reims", "La vraie ville, rue par rue, avec sa circulation", func(): Game.go("drive", {"mode": "ville"})],
+	_ask("Où rouler ?", [["Reims", "La vraie ville, avec la voiture de ton choix", func(): menu = load("res://ui/menu.gd").pick_car(self, func(): menu = null; _grab(true))],
+		["Chez toi à Reims", "Logements à vendre, décoration, garage", func(): menu = Immo.board(self, func(id): Game.go("chez", {"id": id}), Callable(), func(): menu = null; _grab(true))],
 		["Circuit", "Trois virages lents, une longue ligne droite", func(): Game.go("drive", {"mode": "track"})],
 		["400 mètres départ arrêté", "Arbre de Noël et chronomètre", func(): Game.go("drive", {"mode": "drag"})],
 		["Aire d'essais", "Murs, plots, barrières : ici on a le droit de casser", func(): Game.go("drive", {"mode": "zone"})]])

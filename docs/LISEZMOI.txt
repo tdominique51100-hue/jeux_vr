@@ -37,7 +37,19 @@ REIMS        Menu, Rouler dans Reims : la vraie ville, d'après OpenStreetMap et
              À pied : ZQSD, Maj pour courir, souris pour regarder, molette distance,
              C vue du personnage ou par ses yeux, G catalogue (la voiture est livrée sur place).
              Manette : croix droite pour sortir et monter, croix gauche pour le catalogue.
+             Ta voiture : au garage, onglet Voiture, donne-lui un nom et enregistre-la ;
+             elle est proposée au départ de Reims et en tête du catalogue (G).
              Données © contributeurs OpenStreetMap, licence ODbL,
              IGN (LiDAR HD, BD TOPO, BD ORTHO) et CSTB (BDNB), Licence Ouverte 2.0.
+CHEZ TOI     Neuf logements à Reims, du studio à la villa, tous avec garage : menu « Chez toi
+             à Reims », pancartes « À VENDRE » dans la rue, maisons sur le plan (M).
+             Achat comptant ou à crédit (10 % d'apport, une échéance par jour de jeu).
+             E devant la porte pour visiter, acheter ou entrer ; E au volant devant le garage
+             pour y ranger la voiture. À l'intérieur, E sur une voiture pour la prendre ou la modifier.
+             B décorer : viser un meuble et cliquer pour le prendre, molette pour le tourner,
+             clic pour poser, T teinte, Suppr revendre, N catalogue et couleurs de la pièce.
+             Réglages, Partie libre : 500 000 € pour essayer tout de suite.
+STYLE        Garage, onglet Style : finition, flip, bandes, jantes, toit, capot, kit, vitres, néons,
+             habitacle ; onglet Châssis : hauteur, carrossage, ressorts, pressions, freins.
 PARTOUT      F11 plein écran, F12 mode photo (image à la taille de l'écran, 4K ou 8K)
 Une manette Xbox ou PlayStation fonctionne aussi.

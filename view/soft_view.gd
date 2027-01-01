@@ -204,6 +204,17 @@ func update() -> void:
 	for i in 4:
 		(car.wheels[i][0] as Node3D).global_transform = world.roue_place(id, i)
 		(car.wheels[i][1] as Node3D).rotation = Vector3.ZERO
+		var w: Node3D = car.wheels[i][0]
+		var t := w.global_transform
+		var cb: float = (car.camber[0 if i < 2 else 1] as float) * signf(f.basis.z.dot(t.origin - f.origin))
+		if cb != 0.0:
+			t.basis = Basis(f.basis.x.normalized(), cb) * t.basis
+			w.global_transform = t
+		if car.calipers[i]:
+			# l'axe de la roue sans sa rotation : l'étrier reste à sa place autour du disque
+			var z := t.basis.z.normalized()
+			var x := f.basis.y.cross(z).normalized()
+			(car.calipers[i] as Node3D).global_basis = Basis(x, z.cross(x), z)
 	var moved: bool = world.sale(id)
 	if moved:
 		if not _made: _make()

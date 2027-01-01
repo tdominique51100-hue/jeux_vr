@@ -11,7 +11,7 @@ func _initialize() -> void:
 	if a.size() > 0: only = a[0]
 	if a.size() > 2:
 		shard = int(a[1]); shards = int(a[2])
-	for n in ["catalogue", "moteur", "reglages", "pannes", "voitures", "son", "modeles", "pc", "4k", "souple", "conduite", "ecrans", "ecrans_pc", "ville", "ville_pc"]:
+	for n in ["catalogue", "chez", "moteur", "reglages", "pannes", "voitures", "son", "modeles", "pc", "4k", "souple", "conduite", "ecrans", "ecrans_pc", "ville", "ville_pc"]:
 		var path := "res://tests/test_%s.gd" % n
 		if n.ends_with("_pc") and not a.has("--pc"): continue
 		if (only != "" and only != n) or not ResourceLoader.exists(path): continue

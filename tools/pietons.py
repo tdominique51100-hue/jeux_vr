@@ -77,6 +77,7 @@ def modele(tg, jupe, manteau, n_):
              'pied': (c[:, 1] < ank + .07 * u) & leg}
     if PC:
         zones['haut'] = ~hand & (P[T].max(1)[:, 1] > low) & ~((d == 2) & (c[:, 1] > neck + .18))
+        zones['bas'] &= c[:, 1] < low + .12 * u
         # le tissu tombe : il ne suit ni les creux du dos ni ceux du corps
         from scipy.sparse import coo_matrix, diags
         e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); M = coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(P),) * 2).tocsr(); M.data[:] = 1; M = diags(1 / np.maximum(np.asarray(M.sum(1)).ravel(), 1)) @ M; drap = P.copy()
@@ -93,8 +94,9 @@ def modele(tg, jupe, manteau, n_):
         if PC and k in ('haut', 'bas'):       # plis du tissu, plus serrés aux coudes, aux genoux et à la taille
             X = Q = ample(off[k]); w_ = .35 + np.exp(-((X[:, 1] - kn) / (.16 * u)) ** 2) + np.exp(-((X[:, 1] - hip - .1 * u) / (.14 * u)) ** 2) + np.isin(dom, (9, 10, 11, 12)) * .7
             a_ = np.sin(X[:, 1] * 5.1 + 2.2 * np.sin(X[:, 0] * 2.3 + X[:, 2] * 1.7)) + .6 * np.sin(X[:, 1] * 9.3 + X[:, 0] * 4.1 - 2 * np.sin(X[:, 2] * 3.1)); Q = Q + N * (.030 * np.clip(w_, 0, 1.5) * a_)[:, None]
-        if PC and k == 'haut': tr = ~np.isin(dom, (9, 10, 11, 12)); s = np.clip(1 - (Q[:, 1] - low) / (.35 * u), 0, 1) * tr; Q = Q + N * (s * .10)[:, None]; Q[:, 1] = np.where(tr, np.maximum(Q[:, 1], low + .02 * np.sin(Q[:, 0] * 2.1)), Q[:, 1])
+        if PC and k == 'haut': tr = ~np.isin(dom, (9, 10, 11, 12)); s = np.clip(1 - (Q[:, 1] - low) / (.35 * u), 0, 1) * tr; Q = Q + N * (s * .15)[:, None]; Q[:, 1] = np.where(tr, np.maximum(Q[:, 1], low + .02 * np.sin(Q[:, 0] * 2.1)), Q[:, 1])
         if k == 'haut' and manteau: s = np.clip((hip - P[:, 1]) / u, 0, 1)[:, None]; Q = Q + N * s * .35
+        if PC and k == 'bas': Q = Q - nd * (np.clip((Q[:, 1] - low + .05 * u) / (.07 * u), 0, 1) * (.16 if not jupe else .12))[:, None]      # la ceinture passe sous le pull
         if k == 'bas': s = np.clip((kn + .2 * u - P[:, 1]) / u, 0, 1)[:, None]; Q = Q + N * s * .30
         if k == 'pied':
             Q[:, 1] = np.maximum(Q[:, 1], P[body, 1].min() - .05)

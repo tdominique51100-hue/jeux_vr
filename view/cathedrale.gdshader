@@ -36,5 +36,8 @@ void fragment() {
 	vec3 v = normalize(NORMAL), q = (VIEW_MATRIX * MODEL_MATRIX * vec4(tx * d.x + ty * d.y, 0.0)).xyz; vec3 s = (VIEW_MATRIX * vec4(soleil, 0.0)).xyz; vec3 r = normalize(v + q); if (dot(v, s) < 0.05) r = normalize(r - s * max(dot(r, s), 0.0));
 	NORMAL = r; ALBEDO = c * (1.0 - 0.38 * wet); ROUGHNESS = mix(0.90, 0.45, wet); SPECULAR = 0.28; AO = ao; AO_LIGHT_AFFECT = 0.35;
 	// mise en lumière nocturne, du pied vers le ciel
-	EMISSION = c * vec3(1.0, 0.72, 0.42) * night * 0.55 * (0.35 + 0.65 * ao) * (0.45 + 0.55 * clamp(0.6 - n.y, 0.0, 1.0)) * mix(1.0, 0.45, smoothstep(10.0, 80.0, lp.y));
+	// projecteurs au sol tous les 9 m, rasants : les saillies s'éclairent par-dessous, les creux et les dessus restent noirs
+	float ec = a.x > a.z ? lp.z : lp.x, fx = abs(fract(ec / 9.0) - 0.5) * 9.0, cone = exp(-pow(fx / (1.6 + 0.16 * max(lp.y, 0.0)), 2.0)); vec3 up = normalize(vec3(ln.x, 0.0, ln.z) + vec3(1e-4)) * 0.55 + vec3(0.0, -0.84, 0.0); float nl = clamp(dot(n, normalize(up)), 0.0, 1.0);
+	float fl = (0.25 + 0.75 * cone) * smoothstep(-1.0, 5.0, lp.y) * mix(1.0, 0.16, smoothstep(8.0, 75.0, lp.y)); vec3 te = mix(vec3(1.0, 0.66, 0.34), vec3(0.95, 0.80, 0.62), smoothstep(44.0, 56.0, lp.y)); fl += 0.45 * smoothstep(52.0, 56.0, lp.y) * smoothstep(84.0, 54.0, lp.y);
+	EMISSION = c * te * night * 0.95 * fl * nl * pow(ao, 1.6);
 }

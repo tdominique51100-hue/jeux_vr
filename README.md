@@ -16,6 +16,8 @@ téléphone Android (paysage) et PC Windows.
 - **Boulon par boulon** : dévissage à la clé, resserrage au couple.
 - **Marché** : voitures d'occasion à inspecter, négocier, réparer et revendre.
 - **Reims** : la vraie ville d'après OpenStreetMap et les relevés laser de l'IGN, 8,8 km de côté : rues, 71 000 bâtiments à leur hauteur et dans le style de leur époque, neuf monuments sculptés en plus de la cathédrale et de la Porte de Mars, 95 000 arbres à leur place, relief, feux, circulation, plan et itinéraires. À hauteur de rue : balcons et garde-corps, vitres en retrait avec la pièce derrière, enseignes portant le vrai nom des commerces, plaques de rue, panneaux, flèches au sol, mobilier relevé, tramway qui marque ses arrêts et passants.
+- **Chez soi à Reims** : neuf logements à acheter comptant ou à crédit, quatre plans, 113 meubles à poser au centimètre, murs et sols au choix, garage où ranger ses voitures (`sim/foyer.gd`, `view/logis.gd`, `ui/chez.gd`).
+- **Style et châssis** : finitions de peinture, bandes, jantes, kits, habitacle, et une géométrie de train qui change vraiment la tenue de route (`sim/style.gd`) ; les voitures modifiées se gardent et se conduisent en ville.
 - **Conduite** : circuit, 400 m et aire d'essais, de jour, au couchant, sous la pluie ou de nuit ; six caméras.
 - **Carrosserie souple** : chaque voiture est un treillis d'environ 400 nœuds et 4 000 poutres calculé 2 880 fois par seconde ;
   la tôle plie, les trains se tordent, les roues s'arrachent, portes, capot et hayon s'ouvrent puis se détachent. Neuf essais : murs, poteau, face-à-face, tonneau, tremplin, chute, presse.

@@ -40,6 +40,7 @@ var _turn := 0.0
 var _odd := false
 var _glass: MeshInstance3D   ## pare-brise opaque du modèle, masqué depuis l'habitacle
 var _rest := Basis()
+var _ciel: Array = []        ## montants et garniture de pavillon ajoutés : ils affleurent la tôle, on ne les montre que de l'intérieur
 
 ## Combiné d'instruments, dessiné selon l'époque de la voiture.
 class Dash extends Control:
@@ -177,6 +178,7 @@ func _init(c: CarView, night: bool) -> void:
 	_light.light_energy = 0.55 if not night else 0.05
 	_light.light_color = Color(0.86, 0.92, 1.0) if not night else Color(1.0, 0.75, 0.5)
 	_light.light_specular = 0.2
+	if Game.build.look.glow != "": _light.light_color = Color.html(Game.build.look.glow); _light.light_energy = 0.75 if not night else 0.30
 	_light.light_cull_mask = LAYER
 	_light.visible = false
 	root.add_child(_light)
@@ -366,8 +368,8 @@ func _board(hub: Vector3, roof: float, hw: float) -> void:
 	for z: float in [-0.52, -0.16, 0.16]: Kit.add(root, Kit.box(Vector3(0.012, 0.055, 0.12), 0.004), gloss, Vector3(x + 0.12, y + 0.0, z * hw / 0.6), Vector3(0, 0, -0.15))
 	for sg: float in [-1.0, 1.0]:
 		Kit.add(root, Kit.box(Vector3(1.10, 0.36, 0.05), 0.02), soft, Vector3(hub.x + 0.45, y - 0.14, sg * (hw + 0.02)))
-		Kit.add(root, Geo.tube([Vector3(hub.x - 0.62, y + 0.05, sg * hw), Vector3(hub.x - 0.22, (y + roof) * 0.5 + 0.06, sg * (hw - 0.05)), Vector3(hub.x + 0.20, roof - 0.01, sg * (hw - 0.13))], 0.034, 12), soft)
-	Kit.add(root, Kit.box(Vector3(1.3, 0.03, hw * 1.72), 0.012), Gfx.flat(Color(0.42, 0.42, 0.41), 0.95), Vector3(hub.x + 0.84, roof + 0.005, 0))
+		_ciel.append(Kit.add(root, Geo.tube([Vector3(hub.x - 0.62, y + 0.05, sg * hw), Vector3(hub.x - 0.22, (y + roof) * 0.5 + 0.06, sg * (hw - 0.05)), Vector3(hub.x + 0.20, roof - 0.01, sg * (hw - 0.13))], 0.034, 12), soft))
+	_ciel.append(Kit.add(root, Kit.box(Vector3(1.3, 0.03, hw * 1.72), 0.012), Gfx.flat(Color(0.42, 0.42, 0.41), 0.95), Vector3(hub.x + 0.84, roof + 0.005, 0)))
 	for z: float in [hub.z, -hub.z]:
 		Kit.add(root, Kit.box(Vector3(0.50, 0.15, 0.48), 0.05), soft, Vector3(hub.x + 0.62, y - 0.42, z))
 		Kit.add(root, Kit.box(Vector3(0.14, 0.60, 0.46), 0.05), soft, Vector3(hub.x + 0.93, y - 0.10, z), Vector3(0, 0, -0.25))
@@ -408,6 +410,7 @@ func update(sim: CarSim, angle: float, inside: bool, dt: float) -> void:
 	wheel.basis = _rest * Basis(Vector3.UP, _turn)
 	_light.visible = inside
 	if _glass: _glass.visible = not inside
+	for m: Node3D in _ciel: m.visible = inside
 	dash.sim = sim
 	if _mir: _mir.visible = inside or not Gfx.on
 	if not inside or not dash.visible: return

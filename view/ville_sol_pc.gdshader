@@ -127,6 +127,7 @@ void fragment() {
 	else if (c == 12) { float j = smoothstep(0.012, 0.005, abs(fract(q.x) - 0.5)) * near; rue = true; tn = (textureGrad(bit_n, q * 0.5, qx * 0.5, qy * 0.5).xy * 2.0 - 1.0) * 0.5; col = vec3(0.24, 0.235, 0.225) * (0.62 + 0.38 * btl) * (1.0 - 0.5 * j) * (0.92 + 0.14 * h2(vec2(floor(q.x + 0.5), 1.0))); r = 0.7; }     // granit
 	else if (c == 13) { col = g * vec3(0.48, 0.80, 0.58); r = 0.95; }
 	vec3 f = normalize(cross(dFdx(wp), dFdy(wp)));
+	if (UV.y > 3.5) f = vec3(0.0, 1.0, 0.0);       // liseré qui bouche la couture entre deux mailles : même aspect que le sol
 	vec3 n = vec3(0.0, 1.0, 0.0);
 	float mur = (c == 0 || c == 1 || c == 3 || c == 6 || c == 8 || c == 10) ? smoothstep(0.80, 0.70, abs(f.y)) : 0.0;
 	if (mur > 0.0) {       // remblai raide d'un pont : mur de soutènement en pierre
@@ -140,11 +141,11 @@ void fragment() {
 		t *= 1.0 - wet * 0.5;
 		n = normalize(mix(vec3(0.0, 1.0, 0.0), f.y < 0.0 ? -f : f, c == 7 ? 0.0 : smoothstep(0.998, 0.97, abs(f.y))) + vec3(t.x, 0.0, t.y));      // talus et rampes prennent leur vraie pente
 	}
-	float puddle = wet * smoothstep(0.50, 0.62, big + 0.10 * (1.0 - occ) + (c == 1 || c == 2 ? -0.06 : 0.0)) * smoothstep(0.985, 0.999, abs(f.y));
+	float puddle = wet * 0.85 * smoothstep(0.64, 0.92, big + 0.10 * (1.0 - occ) + (c == 1 || c == 2 ? -0.06 : 0.0)) * smoothstep(0.985, 0.999, abs(f.y));
 	if (puddle > 0.01 && c != 7) { float o = (goutte(p * 5.0, TIME * 1.3) + goutte(p * 7.3 + 3.1, TIME * 1.7)) * near; n = normalize(mix(n, vec3(dFdx(o) * 0.0 + o * 0.05, 1.0, o * 0.05), puddle * 0.92)); }
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	ALBEDO = col * mix(1.0, 0.55, wet * (1.0 - sp * 0.2));
-	ROUGHNESS = mix(r, r * mix(0.50, 0.04, puddle), wet);
+	ALBEDO = col * mix(1.0, mix(0.50, 0.38, puddle), wet * (1.0 - sp * 0.2));
+	ROUGHNESS = mix(r, r * mix(0.55, 0.16, puddle), wet);
 	AO = occ; AO_LIGHT_AFFECT = 0.25;
 	SPECULAR = sp;
 }

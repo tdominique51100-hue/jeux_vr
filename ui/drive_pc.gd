@@ -98,7 +98,7 @@ func ready_car() -> void:
 			var l := SpotLight3D.new()
 			l.position = Vector3(-half.x + 0.1, 0.62, z * half.y)
 			l.rotation = Vector3(-0.055, PI / 2 - z * 0.05, 0)
-			l.light_color = Color(1.0, 0.94, 0.82)
+			l.light_color = {"blanc": Color(0.93, 0.97, 1.0), "jaune": Color(1.0, 0.78, 0.30), "xenon": Color(0.74, 0.86, 1.0)}.get(Game.build.look.lamp, Color(1.0, 0.94, 0.82))
 			l.light_energy = (95.0 if not d.town else 38.0) if sc.when == "nuit" else 14.0
 			l.spot_range = 95.0
 			l.spot_angle = 27.0
@@ -439,7 +439,7 @@ func _slow(on: bool) -> void:
 	AudioServer.playback_speed_scale = 0.5 if on else 1.0
 
 func _exit_tree() -> void:
-	Relief.on = false
+	if d.mode != "ville" and Relief.tenant == 0: Relief.on = false
 	_slow(false)
 	if dmg: dmg.finish()
 	save_own(d.sim, (d.get_meta("args", {}) as Dictionary).get("own", ""))

@@ -65,6 +65,7 @@ var _shift_lock := 0.0
 var _tc_mem := 0.0        ## couple d'embrayage mémorisé
 var _eff_i := 5.0         ## inertie apparente des roues motrices, pneu compris
 var _slope := 0.0
+var _bite := Vector2.ONE   ## tenue latérale de chaque train, selon ses réglages
 
 func _init(bd: Build) -> void:
 	build = bd
@@ -78,6 +79,10 @@ func _init(bd: Build) -> void:
 	h = c.h + bd.ride()
 	iz = m * wb * wb * 0.24
 	mu = bd.grip()
+	var su := bd.setup
+	# raidir un train lui retire de la tenue au profit de l'autre
+	var bal: float = clampf((su.bar_f * su.spring_f - su.bar_r * su.spring_r) * 0.02, -0.05, 0.05)
+	_bite = Vector2(Style.bite(su.camber_f, su.press_f) - bal, Style.bite(su.camber_r, su.press_r) + bal)
 	radius = c.wheel
 	ratios = bd.gears()
 	final = bd.final_ratio()
@@ -103,7 +108,7 @@ func kmh() -> float: return vx * 3.6
 ## Angle de braquage demandé. Au volant complet, les pneus avant arrivent juste à leur limite, comme sous la main d'un bon conducteur.
 func wheel_angle() -> float:
 	var v := maxf(absf(vx), 0.0)
-	return steer * minf(0.60, atan((a + b) * mu * lat * surface * 9.81 / maxf(v * v, 1.0)) + 0.13)
+	return steer * clampf(build.setup.steer, 0.7, 1.4) * minf(0.60, atan((a + b) * mu * lat * surface * 9.81 / maxf(v * v, 1.0)) + 0.13)
 
 func total_ratio() -> float:
 	if gear == 0: return 0.0
@@ -227,9 +232,9 @@ func step(dt: float) -> void:
 	var bk := brake if not launch_hold else 1.0
 	var brk := bk * m * g * 1.25 * radius * (Build.BRAKES[build.brakes][1] as float)
 	_eff_i = 0.0
-	var ra := _wheel(dt, wf, tf, brk * clampf(fzf / (m * g), 0.3, 0.8), fzf, muz)
+	var ra := _wheel(dt, wf, tf, brk * (build.setup.bias / 62.0) * clampf(fzf / (m * g), 0.3, 0.8), fzf, muz)
 	if drv != "RWD": _eff_i += 2.6 + _slope * radius * dt
-	var rb := _wheel(dt, wr, trr, brk * clampf(fzr / (m * g), 0.2, 0.7) * 0.9, fzr, muz)
+	var rb := _wheel(dt, wr, trr, brk * ((100.0 - build.setup.bias) / 38.0) * clampf(fzr / (m * g), 0.2, 0.7) * 0.9, fzr, muz)
 	if drv != "FWD": _eff_i += 2.6 + _slope * radius * dt
 	wf = ra.x; wr = rb.x
 	slip_f = ra.z; slip_r = rb.z
@@ -238,8 +243,8 @@ func step(dt: float) -> void:
 	var lf := sqrt(maxf(1.0 - pow(fxf / (muz * fzf), 2.0), 0.04))
 	var lr := sqrt(maxf(1.0 - pow(fxr / (muz * fzr), 2.0), 0.04))
 	var low := clampf(absf(vx) / 2.5, 0.0, 1.0)
-	var fyf := -muz * fzf * sin(1.47 * atan(12.5 * alf)) * lf * low
-	var fyr := -muz * 1.03 * fzr * sin(1.47 * atan(13.0 * alr)) * lr * low
+	var fyf := -muz * fzf * _bite.x * sin(1.47 * atan(12.5 * alf)) * lf * low
+	var fyr := -muz * 1.03 * fzr * _bite.y * sin(1.47 * atan(13.0 * alr)) * lr * low
 
 	if hand and absf(vx) > 0.2:
 		# roues arrière bloquées : elles glissent sans guider

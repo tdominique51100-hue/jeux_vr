@@ -3,7 +3,7 @@ extends Node
 const SAVE := "user://sauvegarde.json"
 const SCREENS := {"menu": "res://ui/menu.gd", "bench": "res://ui/bench.gd", "campaign": "res://ui/campaign.gd",
 	"atelier": "res://ui/atelier.gd", "design": "res://ui/design.gd", "elec": "res://ui/elec.gd", "market": "res://ui/market.gd",
-	"tune": "res://ui/tune.gd", "garage": "res://ui/garage.gd", "drive": "res://ui/drive.gd", "settings": "res://ui/settings.gd"}
+	"tune": "res://ui/tune.gd", "garage": "res://ui/garage.gd", "drive": "res://ui/drive.gd", "settings": "res://ui/settings.gd", "chez": "res://ui/chez.gd"}
 signal screen_changed(name: String)
 
 var save_locked := false     ## vrai pendant les captures : ne rien écrire
@@ -18,7 +18,7 @@ var challenge := {}        ## défi de campagne en cours, vide sinon
 static func defaults() -> Dictionary:
 	return {"version": 1, "money": 1200, "rep": 0, "done": {}, "tools": [], "build": {}, "best": {}, "free_jobs": 0,
 		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "gfx": 2, "render_scale": 1.0, "vsync": true, "fullscreen": true, "mouse": 1.0, "seen_help": false,
-		"cars": [], "lieux": {}, "ads": [], "day": 1, "engines": {}, "tunes": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true, "soft": true, "blur": true, "hud": 1, "view": {}, "recenter": true, "tex4k": true, "photo": 1}
+		"cars": [], "garage": [], "homes": {}, "lieux": {}, "ads": [], "day": 1, "engines": {}, "tunes": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true, "soft": true, "blur": true, "hud": 1, "view": {}, "recenter": true, "tex4k": true, "photo": 1}
 
 ## Grands paquets de l'édition PC, posés à côté du jeu ou laissés dans le dossier de leur archive : textures, puis ville de Reims.
 func _init() -> void:
@@ -91,10 +91,27 @@ func car_of(uid: String) -> Dictionary:
 	for c in data.cars: if c.uid == uid: return c
 	return {}
 
+## Voitures modifiées gardées par le joueur : {uid, nom, build, lieu}.
+func mine(uid: String) -> Dictionary:
+	for c in data.garage: if c.uid == uid: return c
+	return {}
+
+func keep_car(b: Build, name := "", uid := "") -> String:
+	var o := mine(uid)
+	if o.is_empty():
+		o = {"uid": "g%d" % (Time.get_unix_time_from_system() * 1000.0), "nom": "", "build": {}, "lieu": ""}
+		while not mine(o.uid).is_empty(): o.uid += "a"
+		data.garage.append(o)
+	o.nom = name.strip_edges() if name.strip_edges() != "" else b.car().name
+	o.build = b.to_dict()
+	save()
+	return o.uid
+
 ## Un jour passe : loyer, renouvellement d'une partie des annonces.
 func next_day() -> void:
 	data.day += 1
 	data.money -= Market.RENT
+	Foyer.day()
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	data.ads = data.ads.filter(func(a): return rng.randf() > 0.28 and data.day - int(a.day) < 9)
@@ -179,6 +196,7 @@ func _escape() -> void:
 	get_viewport().set_input_as_handled()
 	if current == null: return
 	if current.has_node("Photo"): (current.get_node("Photo") as Photo).leave(); return
+	if current.get("foot") and current.foot.menu: current.call("back"); return
 	for c in current.get_children():
-		if c is ColorRect and c.visible and not c.is_queued_for_deletion() and current_name != "atelier": c.queue_free(); return
+		if c is ColorRect and c.visible and not c.is_queued_for_deletion() and current_name != "atelier" and not current is Chez: c.queue_free(); return
 	if current.has_method("back"): current.call("back")

@@ -260,7 +260,16 @@ void fragment() {
 				else room = wall * 0.82;
 				if (shopf && hp.z > 0.15 && tt != t3.y) {       // rayonnages et marchandises
 					vec2 sq = vec2((tt == t3.z ? hp.x * sc.x : hp.z * rd) * 2.6, hp.y * 7.0); float it = h1(vec3(floor(sq * vec2(2.0, 1.0)), r * 41.0 + bay));
+#ifdef HD
+					// tablettes garnies : boîtes, livres et flacons, chacun sa largeur, sa hauteur et son volume
+					vec2 ob = vec2(fract(sq.x * 2.0) - 0.5, fract(sq.y)), aa = clamp(fwidth(sq) * vec2(2.0, 1.0), vec2(0.004), vec2(0.35)); float k2 = fract(it * 5.0), fl2 = step(0.60, fract(it * 13.0)), ht = 0.50 + 0.38 * k2, la = mix(0.43 - 0.16 * fract(it * 29.0), 0.20, fl2);
+					la *= mix(1.0, mix(1.0, 0.38, smoothstep(ht * 0.62, ht * 0.74, ob.y)), fl2); float pr = smoothstep(la + aa.x, la - aa.x, abs(ob.x)) * smoothstep(0.10 - aa.y, 0.10 + aa.y, ob.y) * smoothstep(ht + aa.y, ht - aa.y, ob.y), vo3 = 0.62 + 0.45 * sqrt(max(1.0 - pow(ob.x / max(la, 0.05), 2.0), 0.0));
+					vec3 tk = mix(vec3(0.10 + 0.62 * it), 0.10 + 0.62 * vec3(it, fract(it * 7.3), fract(it * 17.9)), 0.42 * seen); tk = mix(tk, vec3(0.80, 0.78, 0.72), smoothstep(aa.y, -aa.y, abs(ob.y - ht * 0.45) - 0.07) * step(0.35, fract(it * 41.0)) * 0.8);
+					vec3 fd = mix(vec3(0.60, 0.56, 0.50), vec3(0.34, 0.25, 0.17), smoothstep(0.10 + aa.y, 0.10 - aa.y, ob.y)) * mix(0.55, 1.0, smoothstep(1.0, 0.55, ob.y));
+					if (hp.y < 0.72) room = mix(fd, tk * mix(1.0, vo3, mix(0.25, 1.0, fl2)), pr * step(0.10, fract(it * 3.7))) * 0.9;
+#else
 					if (hp.y < 0.72) room = mix(vec3(0.62, 0.58, 0.52), mix(vec3(0.12 + 0.6 * it), 0.15 + 0.6 * vec3(it, fract(it * 7.3), fract(it * 17.9)), 0.22 * seen), step(0.16, fract(sq.y)) * step(fract(sq.y), 0.45 + 0.5 * fract(it * 5.0)) * step(0.12, fract(sq.x * 2.0))) * 0.9;
+#endif
 				}
 #ifdef HD
 				if (shopf) room *= 0.52;       // en plein jour, l'intérieur d'une boutique reste bien plus sombre que la rue
@@ -316,7 +325,7 @@ void fragment() {
 			col *= 1.0 - 0.35 * (o - i);
 			float mn = max(1.0 - smoothstep(0.015, 0.03, x), (1.0 - smoothstep(0.012, 0.022, abs(x - 0.14))) * step(g.y, 0.66)); mn = max(mn, 1.0 - smoothstep(0.004, 0.010, abs(g.y - 0.66)));
 			vec3 gl = mix(vec3(0.035, 0.05, 0.09), vec3(0.10, 0.04, 0.05), h1(vec3(floor(m * 3.0), 1.0)));
-			em = gl * night * 2.5 * i * (1.0 - mn); col = mix(col, mix(gl, col * 0.8, mn), i); rough = mix(rough, 0.25, i * (1.0 - mn));
+			em = pow(gl, vec3(1.35)) * night * 1.5 * i * (1.0 - mn); col = mix(col, mix(gl, col * 0.8, mn), i); rough = mix(rough, 0.25, i * (1.0 - mn));
 		} else if (s > 14.5 && s < 15.5) {
 			// grande rose : douze pétales, couronne d'oculus, moyeu
 			float q = length(UV), an = atan(UV.y, UV.x) / 6.2831853;

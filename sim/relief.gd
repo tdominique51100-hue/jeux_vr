@@ -17,6 +17,8 @@ static var x0 := X0
 static var z0 := Z0
 static var pas := STEP
 
+static var tenant := 0           ## ville affichée, propriétaire du relief
+
 static func use(h_: PackedFloat32Array, n: int, o: float, s: float) -> void:
 	_h = h_; nx = n; nz = n; x0 = o; z0 = o; pas = s; on = true
 
@@ -25,6 +27,7 @@ static func off() -> void:
 	ponts(PackedFloat32Array()); moi = -HAUT
 	if nx != NX: _h = PackedFloat32Array()
 	nx = NX; nz = NZ; x0 = X0; z0 = Z0; pas = STEP; on = false
+	tenant = 0
 
 ## Altitude de la piste le long du tour, de 0 à 1 : ligne droite plate, montée, crête, descente vers une cuvette, bosse, retour.
 const PROFILE := [Vector2(0.0, 0.0), Vector2(0.085, 0.0), Vector2(0.17, 2.6), Vector2(0.27, 9.0), Vector2(0.35, 11.5), Vector2(0.43, 7.5), Vector2(0.52, 0.5), Vector2(0.58, -2.8), Vector2(0.66, 0.8), Vector2(0.74, 5.2), Vector2(0.80, 4.4), Vector2(0.90, 0.6), Vector2(0.95, 0.0), Vector2(1.0, 0.0)]

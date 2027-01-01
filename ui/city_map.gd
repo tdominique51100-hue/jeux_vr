@@ -52,6 +52,14 @@ func _ready() -> void:
 		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if Game.data.lieux.has(x[0]): bt.add_theme_color_override("font_color", UI.OK)
 		l.add_child(bt)
+	if t.perron:
+		l.add_child(UI.label("Logements", 20, UI.DIM))
+		for id: String in Foyer.LIEUX:
+			var h: Dictionary = Foyer.LIEUX[id]
+			var bt := UI.button("%s   %s" % [h.nom, "à toi" if Foyer.owned(id) else UI.money(h.prix)], func(): _go(h.nom, Perron.gate(id) + h.n * 5.0), false, 46)
+			bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if Foyer.owned(id): bt.add_theme_color_override("font_color", UI.ACC)
+			l.add_child(bt)
 	var sc := UI.scroll(l)
 	sc.size_flags_vertical = SIZE_EXPAND_FILL
 	b.add_child(sc)
@@ -98,6 +106,7 @@ func _draw_top() -> void:
 			used.append(r)
 			top.draw_string_outline(f, p + Vector2(11, 7), x[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color(0, 0, 0, 0.8))
 			top.draw_string(f, p + Vector2(11, 7), x[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+	if t.perron: for id: String in Foyer.LIEUX: Town.maison(top, (Foyer.LIEUX[id].q - at) * zoom + _mid(), 10.0, UI.ACC if Foyer.owned(id) else Color(0.75, 0.85, 1.0))
 	Town._arrow(top, (Ville.plan(t.d.sim.pos) - at) * zoom + _mid(), t.d.sim.yaw, 12.0)
 
 func _zoom(k: float, p: Vector2) -> void:

@@ -11,6 +11,7 @@ var info: Label
 var shell_on := false
 var th := 0.0
 var own_uid := ""            ## voiture du parc en préparation
+static var slot := ""        ## voiture du garage personnel sous les yeux, "" si elle n'est pas enregistrée
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -52,11 +53,11 @@ func _ready() -> void:
 		v.add_child(UI.label("Défi : %s\n%s" % [z.title, _campaign_text(z)], 19, UI.ACC, true))
 	var h := UI.hbox(4)
 	var grp := ButtonGroup.new()
-	for t in ["Voiture", "Moteur", "Boîte", "Châssis", "Réglages"]:
+	for t in ["Voiture", "Style", "Moteur", "Boîte", "Châssis", "Réglages"]:
 		var b := UI.toggle(t, t == tab, func(on): if on: tab = t; _refresh(), 42)
 		b.button_group = grp
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 18)
+		b.add_theme_font_size_override("font_size", 17)
 		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, UI.box({"normal": Color(0.15, 0.165, 0.19), "hover": Color(0.19, 0.21, 0.24), "pressed": UI.ACC}[st], 6, Color.TRANSPARENT, 3))
 		h.add_child(b)
 	v.add_child(h)
@@ -96,28 +97,7 @@ func _refresh(stay := false) -> void:
 	var v := UI.vbox(6)
 	match tab:
 		"Voiture":
-			v.add_child(UI.label("Peinture", 19, UI.DIM))
-			var g := GridContainer.new()
-			g.columns = 8
-			for col in ["", "8c0d0d", "b34a05", "b87d08", "0f4a26", "0d2a6b", "5a1470", "c9c9c4", "0a0b0d"]:
-				if col == "0a0b0d": g.columns = 9
-				var sw := UI.button("", func(): b.paint = col; _changed(true), false, 38)
-				var cc: Color = Color.html(col) if col != "" else b.car().color as Color
-				sw.size_flags_horizontal = SIZE_EXPAND_FILL
-				for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, UI.box(cc.lightened(0.12), 6, Color(1, 1, 1, 0.35)))
-				g.add_child(sw)
-			v.add_child(g)
-			v.add_child(UI.label("Jantes", 19, UI.DIM))
-			var j := GridContainer.new()
-			j.columns = 8
-			for col in ["", "d8dade", "5a5d62", "0c0d0f", "b08a2e", "8a4a1e", "a01212", "e8e8e4"]:
-				var sw := UI.button("Origine" if col == "" else "", func(): b.rims = col; _changed(true), false, 38)
-				sw.add_theme_font_size_override("font_size", 15)
-				sw.size_flags_horizontal = SIZE_EXPAND_FILL
-				if col != "":
-					for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, UI.box(Color.html(col), 6, Color(1, 1, 1, 0.35)))
-				j.add_child(sw)
-			v.add_child(j)
+			if own_uid == "" and Game.challenge.is_empty(): _mine(v, b)
 			if own_uid != "" or not Game.challenge.is_empty(): v.add_child(UI.label("La voiture est imposée ici ; tout le reste se change.", 18, UI.WARN, true))
 			for id in CarDB.C:
 				var c: Dictionary = CarDB.C[id]
@@ -129,6 +109,7 @@ func _refresh(stay := false) -> void:
 				bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				bt.disabled = (not Game.challenge.is_empty() or own_uid != "") and not on
 				v.add_child(bt)
+		"Style": _style(v, b)
 		"Moteur":
 			var s := b.spec()
 			v.add_child(UI.title(s.full_name(), 25))
@@ -162,11 +143,162 @@ func _refresh(stay := false) -> void:
 				var was := b.wing > 0.0
 				b.wing = x
 				_changed(was != (x > 0.0))))
+			_trains(v, b)
 		"Réglages":
 			v.add_child(UI.button("Poste de réglage complet", func(): Game.go("tune", {"back": "garage", "own": own_uid}), true, 48))
 			TunePanel.compact(v, b.spec(), b.tune, func(): _foot())
 	body.add_child(UI.scroll(v))
 	_foot()
+
+## Mes voitures : chaque préparation se garde sous un nom, puis se reprend ici, chez soi ou dans Reims.
+func _mine(v: VBoxContainer, b: Build) -> void:
+	if Game.mine(slot).is_empty() or Game.mine(slot).build.car_id != b.car_id: slot = ""
+	v.add_child(UI.label("Mon garage", 19, UI.DIM))
+	var h := UI.hbox(6)
+	var name := LineEdit.new()
+	name.text = Game.mine(slot).nom if slot != "" else ""
+	name.placeholder_text = b.car().name
+	name.max_length = 32
+	name.custom_minimum_size.y = 44
+	name.size_flags_horizontal = SIZE_EXPAND_FILL
+	h.add_child(name)
+	var keep := func(fresh: bool) -> void:
+		slot = Game.keep_car(b, name.text, "" if fresh else slot)
+		UI.toast(self, "Enregistrée dans ton garage : %s" % Game.mine(slot).nom, UI.OK, 2.0)
+		_refresh(true)
+	h.add_child(UI.button("Enregistrer", func(): keep.call(false), true, 44))
+	if slot != "": h.add_child(UI.button("Copie", func(): keep.call(true), false, 44))
+	v.add_child(h)
+	for o in Game.data.garage:
+		var q := Build.from_dict(o.build)
+		var r := UI.hbox(6)
+		var on: bool = o.uid == slot
+		var k := UI.button("", func(): slot = o.uid; Game.build = Build.from_dict(o.build); _changed(true); _refresh(), on, 58)
+		UI.two_lines(k, o.nom, "%s, %d ch%s" % [q.car().name, q.spec().hp, ", " + Foyer.name_of(o.lieu) if o.lieu != "" else ""], "", on)
+		k.size_flags_horizontal = SIZE_EXPAND_FILL
+		r.add_child(k)
+		r.add_child(UI.button("Retirer", func(): UI.dialog(self, "Retirer %s ?" % o.nom, UI.label("La préparation enregistrée sera effacée.", 20), [["Garder", Callable()], ["Retirer", func(): Game.data.garage.erase(o); Game.save(); _refresh(true), true]]), false, 58))
+		v.add_child(r)
+	v.add_child(UI.label("Partir d'un modèle", 19, UI.DIM))
+
+const COLORS := ["8c0d0d", "b34a05", "b87d08", "0f4a26", "0d2a6b", "5a1470", "c9c9c4", "5a5d62", "0a0b0d"]
+const METALS := ["d8dade", "5a5d62", "0c0d0f", "b08a2e", "8a4a1e", "a01212", "e8e8e4"]
+const LIGHTS := ["ff1010", "ff7a00", "ffe060", "20ff50", "10d0ff", "1440ff", "b020ff", "ff30a0", "f4f6ff"]
+
+## Nuancier : teintes prêtes, teinte libre, et « aucune » quand le réglage est facultatif.
+func _swatch(v: VBoxContainer, title: String, cols: Array, cur: String, none: String, cb: Callable) -> void:
+	v.add_child(UI.label(title, 19, UI.DIM))
+	var g := GridContainer.new()
+	g.columns = cols.size() + 1
+	g.add_theme_constant_override("h_separation", 4)
+	var put := func(col: String) -> void: cb.call(col); _changed(true); _refresh(true)
+	for col in cols:
+		var sw := UI.button("", func(): put.call(col), false, 36)
+		sw.size_flags_horizontal = SIZE_EXPAND_FILL
+		for st in ["normal", "hover", "pressed"]: sw.add_theme_stylebox_override(st, UI.box(Color.html(col), 6, UI.ACC if col == cur else Color(1, 1, 1, 0.30), 2))
+		g.add_child(sw)
+	var free_ := ColorPickerButton.new()
+	free_.custom_minimum_size = Vector2(44, 36)
+	free_.size_flags_horizontal = SIZE_EXPAND_FILL
+	free_.edit_alpha = false
+	free_.color = Color.html(cur) if cur != "" else Color(0.5, 0.5, 0.5)
+	free_.tooltip_text = "Teinte libre"
+	free_.popup_closed.connect(func(): if free_.color.to_html(false) != cur: put.call(free_.color.to_html(false)))
+	g.add_child(free_)
+	v.add_child(g)
+	if none != "" and cur != "": v.add_child(UI.button(none, func(): put.call(""), false, 34))
+
+func _pick(v: VBoxContainer, title: String, d: Dictionary, cur: String, cb: Callable) -> void:
+	v.add_child(UI.label(title, 19, UI.DIM))
+	var keys: Array = d.keys()
+	var o := Choice.make(title, keys.map(func(k):
+		var x = d[k]
+		return [x[0] if x is Array else x, "", UI.money(x[1]) if x is Array and x[1] > 0 else ""]), keys.find(cur))
+	o.item_selected.connect(func(i): cb.call(keys[i]); _changed(true); _refresh(true))
+	v.add_child(o)
+
+## La caméra se place face à ce que l'on règle.
+func _face(yaw: float, pitch: float, dist: float) -> void:
+	if not shell_on: shell_on = true; _rebuild(false)
+	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.tween_property(cam, "yaw", yaw, 0.7)
+	t.tween_property(cam, "pitch", pitch, 0.7)
+	t.tween_property(cam, "dist", dist, 0.7)
+
+func _views(v: VBoxContainer) -> void:
+	var h := UI.hbox(5)
+	for a in [["Avant", -1.15, 0.16, 4.6], ["Profil", 0.0, 0.14, 5.2], ["Arrière", 2.2, 0.22, 4.8], ["Dessus", -0.9, 1.0, 5.6], ["Roue", -0.45, 0.06, 2.9]]:
+		var k := UI.button(a[0], func(): _face(a[1], a[2], a[3]), false, 36)
+		k.size_flags_horizontal = SIZE_EXPAND_FILL
+		k.add_theme_font_size_override("font_size", 17)
+		h.add_child(k)
+	v.add_child(h)
+
+func _style(v: VBoxContainer, b: Build) -> void:
+	if not shell_on: shell_on = true; _rebuild(false)
+	var l := b.look
+	_views(v)
+	v.add_child(UI.title("Peinture", 24))
+	_swatch(v, "Teinte", COLORS, b.paint, "Teinte d'origine", func(c): b.paint = c)
+	_pick(v, "Finition", Style.FINISH, l.finish, func(k): l.finish = k)
+	if l.finish == "nacre": _swatch(v, "Reflet nacré", COLORS, l.flip, "Reflet blanc", func(c): l.flip = c)
+	_swatch(v, "Toit", COLORS, l.roof, "Toit d'origine", func(c): l.roof = c)
+	_swatch(v, "Capot", COLORS, l.hood, "Capot d'origine", func(c): l.hood = c)
+	_pick(v, "Décor", Style.STRIPES, l.stripe, func(k): l.stripe = k)
+	if l.stripe != "aucune": _swatch(v, "Couleur du décor", COLORS, l.stripe_c, "", func(c): l.stripe_c = c)
+	v.add_child(UI.title("Roues", 24))
+	_pick(v, "Jantes", Style.RIMS, l.rim, func(k): l.rim = k)
+	if l.rim != "origine":
+		v.add_child(UI.slider("Diamètre", -1, 3, 1, l.rim_d, func(x): return "d'origine" if x == 0.0 else "%+d pouce%s" % [x, "s" if absf(x) > 1.0 else ""], func(x): l.rim_d = x; _later()))
+		_pick(v, "Finition des jantes", Style.RIM_FINISH, l.rim_f, func(k): l.rim_f = k)
+	_swatch(v, "Couleur des jantes", METALS, b.rims, "Couleur d'origine", func(c): b.rims = c)
+	if l.rim != "origine": _swatch(v, "Étriers de frein", ["a01212", "b87d08", "0d2a6b", "0f4a26", "b34a05", "0c0d0f", "d8dade"], l.caliper, "Étriers d'origine", func(c): l.caliper = c)
+	v.add_child(UI.title("Carrosserie", 24))
+	for k in [["lip", "Lame de bouclier avant", 380], ["skirt", "Bas de caisse", 520], ["diff", "Diffuseur arrière", 460]]:
+		v.add_child(UI.toggle("%s   %s" % [k[1], UI.money(k[2])], l[k[0]], func(on): l[k[0]] = on; _changed(true); _refresh(true), 42))
+	_pick(v, "Aspect des pièces", Style.KIT, l.kit, func(k): l.kit = k)
+	_pick(v, "Aileron", Style.WINGS, l.wing_s, func(k): l.wing_s = k; b.wing = maxf(b.wing, 0.3))
+	v.add_child(UI.slider("Taille et appui de l'aileron", 0, 1, 0.1, b.wing, func(x): return "aucun" if x == 0.0 else "%d %%" % (x * 100), func(x): b.wing = x; _later()))
+	v.add_child(UI.title("Vitres et éclairage", 24))
+	if b.car_id == "p208": v.add_child(UI.label("Les vitres de ce modèle sont teintées d'origine.", 18, UI.DIM, true))
+	else: v.add_child(UI.slider("Vitres teintées", 0, 1, 0.1, l.tint, func(x): return "aucun film" if x == 0.0 else "%d %%" % (x * 100), func(x): l.tint = x; _later()))
+	_pick(v, "Phares", Style.LAMPS, l.lamp, func(k): l.lamp = k)
+	_swatch(v, "Éclairage sous la caisse", LIGHTS, l.neon, "Retirer l'éclairage", func(c): l.neon = c)
+	v.add_child(UI.title("Habitacle", 24))
+	_pick(v, "Sellerie et garnitures", Style.TRIMS, l.trim, func(k): l.trim = k)
+	_swatch(v, "Lumière d'ambiance", LIGHTS, l.glow, "Lumière d'origine", func(c): l.glow = c)
+	v.add_child(UI.button("Tout remettre d'origine", func(): b.look = Style.look(); b.paint = ""; b.rims = ""; b.wing = 0.0; _changed(true); _refresh(true)))
+
+var _due_in := 0.0
+## Un curseur glisse : la voiture n'est refaite qu'une fois la main posée.
+func _later() -> void: _due_in = 0.18; _foot()
+
+## Géométrie, suspension, freinage et direction : chaque valeur agit sur la conduite.
+func _trains(v: VBoxContainer, b: Build) -> void:
+	var s := b.setup
+	v.add_child(UI.title("Géométrie et suspension", 24))
+	var add := func(t: String, k: String, f: Callable, seen := false) -> void:
+		var q: Array = Style.SETUP[k]
+		v.add_child(UI.slider(t, q[1], q[2], q[3], s[k], f, func(x):
+			s[k] = x
+			if seen: _later()
+			else: _foot()))
+	var pc := func(x): return "d'origine" if x == 1.0 else "%+d %%" % roundi((x - 1.0) * 100.0)
+	for a in [["avant", "_f"], ["arrière", "_r"]]:
+		var e: String = a[1]
+		v.add_child(UI.label("Train " + a[0], 19, UI.ACC))
+		add.call("Hauteur de caisse", "ride" + e, func(x): return "%+d mm" % x, true)
+		add.call("Carrossage", "camber" + e, func(x): return "%s°, %s" % [UI.num(x), Style.effect("camber" + e, b)], true)
+		add.call("Élargisseurs de voie", "track" + e, func(x): return "aucun" if x == 0.0 else "%d mm par côté" % x, true)
+		add.call("Pression des pneus à froid", "press" + e, func(x): return "%s bar, %s" % [UI.num(x), Style.effect("press" + e, b)])
+		add.call("Dureté des ressorts", "spring" + e, pc)
+		add.call("Amortisseurs", "damp" + e, pc)
+		add.call("Barre antiroulis", "bar" + e, func(x): return "débranchée" if x == 0.0 else pc.call(x))
+	v.add_child(UI.label("Freins, pont et direction", 19, UI.ACC))
+	add.call("Répartition du freinage", "bias", func(x): return "%d %% à l'avant" % x)
+	add.call("Blocage du différentiel", "lock", func(x): return "d'origine" if x == 0.0 else "%d %%" % (x * 100))
+	add.call("Direction", "steer", func(x): return "d'origine" if x == 1.0 else ("plus directe %d %%" if x > 1.0 else "plus douce %d %%") % roundi(absf(x - 1.0) * 100.0))
+	v.add_child(UI.button("Réglages de châssis d'origine", func(): b.setup = Style.setup(); _changed(true); _refresh(true)))
 
 ## Toutes les boîtes sous les yeux, puis l'étagement et la vitesse atteinte sur chaque rapport.
 func _gearbox(v: VBoxContainer, b: Build) -> void:
@@ -280,7 +412,7 @@ func _budget_ok() -> bool:
 func _go(mode: String) -> void:
 	if not _budget_ok(): return
 	Game.save()
-	Game.go("drive", {"mode": mode})
+	Game.go("drive", {"mode": mode, "gar": slot} if slot != "" and not Game.mine(slot).is_empty() else {"mode": mode})
 
 func _dyno() -> void:
 	if not _budget_ok(): return
@@ -325,6 +457,9 @@ static func peaks(pts: Array) -> Array:
 func _process(dt: float) -> void:
 	th = fmod(th + dt * 60.0, 720.0)
 	if ev: ev.animate(th, null, dt)
+	if _due_in > 0.0:
+		_due_in -= dt
+		if _due_in <= 0.0: _changed(true)
 	_measure(dt)
 
 func _unhandled_input(e: InputEvent) -> void: cam.handle(e)
@@ -336,7 +471,7 @@ func back() -> void:
 
 func _due() -> int:
 	var was := Build.from_dict(Game.car_of(own_uid).build)
-	return maxi(Game.build.cost(false) - was.cost(false), 0) + (600 if was.paint != Game.build.paint else 0)
+	return maxi(Game.build.cost(false) - was.cost(false), 0) + (600 if was.paint != Game.build.paint and Game.build.paint != "" else 0)
 
 ## Travaux sur une voiture du parc : la différence de prix est facturée.
 func _leave_own() -> void:

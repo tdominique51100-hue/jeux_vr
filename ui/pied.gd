@@ -30,6 +30,8 @@ var _veil: ColorRect
 var _busy := false
 var _own := {}                  ## uid de la voiture du parc conduite, "" sinon
 var _filter := ""
+var chez := ""                  ## logement devant lequel on se trouve
+var inside: Chez                ## intérieur ouvert par-dessus la ville
 
 func _init(s: Control) -> void: d = s
 
@@ -64,7 +66,7 @@ func _city() -> Cite: return d.town.city
 # --- descendre et monter
 
 func toggle() -> void:
-	if _busy or menu or d.veil or d.town.big: return
+	if _busy or menu or d.veil or d.town.big or inside: return
 	if on:
 		if aim.is_empty(): UI.toast(d, "Approche-toi d'une voiture.", UI.DIM, 1.4)
 		else: _fade(take.bind(aim))
@@ -164,11 +166,17 @@ func _sit() -> void:
 func _leave() -> void:
 	var o: Dictionary = d.pc.unhook()
 	o.own = own()
+	o.gar = _arg("gar")
 	o.at = Ville.plan(o.sim.pos); o.yaw = o.sim.yaw; o.half = o.pc.half; o.vel = Vector2.ZERO; o.home = Vector2.INF
 	o.lv = d.town.alt() + 0.3
 	o.y = d.town.alt()
 	o.hit = 0.0; o.id = o.build.car_id; o.wheel = o.build.car().wheel
 	o.left = true
+	if d.get_meta("rentree", false):
+		# elle est au garage : rien ne reste dans la rue
+		d.set_meta("rentree", false)
+		d.pc.scrap(o)
+		return
 	_lit(o.car, false)
 	fleet.append(o)
 	_city().dehors.append(o)
@@ -178,11 +186,13 @@ func _leave() -> void:
 		d.pc.save_own(old.sim, old.own)
 		d.pc.scrap(old)
 
-func own() -> String: return (d.get_meta("args", {}) as Dictionary).get("own", "")
-func _set_own(u: String) -> void:
+func own() -> String: return _arg("own")
+func _arg(k: String) -> String: return (d.get_meta("args", {}) as Dictionary).get(k, "")
+func _set_own(u: String, gar := "") -> void:
 	var a: Dictionary = (d.get_meta("args", {}) as Dictionary).duplicate()
-	if u == "": a.erase("own")
-	else: a.own = u
+	for k in [["own", u], ["gar", gar]]:
+		if k[1] == "": a.erase(k[0])
+		else: a[k[0]] = k[1]
 	d.set_meta("args", a)
 
 func _resume(o := {}) -> void:
@@ -190,12 +200,12 @@ func _resume(o := {}) -> void:
 	_leave()
 	fleet.erase(o)
 	_city().dehors.erase(o)
-	_set_own(o.own)
+	_set_own(o.own, o.get("gar", ""))
 	Game.build = o.build
 	d.pc.hook(o)
 
-func _new(b: Build, p: Vector2, ya: float, lv: float, uid: String) -> void:
-	_set_own(uid)
+func _new(b: Build, p: Vector2, ya: float, lv: float, uid: String, gar := "") -> void:
+	_set_own(uid, gar)
 	Game.build = b
 	d.pc.fresh()
 	d.town._put(p, ya, lv)
@@ -213,7 +223,7 @@ func _clear(q: Vector2) -> bool:
 
 func _hulls(q: Vector2) -> Array:
 	var a := _city().hulls(q, 4.5, y)
-	a.append([Ville.plan(d.sim.pos), d.sim.yaw, d.pc.half, Vector2.ZERO, {}])
+	if not d.get_meta("rentree", false): a.append([Ville.plan(d.sim.pos), d.sim.yaw, d.pc.half, Vector2.ZERO, {}])
 	return a
 
 ## Déplacement qui sort q de la voiture w, nul si q est dehors.
@@ -269,16 +279,18 @@ func walk(dt: float) -> void:
 	# la voiture quittée finit de se poser, puis dort
 	var s: CarSim = d.sim
 	s.throttle = 0.0; s.brake = 1.0; s.hand = true
-	if d.pc.soft:
+	if d.get_meta("rentree", false): pass
+	elif d.pc.soft:
 		if not d.pc.wd.etat(d.pc.me.id).dort:
 			s.advance(dt)
 			if absf(s.vx) < 0.05 and absf(s.vy) < 0.05 and absf(s.yaw_rate) < 0.05: d.pc.wd.dort(d.pc.me.id, true)
 	else: s.advance(dt); s.vx = move_toward(s.vx, 0.0, 9.0 * dt)
 	Relief.moi = y + 0.5
-	c.mine = {"at": Ville.plan(s.pos), "half": d.pc.half, "yaw": s.yaw, "y": d.town.alt(), "vel": Vector2.ZERO}
+	c.mine = {"at": Ville.plan(s.pos) if not d.get_meta("rentree", false) else Vector2(1e6, 1e6), "half": d.pc.half, "yaw": s.yaw, "y": d.town.alt(), "vel": Vector2.ZERO}
 	c.walker = true
 	c.tick(dt, at, atan2(f.y, -f.x), 0.0, y)
 	_aim()
+	at_home(at, y, false)
 	d.town.stroll(dt, at, f)
 
 ## Voiture la plus proche dont la carrosserie est à portée de main.
@@ -286,8 +298,9 @@ func _aim() -> void:
 	aim = {}
 	var c := _city()
 	var bd := REACH
-	var l := [[Ville.plan(d.sim.pos), d.sim.yaw, d.pc.half, "mine", {}, Game.build]]
-	for o in fleet: l.append([o.at, o.yaw, o.half, "fleet", o, o.build])
+	var l := []
+	if not d.get_meta("rentree", false): l.append([Ville.plan(d.sim.pos), d.sim.yaw, d.pc.half, "mine", {}, Game.build])
+	for o in fleet: if not o.get("rentree", false): l.append([o.at, o.yaw, o.half, "fleet", o, o.build])
 	for o in c.parked + c.cars:
 		if o.at.distance_squared_to(at) > 40.0 or absf(o.y - y) > 2.0: continue
 		if o.get("v", 0.0) > 1.2: continue
@@ -331,12 +344,14 @@ func input(e: InputEvent) -> bool:
 		match e.button_index:
 			JOY_BUTTON_DPAD_RIGHT: toggle(); return true
 			JOY_BUTTON_DPAD_LEFT: catalogue(); return true
+			JOY_BUTTON_A: if on and chez != "": knock(); return true
 			JOY_BUTTON_Y: if on: eyes = not eyes; return true
 			JOY_BUTTON_BACK, JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_X: if on: return true
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_F: toggle(); return true
 			KEY_G: catalogue(); return true
+			KEY_E: if chez != "": knock(); return true
 			KEY_C: if on: eyes = not eyes; return true
 			KEY_BACKSPACE, KEY_R, KEY_SHIFT, KEY_CTRL: if on: return true
 			KEY_V: if on: return true
@@ -372,6 +387,10 @@ func catalogue() -> void:
 	var fill := func(t: String) -> void:
 		_filter = t
 		for c in list.get_children(): c.queue_free()
+		# ses propres voitures d'abord : modifiées et enregistrées, puis le parc de l'atelier
+		for o in Game.data.garage:
+			if _arg("gar") == o.uid or fleet.any(func(x): return x.get("gar", "") == o.uid): continue
+			_line(list, Build.from_dict(o.build), "%s   %s" % [o.nom, Foyer.name_of(o.lieu) if o.lieu != "" else "à l'atelier"], "", t, o.uid)
 		for o in Game.data.cars:
 			var b := Build.from_dict(o.build)
 			if fleet.any(func(x): return x.own == o.uid) or own() == o.uid: continue
@@ -389,17 +408,18 @@ func _close() -> void:
 	if menu: menu.queue_free(); menu = null
 	if on: _grab(true)
 
-func _line(list: Control, b: Build, tag: String, uid: String, t: String) -> void:
+func _line(list: Control, b: Build, tag: String, uid: String, t: String, gar := "") -> void:
 	var name: String = b.car().name
 	var note := "%s   %d ch   %d kg   %s" % [b.spec().full_name(), b.spec().hp, b.mass(), str(b.year())]
-	if t != "" and not (name + " " + note).to_lower().contains(t.to_lower()): return
-	var k := UI.button("", func(): _close(); _fade(deliver.bind(b, uid)), uid != "", 66)
+	if gar != "": note = "Modifiée   " + note
+	if t != "" and not (name + " " + note + " " + tag).to_lower().contains(t.to_lower()): return
+	var k := UI.button("", func(): _close(); _fade(deliver.bind(b, uid, gar)), uid + gar != "", 66)
 	k.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	UI.two_lines(k, name, note, tag, uid != "")
+	UI.two_lines(k, name, note, tag, uid + gar != "")
 	list.add_child(k)
 
 ## Place la voiture sur la chaussée la plus proche, au premier endroit libre, et y assied le joueur.
-func deliver(b: Build, uid := "") -> bool:
+func deliver(b: Build, uid := "", gar := "") -> bool:
 	var v: Ville = d.town.v
 	var from: Vector2 = at if on else Ville.plan(d.sim.pos)
 	var lvl: float = y if on else d.town.alt()
@@ -424,7 +444,7 @@ func deliver(b: Build, uid := "") -> bool:
 		var lv := v.level(e, s, w)
 		if _taken(Ville.plan(l[0]), l[1], h, lv): continue
 		_leave()
-		_new(b, l[0], l[1], lv, uid)
+		_new(b, l[0], l[1], lv, uid, gar)
 		_sit()
 		return true
 	UI.toast(d, "Pas de place libre dans cette rue.", UI.WARN, 1.8)
@@ -435,9 +455,127 @@ func _taken(q: Vector2, ya: float, h: Vector2, lv: float) -> bool:
 	var c := _city()
 	for w in c.walls(q, h.y + 0.2, yy): return true
 	for w in c.posts(q, h.y + 0.4, yy): return true
-	for w in c.hulls(q, 8.0, yy) + [[Ville.plan(d.sim.pos), d.sim.yaw, d.pc.half]]:
+	for w in c.hulls(q, 8.0, yy) + ([] if d.get_meta("rentree", false) else [[Ville.plan(d.sim.pos), d.sim.yaw, d.pc.half]]):
 		if not Crash.overlap(Ville.plan(q), ya, h + Vector2(0.5, 0.2), Ville.plan(w[0]), w[1], w[2]).is_empty(): return true
 	return false
 
+# --- chez soi
+
+## Repère le logement tout proche et propose d'y entrer. Appelé à pied comme au volant.
+func at_home(q: Vector2, yy: float, car: bool) -> void:
+	var was := chez
+	chez = ""
+	if d.town.big or menu: return
+	if car and Vector2(d.sim.vx, d.sim.vy).length() > 2.5:
+		if was != "": _tip.text = ""
+		return
+	chez = d.town.perron.near(q, yy, car)
+	if chez == "":
+		if car and was != "": _tip.text = ""
+		return
+	var l: Dictionary = Foyer.LIEUX[chez]
+	var k := "Croix" if not Input.get_connected_joypads().is_empty() else "E"
+	if Foyer.owned(chez): _tip.text = "E  Rentrer la voiture au garage" if car else "%s  Rentrer chez toi" % k
+	else: _tip.text = "%s  %s, %s : visiter ou acheter" % ["E" if car else k, l.nom, UI.money(l.prix)]
+	_tip.add_theme_color_override("font_color", UI.ACC)
+
+func knock() -> void:
+	if _busy or menu or inside or d.veil: return
+	var id := chez
+	if not Foyer.owned(id):
+		_grab(false)
+		var v := UI.vbox(8)
+		v.add_child(UI.label("%s\n%s" % [Foyer.LIEUX[id].rue, Foyer.LIEUX[id].texte], 20, UI.TXT, true))
+		v.add_child(UI.button("Visiter", func(): _close(); _fade(enter.bind(id)), false, 52))
+		v.add_child(UI.button("Acheter, %s" % UI.money(Foyer.LIEUX[id].prix), func(): _close(); _grab(false); menu = Immo.offer(d, id, func(): menu = null; d.town.perron.refresh(id); _fade(enter.bind(id)), _close), true, 52))
+		menu = UI.dialog(d, Foyer.LIEUX[id].nom, v, [["Repartir", _close]], 560)
+		return
+	if on: _fade(enter.bind(id)); return
+	if Foyer.cars(id).size() >= Foyer.places(id) and not Foyer.cars(id).any(func(c): return c.uid == _arg("gar")):
+		UI.toast(d, "Le garage est plein : sors d'abord une voiture.", UI.WARN, 2.2); return
+	_fade(store.bind(id))
+
+## La voiture conduite rejoint le garage : enregistrée si elle ne l'était pas, rangée derrière la façade.
+func store(id: String) -> void:
+	var uid := _arg("gar")
+	if Game.mine(uid).is_empty() and own() != "":
+		UI.toast(d, "Cette voiture appartient au parc de l'atelier : elle reste dans la rue.", UI.DIM, 2.6)
+		if get_out(): enter(id)
+		return
+	var b := Game.build
+	uid = Game.keep_car(b, Game.mine(uid).get("nom", ""), uid)
+	Game.mine(uid).lieu = id
+	Game.save()
+	_set_own("", uid)
+	var l: Dictionary = Foyer.LIEUX[id]
+	at = d.town.perron.spots[id].at; y = d.town.perron.spots[id].y
+	on = true; vel = Vector2.ZERO
+	yaw = atan2(-l.n.x, -l.n.y); face = l.n
+	var s: CarSim = d.sim
+	s.throttle = 0.0; s.brake = 1.0; s.hand = true; s.steer = 0.0; s.eng.running = false
+	d.steer = 0.0
+	_lit(d.car, false)
+	hide_car(true)
+	d.pc.on_foot(true)
+	_grab(true)
+	enter(id)
+
+## Voiture au garage : retirée de la rue jusqu'à ce qu'on la reprenne.
+func hide_car(yes: bool) -> void:
+	d.set_meta("rentree", yes)
+	(d.car as Node3D).visible = not yes
+	if d.pc.soft:
+		if yes: d.pc.wd.place(d.pc.me.id, Transform3D(Basis(), Vector3(d.car.position.x, -700, d.car.position.z)), Vector3.ZERO)
+		d.pc.wd.dort(d.pc.me.id, yes)
+
+func enter(id: String) -> void:
+	if inside: return
+	_tip.text = ""
+	inside = Chez.open(id, d)
+	d.get_parent().add_child(inside)
+	d.hide(); d.world.hide()
+	d.process_mode = Node.PROCESS_MODE_DISABLED
+	Game.current = inside
+	inside.parti.connect(out.bind(id))
+
+## Retour dans la rue, à pied devant la porte ou au volant devant le garage.
+func out(what: Dictionary, id: String) -> void:
+	var c := inside
+	inside = null
+	c.ville = null
+	Game.current = d
+	d.process_mode = Node.PROCESS_MODE_INHERIT
+	d.show(); d.world.show()
+	c.queue_free()
+	d.cam.make_current()
+	d.town.perron.refresh(id)
+	var l: Dictionary = Foyer.LIEUX[id]
+	if not on: _leave_seat()
+	at = d.town.perron.spots[id].at; y = d.town.perron.spots[id].y
+	yaw = atan2(-l.n.x, -l.n.y); face = l.n; vel = Vector2.ZERO
+	_grab(true)
+	if not what.has("gar"): return
+	var e := Game.mine(what.gar)
+	if e.is_empty(): return
+	e.lieu = ""
+	Game.save()
+	if _arg("gar") == e.uid and d.get_meta("rentree", false) and JSON.stringify(Game.build.to_dict()) == JSON.stringify(e.build): _out_of_garage(id)
+	else: deliver(Build.from_dict(e.build), "", e.uid)
+
+func _leave_seat() -> void:
+	on = true
+	d.sim.hand = true; d.sim.eng.running = false
+	_lit(d.car, false)
+	d.pc.on_foot(true)
+
+## La voiture rangée tout à l'heure ressort telle quelle, sur la chaussée devant la porte.
+func _out_of_garage(id: String) -> void:
+	hide_car(false)
+	var p: Array = d.town.before(id)
+	d.town._put(p[0], p[1], y)
+	_sit()
+
 ## Retour à la voiture courante : « Recommencer » et la dépanneuse partent d'elle.
-func back_in() -> void: if on: _sit()
+func back_in() -> void:
+	if d.get_meta("rentree", false): hide_car(false)
+	if on: _sit()

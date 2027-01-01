@@ -62,12 +62,31 @@ func _pc_list(v: VBoxContainer) -> void:
 		["Garage et swap", "Greffer un moteur", "garage", {}],
 		["Poste de réglage", "Tout régler, moteur tournant", "tune", {}],
 		["Aire d'essais", "Chocs, slalom, glisse", "drive", {"mode": "zone"}],
-		["Rouler dans Reims", "La vraie ville, rue par rue", "drive", {"mode": "ville"}]])
+		["Rouler dans Reims", "Choisir sa voiture, modifiée ou non", "", reims],
+		["Chez toi à Reims", "Acheter, meubler, garer", "", func(): Immo.board(self, func(id): Game.go("chez", {"id": id}))]])
 	var h := UI.hbox(9)
 	v.add_child(h)
 	for b in [UI.button("Réglages", func(): Game.go("settings"), false, 52), UI.button("Quitter", func(): Game.save(); get_tree().quit(), false, 52)]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(b)
+
+## Avec quelle voiture rouler : celle de l'atelier, une voiture modifiée enregistrée, ou une du parc.
+func reims() -> void: pick_car(self)
+static func pick_car(on: Control, done := Callable()) -> Control:
+	var v := UI.vbox(6)
+	var box := [null]
+	var line := func(b: Build, nom: String, tag: String, args: Dictionary, hot: bool) -> void:
+		var k := UI.button("", func(): Game.build = b; args.mode = "ville"; Game.go("drive", args), hot, 62)
+		UI.two_lines(k, nom, "%s, %s, %d ch, %d kg" % [b.car().name, b.spec().full_name(), b.spec().hp, b.mass()], tag, hot)
+		v.add_child(k)
+	line.call(Game.build, "La voiture du pont", "sur le pont", {}, true)
+	for o in Game.data.garage: line.call(Build.from_dict(o.build), o.nom, Foyer.name_of(o.lieu) if o.lieu != "" else "à l'atelier", {"gar": o.uid}.merged({"chez": o.lieu} if o.lieu != "" else {}), false)
+	for o in Game.data.cars: line.call(Build.from_dict(o.build), "Voiture du parc", "état %d %%" % (o.body * 100.0), {"own": o.uid}, false)
+	if Game.data.garage.is_empty(): v.add_child(UI.label("Pour retrouver ici une voiture modifiée : « Garage et swap », onglet Voiture, lui donner un nom et l'enregistrer.", 19, UI.DIM, true))
+	var sc := UI.scroll(v)
+	sc.custom_minimum_size.y = 460
+	box[0] = UI.dialog(on, "Rouler dans Reims", sc, [["Revenir", done]], 820)
+	return box[0]
 
 ## Menu du téléphone : la campagne d'abord, puis les métiers sur deux colonnes.
 func _phone_list(v: VBoxContainer) -> void:
@@ -91,10 +110,15 @@ func _grid(v: VBoxContainer, list: Array) -> void:
 	g.add_theme_constant_override("v_separation", 9)
 	v.add_child(g)
 	for b in list:
-		var bt := UI.button("", func(): Game.challenge = {}; Game.go(b[2], b[3]), false, 74)
+		var bt := UI.button("", _open.bind(b), false, 74)
 		bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fill(bt, b[0], b[1], false)
 		g.add_child(bt)
+
+func _open(b: Array) -> void:
+	Game.challenge = {}
+	if b[3] is Callable: (b[3] as Callable).call()
+	else: Game.go(b[2], b[3])
 
 func _fill(bt: Button, a: String, b: String, hot: bool) -> void:
 	var vb := UI.vbox(-2)

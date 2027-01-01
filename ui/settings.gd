@@ -34,6 +34,7 @@ func _pc(v: VBoxContainer, d: Dictionary) -> void:
 	v.add_child(UI.slider("Qualité d'image", 0, 3, 1, d.gfx, func(x): return ["Légère", "Équilibrée", "Haute", "Extrême"][int(x)], func(x): d.gfx = int(x); Game.apply_settings()))
 	v.add_child(UI.slider("Résolution de rendu", 0.5, 2.0, 0.05, d.render_scale, _res, func(x): d.render_scale = x; Game.apply_settings()))
 	v.add_child(UI.slider("Sensibilité de la souris", 0.2, 3.0, 0.1, d.mouse, func(x): return UI.num(x), func(x): d.mouse = x))
+	v.add_child(UI.button("Partie libre : recevoir 500 000 €", func(): Game.data.money += 500000; Game.save(); UI.toast(self, "En caisse : %s" % UI.money(Game.data.money), UI.OK), false, 46))
 	v.add_child(UI.toggle("Plein écran (F11)", d.fullscreen, func(on): d.fullscreen = on; Game.apply_settings()))
 	v.add_child(UI.toggle("Synchronisation verticale", d.vsync, func(on): d.vsync = on; Game.apply_settings()))
 	v.add_child(UI.toggle("Démontage boulon par boulon", d.real_bolts, func(on): d.real_bolts = on))

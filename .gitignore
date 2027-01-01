@@ -1,0 +1,13 @@
+.godot/
+build/
+*.apk
+*.idsig
+*.keystore
+export_credentials.cfg
+
+native/.sconsign*
+native/src/*.o
+native/src/*.os
+native/src/*.obj
+native/godot-cpp/
+__pycache__/

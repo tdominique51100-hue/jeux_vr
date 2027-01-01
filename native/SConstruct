@@ -1,0 +1,8 @@
+# Construit la bibliothèque de carrosserie souple.
+#   scons platform=windows use_mingw=yes GODOT_CPP=chemin/vers/godot-cpp   (ou platform=linux)
+import os
+cpp = ARGUMENTS.pop("GODOT_CPP", "godot-cpp")
+ARGUMENTS["build_profile"] = os.path.abspath("profile.json")
+env = SConscript(cpp + "/SConstruct")
+env.Append(CPPPATH=["src"], CXXFLAGS=["-O3", "-ffast-math", "-fno-finite-math-only"] if env["arch"] == "x86_64" else ["-O3"])
+env.Default(env.SharedLibrary("../addons/souple/libsouple.%s.%s%s" % (env["platform"], env["arch"], env["SHLIBSUFFIX"]), Glob("src/*.cpp")))

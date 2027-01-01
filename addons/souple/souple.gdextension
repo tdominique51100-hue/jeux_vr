@@ -1,0 +1,7 @@
+[configuration]
+entry_symbol = "souple_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+windows.x86_64 = "libsouple.windows.x86_64.dll"
+linux.x86_64 = "libsouple.linux.x86_64.so"

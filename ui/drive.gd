@@ -500,7 +500,6 @@ func _process(dt: float) -> void:
 	if mode == "drag": _drag(dt, gas, brk)
 	elif mode == "zone": pc.drive_zone(dt, gas, brk)
 	elif town:
-		if town.big: gas = 0.0; brk = maxf(brk, 0.5) if sim.vx > 1.0 else 0.4
 		_helm(dt, gas, brk)
 		town.drive(dt)
 		if pc == null: town.collide(dt)
@@ -594,6 +593,11 @@ func _helm(dt: float, gas: float, brk: float) -> void:
 	if pc: pc.steer(dt)
 	sim.throttle = gas
 	sim.brake = brk
+	if town and town.big:
+		# plan ouvert : la voiture freine et reste arrêtée, sans passer la marche arrière
+		sim.throttle = 0.0; sim.brake = 0.6
+		if sim.gear < 0 and sim.vx > -0.5: sim.gear = 1
+		return
 	# marche arrière : frein maintenu à l'arrêt
 	if sim.vx < 0.6 and brk > 0.3 and gas < 0.05 or sim.gear < 0 and brk > 0.3:
 		sim.gear = -1

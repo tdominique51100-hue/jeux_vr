@@ -213,11 +213,29 @@ func walls() -> void:
 			if i % 30 == 0: await t.process_frame
 		t.ok(cross == 0 and is_finite(s.vx), "direction %d : aucun mur traversé" % k)
 
+## Plan ouvert : la voiture s'arrête et ne recule pas, qu'elle parte arrêtée, lancée ou en marche arrière.
+func stay(tw) -> void:
+	for v0: float in [0.0, 12.0, -3.0]:
+		d.restart()
+		var s: CarSim = d.sim
+		s.vx = v0; s.wf = v0 / s.radius; s.wr = s.wf
+		if v0 < 0.0: s.gear = -1
+		tw.open_map()
+		for i in 300:
+			d._process(DT)
+			if i % 15 == 0: await t.process_frame
+		var p := s.pos
+		for i in 120: d._process(DT)
+		t.ok(s.gear > 0 and absf(s.vx) < 0.1 and p.distance_to(s.pos) < 0.05, "plan ouvert à %d km/h : vitesse %.2f, rapport %d, glisse %.2f m" % [v0 * 3.6, s.vx, s.gear, p.distance_to(s.pos)])
+		tw.close_map()
+	d.restart()
+
 func screen() -> void:
 	var tw = d.town
 	d.restart()
 	tw._guide(Ville.plan(d.sim.pos))
 	t.ok(tw.plate.text == "Rue Libergier" and tw.sign_.visible, "plaque de rue : " + tw.plate.text)
+	await stay(tw)
 	tw.open_map()
 	await t.process_frame; await t.process_frame
 	var m: CityMap = tw.big

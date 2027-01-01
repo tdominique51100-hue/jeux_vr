@@ -13,6 +13,7 @@ func run(tt) -> void:
 	t.ok(d.pc != null and d.pc.soft, "structure souple en ville")
 	if t.mine(0): judge("Opéra de Reims", await pilot("Opéra de Reims"), " (souple)")
 	if t.mine(1): judge("Place Drouet-d’Erlon", await pilot("Place Drouet-d’Erlon"), " (souple)")
+	if t.mine(3): await stay(d.town)
 	if t.mine(2):
 		d.restart()
 		d.town.city.quiet = true

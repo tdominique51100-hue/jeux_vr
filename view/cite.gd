@@ -16,6 +16,8 @@ var me_yaw := 0.0
 var quiet := false            ## sans circulation (essais)
 var _sol: ShaderMaterial
 var _mur: ShaderMaterial
+var _fer: ShaderMaterial
+var rue: Rue                  ## enseignes, tramway, passants
 var _tick := 0.0
 var _slots: Array = []
 var _bulbs: Array = []
@@ -66,6 +68,11 @@ func setup(w: String) -> void:
 			l.position = Vector3(0, -200, 0)
 			add_child(l)
 			_bulbs.append(l)
+	_fer = ShaderMaterial.new()
+	_fer.shader = load("res://view/ville_fer.gdshader")
+	rue = Rue.new()
+	add_child(rue)
+	rue.setup(self)
 	_rng.seed = 11
 
 ## Terrain lointain, juste sous la ville : l'horizon ne s'arrête pas au bord des tuiles.
@@ -156,9 +163,17 @@ func _place(t: Dictionary) -> void:
 		b.mesh = t.bati
 		b.material_override = _mur
 		n.add_child(b)
+	if t.has("fer"):
+		var b := MeshInstance3D.new()
+		b.mesh = t.fer
+		b.material_override = _fer
+		b.visibility_range_end = reach if Gfx.on else 260.0
+		if not Gfx.on: b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(b)
 	t.node = n
 	_things(n, t)
-	t.erase("sol"); t.erase("bati")
+	rue.place(n, t)
+	t.erase("sol"); t.erase("bati"); t.erase("fer")
 	tiles[t.k] = t
 
 static var _kit := {}
@@ -176,16 +191,6 @@ func _part(id: String) -> Array:
 		"lampe":
 			put.call([[Geo.cyl(0.075, 7.6, 8, 0.045), T.call(0, 3.8, 0)], [Kit.box(Vector3(1.5, 0.06, 0.06), 0.0), T.call(-0.7, 7.55, 0)], [Kit.box(Vector3(0.62, 0.09, 0.26), 0.0), T.call(-1.45, 7.55, 0)]], grey)
 			put.call([[Kit.box(Vector3(0.50, 0.03, 0.20), 0.0), T.call(-1.45, 7.49, 0)]], Kit.glow(Color(1.0, 0.82, 0.56), 7.0) if when in ["nuit", "soir"] else Gfx.flat(Color(0.8, 0.8, 0.76), 0.3))
-		"stop", "cedez":
-			put.call([[Geo.cyl(0.03, 2.5, 8), T.call(0, 1.25, 0)]], Gfx.flat(Color(0.55, 0.57, 0.58), 0.4, 0.7))
-			var face := Basis(Vector3(0, 0, 1), PI / 2)
-			var disc := func(r: float, h: float, seg: int, turn: float) -> Array: return [Geo.cyl(r, h, seg), Transform3D(face * Basis(Vector3.UP, turn), Vector3(0.05, 2.35, 0))]
-			if id == "stop":
-				put.call([disc.call(0.42, 0.02, 8, PI / 8)], Gfx.flat(Color(0.9, 0.9, 0.88), 0.4))
-				put.call([disc.call(0.385, 0.026, 8, PI / 8)], Gfx.flat(Color(0.65, 0.02, 0.03), 0.4))
-			else:
-				put.call([disc.call(0.52, 0.02, 3, PI)], Gfx.flat(Color(0.68, 0.02, 0.03), 0.4))
-				put.call([disc.call(0.34, 0.026, 3, PI)], Gfx.flat(Color(0.92, 0.92, 0.9), 0.4))
 		"feu":
 			put.call([[Geo.cyl(0.055, 2.5, 8), T.call(0, 1.25, 0)], [Kit.box(Vector3(0.20, 0.92, 0.28), 0.0), T.call(0, 2.75, 0)]], Gfx.flat(Color(0.05, 0.07, 0.06), 0.5, 0.2))
 		"borne": put.call([[Geo.cyl(0.06, 1.0, 8), T.call(0, 0.5, 0)], [Geo.sphere(0.075), T.call(0, 1.0, 0)]], Gfx.flat(Color(0.10, 0.11, 0.12), 0.45, 0.3))
@@ -198,22 +203,24 @@ func _part(id: String) -> Array:
 			gl.albedo_color = Color(0.55, 0.65, 0.66, 0.28); gl.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; gl.roughness = 0.08
 			put.call([[Kit.box(Vector3(0.02, 1.9, 3.3), 0.0), T.call(0.8, 1.3, 0)]], gl)
 		"mat": put.call([[Geo.cyl(0.14, 8.0, 8, 0.10), T.call(0, 4.0, 0)], [Kit.box(Vector3(3.0, 0.08, 0.08), 0.0), T.call(0, 7.0, 0)]], grey)
+	if out.is_empty(): out = Rue.part(id)
 	_kit[id] = out
 	return out
 
-const KIND := {0: "lampe", 1: "feu", 2: "stop", 3: "cedez", 7: "borne", 8: "banc", 9: "abri", 10: "mat"}
+const KIND := {0: "lampe", 1: "feu", 2: "panneau8", 3: "panneau9", 7: "borne", 8: "banc", 9: "abri", 10: "mat", 11: "poubelle", 12: "incendie", 13: "arceaux", 14: "lettres", 15: "tri", 16: "recharge", 18: "bloc", 19: "terrasse", 20: "lanterne"}
 func _things(n: Node3D, t: Dictionary) -> void:
 	var lots := {}
 	t.signs = []
 	for q: Vector4 in t.objs:
 		var k := int(q.x)
 		if k == 4: continue
+		if k == 0 and Vector2(q.y, q.z).length() < 650.0: k = 20
 		if k == 5: k = 50 + int(absf(q.y * 7.0 + q.z * 3.0)) % 7 % 3
 		if not lots.has(k): lots[k] = []
 		lots[k].append(q)
 	for k in lots:
 		var tree: bool = k >= 50
-		var parts: Array = [Scenery.tree_mesh(["feuillu", "grand", "feuillu"][k - 50]), null] if tree else _part(KIND[k])
+		var parts: Array = [Scenery.tree_mesh(["feuillu", "grand", "feuillu"][k - 50]), null] if tree else _part(KIND[k] if k < 30 else "panneau%d" % (k - 30))
 		for i in range(0, parts.size(), 2):
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -234,7 +241,7 @@ func _things(n: Node3D, t: Dictionary) -> void:
 			if parts[i + 1]: mi.material_override = parts[i + 1]
 			if tree: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Gfx.on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
-				mi.visibility_range_end = 330.0
+				mi.visibility_range_end = 330.0 if k < 11 or k == 20 else 190.0 if Gfx.on else 120.0
 				if not Gfx.on: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(mi)
 	# lanternes des feux : trois disques dont la matière suit le cycle
@@ -305,7 +312,7 @@ func posts(q: Vector2, r: float) -> Array:
 			if t.is_empty() or absf(t.o.x - q.x) > 100.0 + r or absf(t.o.z - q.y) > 100.0 + r: continue
 			for w: Vector4 in t.objs:
 				if absf(w.y - q.x) > r or absf(w.z - q.y) > r or w.x == 4.0: continue
-				o.append([Vector2(w.y, w.z), {5: 0.22, 0: 0.10, 10: 0.16, 8: 0.5, 9: 0.6}.get(int(w.x), 0.07), int(w.x)])
+				o.append([Vector2(w.y, w.z), {5: 0.22, 0: 0.10, 10: 0.16, 8: 0.5, 9: 0.6, 11: 0.22, 12: 0.12, 13: 0.8, 14: 0.28, 15: 1.3, 16: 0.24, 18: 0.5, 19: 0.35}.get(int(w.x), 0.07), int(w.x)])
 	return o
 
 ## Voitures garées et en circulation : [centre, cap (repère de jeu), demi-taille, vitesse, dictionnaire].
@@ -313,7 +320,7 @@ func hulls(q: Vector2, r: float) -> Array:
 	var o := []
 	for c in parked + cars:
 		if c.at.distance_to(q) < r: o.append([c.at, c.yaw, c.half, c.get("vel", Vector2.ZERO), c])
-	return o
+	return o + rue.hulls(q, r)
 
 # --- voitures
 
@@ -360,6 +367,7 @@ func _refresh_near() -> void:
 		if keep.has(p.at): keep.erase(p.at)
 		elif knocked.has(p.home) and p.at.distance_to(here) < 170.0: pass      # percutée : elle reste où le choc l'a laissée
 		else: idle.append(p)
+	rue.near()
 	_slots = keep.values()
 	for p in idle:
 		if _slots.is_empty():
@@ -372,7 +380,8 @@ func _refresh_near() -> void:
 	for i in _bulbs.size():
 		if i < lamps.size():
 			var q: Vector2 = lamps[i][1]
-			_bulbs[i].position = Vector3(q.x, Relief.h(Vector2(-q.x, q.y)) + 7.2, q.y) - Vector3(cos(lamps[i][2]), 0, sin(lamps[i][2])) * 1.45
+			var old := q.length() < 650.0
+			_bulbs[i].position = Vector3(q.x, Relief.h(Vector2(-q.x, q.y)) + (4.9 if old else 7.2), q.y) - Vector3(cos(lamps[i][2]), 0, sin(lamps[i][2])) * (0.0 if old else 1.45)
 
 func _park(p: Dictionary, x: Array) -> void:
 	p.at = x[1]; p.home = x[1]; p.vel = Vector2.ZERO; p.hit = 0.0
@@ -400,6 +409,7 @@ func tick(dt: float, q: Vector2, yaw: float, speed: float) -> void:
 			for i in 3: s[1][i].material_override = _lampm[i if i == st else 3]
 	for p in parked: _slide(p, dt)
 	if not quiet: _traffic(dt)
+	rue.tick(dt)
 
 # --- circulation : chacun suit sa rue à droite, respecte les feux et la voiture de devant
 
@@ -487,7 +497,7 @@ func _steer(c: Dictionary, dt: float) -> void:
 	# devant : le joueur et les autres
 	var gap := 60.0
 	var block := false
-	for o in cars + [{"at": here, "half": Vector2(2.1, 0.9), "yaw": me_yaw}]:
+	for o in cars + rue.around(c.at) + [{"at": here, "half": Vector2(2.1, 0.9), "yaw": me_yaw}]:
 		if o == c: continue
 		var r: Vector2 = (o.at - c.at)
 		if r.length_squared() > 2500.0: continue
@@ -528,6 +538,7 @@ func _steer(c: Dictionary, dt: float) -> void:
 
 ## Une voiture de la ville est touchée : push en m/s, repère du plan.
 func strike(c: Dictionary, push: Vector2, spin: float) -> void:
+	if c.has("tram"): return          # quarante tonnes : il ne bouge pas
 	if not c.has("e"): knocked[c.home] = true
 	c.vel = push; c.spin = clampf(spin, -4.0, 4.0); c.hit = 9.0
 

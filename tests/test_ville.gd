@@ -22,7 +22,7 @@ func run(tt) -> void:
 	t.change_scene_to_file("res://ui/main.tscn")
 	await t.process_frame; await t.process_frame
 	if t.mine(0): data(); await streets()
-	if t.mine(1): await traffic()
+	if t.mine(1): await traffic(); await life()
 	if t.mine(2): await trips(["Basilique Saint-Remi", "Reims Arena"]); await walls()
 	if t.mine(3): await trips(["Gare de Reims", "Parc de Champagne"]); await screen()
 	g.go("menu")
@@ -137,6 +137,69 @@ func traffic() -> void:
 	c.strike(a, Vector2(6, 0), 1.0)
 	for i in 150: c.tick(DT, c.here, 0.0, 0.0)
 	t.ok(a.at.distance_to(p0) > 0.8 and a.vel.length() < 0.1, "voiture percutée déplacée de %.1f m" % a.at.distance_to(p0))
+
+## Enseignes, plaques, tramway et passants.
+func life() -> void:
+	var c: Cite = d.town.city
+	var r: Rue = c.rue
+	c.quiet = false
+	var ns := 0
+	for k in r.signs: ns += r.signs[k].size()
+	var np := 0
+	var known := {}
+	for e in c.v.edges(): known[c.v.name_(e)] = true
+	var odd := 0
+	for k in r.plates:
+		for x in r.plates[k]:
+			np += 1
+			if not x[4].begins_with("#") and not known.has(x[4]): odd += 1
+	t.ok(ns > 1500 and np > 1800 and odd == 0, "enseignes : %d, plaques de rue : %d" % [ns, np])
+	t.ok(r.lines.size() == 2 and r.lines[0].len > 8000.0 and r.lines[1].len > 8000.0 and r.lines[0].stops.size() > 15 and r.lines[1].stops.size() > 15, "tramway : deux voies complètes, %d et %d arrêts" % [r.lines[0].stops.size(), r.lines[1].stops.size()])
+	# une rame au complet : elle roule, marque ses arrêts, et s'arrête devant la voiture du joueur
+	var l: Dictionary = r.lines[0]
+	var tr: Dictionary = r.trams[0]
+	for x in l.stops: if x[1].begins_with("Langlet"): tr.s = x[0] - 60.0
+	tr.v = 8.0; tr.wait = 0.0; tr.done = -1.0
+	var q := Rue._at(l, tr.s + 90.0) + Vector2(14, 0)
+	c.prime(q, 250.0)
+	var halt := 0.0
+	var s0: float = tr.s
+	for i in 1800:
+		c.tick(DT, q, 0.0, 0.0)
+		if tr.v < 0.05: halt += DT
+	t.ok(halt > 10.0 and halt < 16.0 and tr.s > s0 + 80.0, "arrêt du tramway : %.0f s, puis départ" % halt)
+	t.ok(tr.rake != null and tr.rake.node.visible and r.hulls(Rue._at(l, tr.s - 10.0), 6.0).size() > 0, "la rame proche est dessinée et solide")
+	tr.s = s0 - 120.0; tr.v = 10.0; tr.wait = 0.0; tr.done = -1.0
+	var me := Rue._at(l, tr.s + 45.0)
+	for i in 600: c.tick(DT, me, 0.0, 0.0)
+	t.ok(tr.v < 0.05 and Rue._at(l, tr.s).distance_to(me) > 2.5 and Rue._at(l, tr.s).distance_to(me) < 9.0, "le tramway s'arrête à %.1f m de la voiture" % Rue._at(l, tr.s).distance_to(me))
+	# passants
+	var n := 0
+	var inside := 0
+	var road := 0
+	var walked := 0.0
+	for i in 900:
+		c.tick(DT, q, 0.0, 0.0)
+		if i % 20: continue
+		for p in r.peds:
+			if p.e < 0: continue
+			n += 1; walked += p.go
+			if not c.walls(p.at, 0.12).is_empty(): inside += 1
+			if not Cite.raised(c.ground(p.at)): road += 1
+	t.ok(n > 300 and walked / n > 0.7, "passants : %d relevés, %.1f m/s" % [n, walked / maxf(n, 1)])
+	t.ok(inside < n * 0.02 and road < n * 0.25, "sur les trottoirs : %d dans un mur, %d en train de traverser, sur %d" % [inside, road, n])
+	var hit := 0
+	for p in r.peds.filter(func(x): return x.e >= 0).slice(0, 8):
+		var f := Vector2.RIGHT
+		var at: Vector2 = p.at - f * 22.0
+		var close := 99.0
+		for i in 120:
+			at += f * 12.0 * DT
+			c.tick(DT, at, PI, 12.0)
+			var rel: Vector2 = p.at - at
+			if absf(rel.dot(f)) < 2.1: close = minf(close, absf(rel.cross(f)))
+		if close < 0.9: hit += 1
+	t.ok(hit <= 1, "les passants s'écartent d'une voiture à 43 km/h : %d touché(s) sur 8" % hit)
 
 ## Conduit l'itinéraire jusqu'au bout. Rend {ok, time, hits, off}.
 func pilot(goal: String, limit := 260.0) -> Dictionary:

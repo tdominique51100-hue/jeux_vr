@@ -13,20 +13,35 @@ uniform float wet = 0.0;
 uniform float clip = 0.0;      // silhouettes lointaines : effacées en deçà de cette distance
 varying vec3 wp;
 varying flat vec2 id;
+varying flat float lisse;
+varying vec3 nw;
 void vertex() {
 	if (clip > 0.0 && distance(CUSTOM0.xy, CAMERA_POSITION_WORLD.xz) < clip) VERTEX = vec3(0.0, -500.0, 0.0);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	id = UV2;
+	vec3 n = CUSTOM1.xyz;          // normale de la facette, tournée vers l'œil : les ombres rasantes restent propres
+	lisse = step(0.5, dot(n, n));
+	n = lisse > 0.5 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+	NORMAL = dot(n, CAMERA_POSITION_WORLD - wp) < 0.0 ? -n : n;
+	nw = NORMAL;
 }
 float h1(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+vec3 devanture(float q) {
+	const vec3 T[10] = vec3[10](vec3(0.035, 0.037, 0.04), vec3(0.055, 0.12, 0.085), vec3(0.25, 0.035, 0.04), vec3(0.045, 0.075, 0.16), vec3(0.62, 0.59, 0.52), vec3(0.20, 0.12, 0.07), vec3(0.24, 0.25, 0.26), vec3(0.08, 0.20, 0.22), vec3(0.50, 0.44, 0.33), vec3(0.15, 0.05, 0.10));
+	return T[int(q * 9.99)];
+}
 float box(vec2 p, vec2 a, vec2 b, vec2 w) { vec2 q = smoothstep(a - w, a + w, p) * (1.0 - smoothstep(b - w, b + w, p)); return q.x * q.y; }
 void fragment() {
 	float s = floor(id.x + 0.001), r = fract(id.x + 0.001) / 0.9;
 	float nf = floor(id.y + 0.001), shop = step(0.25, fract(id.y + 0.001));
-	vec3 f = normalize(cross(dFdx(wp), dFdy(wp)));
+	vec3 f = lisse > 0.5 ? normalize(nw) : normalize(cross(dFdx(wp), dFdy(wp)));
 	vec3 v = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 	if (dot(f, v) < 0.0) f = -f;
 	vec2 m = vec2(UV.x * (s < 0.5 ? 2.7 : s < 1.5 ? 2.3 : s < 2.5 ? 2.7 : s < 3.5 ? 2.9 : s < 4.5 ? 6.0 : s < 5.5 ? 5.0 : s < 6.5 ? 2.7 : s < 18.5 ? 1.0 : s < 19.5 ? 2.9 : s < 20.5 ? 3.2 : s < 21.5 ? 3.4 : s < 22.5 ? 3.0 : 1.0), wp.y);          // mètres le long du mur
+	// repère du mur : tangente dans le sens de UV.x, échelles réelles de la travée et de l'étage, regard dans ce repère
+	vec3 tx = normalize(vec3(-f.z, 0.0001, f.x)); tx *= dot(tx, dFdx(wp)) * dFdx(UV.x) + dot(tx, dFdy(wp)) * dFdy(UV.x) < 0.0 ? -1.0 : 1.0;
+	vec2 sc = clamp(vec2((abs(dot(tx, dFdx(wp))) + abs(dot(tx, dFdy(wp)))) / max(abs(dFdx(UV.x)) + abs(dFdy(UV.x)), 1e-5), (abs(dFdx(wp.y)) + abs(dFdy(wp.y))) / max(abs(dFdx(UV.y)) + abs(dFdy(UV.y)), 1e-5)), vec2(1.2, 2.2), vec2(9.0, 7.0));
+	vec3 vd = vec3(dot(v, tx), v.y, max(dot(v, f), 0.06));
 	float era = 0.0;      // façades du XXe siècle : même dessin de baie que les styles 0 et 3, autre peau
 	if (s > 18.5 && s < 22.5) { era = s - 18.0; s = era < 1.5 || (era > 2.5 && era < 3.5) ? 0.0 : 3.0; }
 	vec3 col; float rough = 0.9, metal = 0.0, spec = 0.4; vec3 em = vec3(0.0);
@@ -51,7 +66,7 @@ void fragment() {
 			col = mix(vec3(0.77, 0.70, 0.57), vec3(0.70, 0.66, 0.58), r) * (0.66 + 0.36 * pl) * (1.0 - 0.28 * j) * (0.94 + 0.10 * h1(vec3(floor(b), r)));
 			if (nf > 1.5) col *= 1.0 + 0.16 * seen * (smoothstep(0.045, 0.03, g.y) - 0.7 * smoothstep(0.93, 0.98, g.y));
 		}
-		else if (s < 2.5) { float l = texture(brick, m * 0.5).g; col = mix(vec3(0.62, 0.30, 0.20), vec3(0.66, 0.45, 0.32), fract(r * 5.0)) * (0.55 + 1.9 * l); if (g.y < 0.04 && fl > 0.5) col = mix(col, vec3(0.72, 0.68, 0.60), 0.8 * seen); }
+		else if (s < 2.5) { float l = texture(brick, m * 0.5).g; col = mix(vec3(0.62, 0.30, 0.20), vec3(0.66, 0.45, 0.32), fract(r * 5.0)) * (0.78 + 0.95 * l); if (g.y < 0.04 && fl > 0.5) col = mix(col, vec3(0.72, 0.68, 0.60), 0.8 * seen); }
 		else if (s < 3.5) { col = mix(vec3(0.74, 0.73, 0.70), vec3(0.62, 0.58, 0.52), fract(r * 3.0)) * (0.66 + 0.36 * pl); float bd = smoothstep(0.90, 0.92, g.y); col = mix(col, vec3(0.85) * (0.7 + 0.3 * pl), bd * 0.7 * seen); if (fract(r * 11.0) > 0.5 && mod(bay, 3.0) < 0.5) col *= mix(vec3(1.0), 0.8 + 0.5 * vec3(fract(r * 17.0), 0.45, fract(r * 23.0)), 0.55); }
 		else if (s < 4.5) { float q = abs(fract(m.x * 2.6) - 0.5); float dt = clamp(0.2 / max(fwidth(m.x), 0.001), 0.0, 1.0); col = mix(vec3(0.66, 0.68, 0.70), mix(vec3(0.30, 0.38, 0.48), vec3(0.62, 0.56, 0.46), fract(r * 9.0)), step(0.4, r)) * (0.93 + 0.12 * dt * smoothstep(0.2, 0.3, q)); rough = 0.55; if (m.y < -900.0) col *= 1.0; }
 		else if (s < 5.5 || s > 13.5 && s < 18.5) {
@@ -61,13 +76,18 @@ void fragment() {
 		if (era > 0.5 && era < 1.5) {
 			// Art déco de la Reconstruction : ciment pierre, trumeaux en brique, panneaux sculptés et frise
 			vec3 st = mix(vec3(0.76, 0.71, 0.61), vec3(0.70, 0.67, 0.61), fract(r * 5.0)) * (0.66 + 0.38 * pl);
-			vec3 bk = mix(vec3(0.58, 0.27, 0.18), vec3(0.66, 0.45, 0.30), fract(r * 9.0)) * (0.55 + 1.9 * texture(brick, m * 0.5).g);
+			vec3 bk = mix(vec3(0.58, 0.27, 0.18), vec3(0.66, 0.45, 0.30), fract(r * 9.0)) * (0.78 + 0.95 * texture(brick, m * 0.5).g);
 			float pil = 1.0 - smoothstep(0.10, 0.10 + w.x, abs(g.x - 0.5) < 0.5 ? min(g.x, 1.0 - g.x) : 1.0);
 			col = mix(st, bk, step(0.45, fract(r * 3.0)) * pil * step(0.5, fl));
 			float pan = box(g, vec2(0.20, 0.03), vec2(0.80, 0.19), w) * step(0.5, fl);         // allège sculptée
 			vec2 z = vec2((g.x - 0.5) * 2.9, (g.y - 0.11) * 3.0);
-			float orn = fract(r * 7.0) > 0.5 ? step(0.5, fract(z.x * 3.0 + abs(z.y) * 3.0)) : smoothstep(0.16, 0.13, abs(length(vec2(fract(z.x * 2.2) - 0.5, z.y * 2.0)) - 0.22));
-			col = mix(col, st * (0.78 + 0.34 * orn), pan * mix(0.4, 1.0, seen));
+			float kn = fract(r * 7.0), orn;
+			if (kn < 0.15) orn = step(0.5, fract(z.x * 3.0 + abs(z.y) * 3.0));
+			else if (kn < 0.30) orn = smoothstep(0.16, 0.13, abs(length(vec2(fract(z.x * 2.2) - 0.5, z.y * 2.0)) - 0.22));
+			else if (kn < 0.45) { vec2 gr = vec2(abs(z.x), z.y); float an = atan(gr.y + 0.02, gr.x), rr2 = length(gr); orn = smoothstep(0.02, 0.06, 0.26 * abs(cos(an * 2.5)) - rr2) + step(0.35, gr.x) * smoothstep(0.05, 0.03, abs(gr.y - 0.05 * sin(gr.x * 18.0))); }       // guirlande
+			else if (kn < 0.60) orn = step(0.25, fract(z.x * 5.0));          // cannelures
+			else orn = 0.45;                                                  // table nue
+			col = mix(col, st * (0.80 + 0.26 * orn), pan * mix(0.4, 0.9, seen) * step(0.5, fl)); col *= 1.0 - 0.25 * seen * (pan - box(g, vec2(0.215, 0.04), vec2(0.785, 0.18), w)) * step(0.5, fl);
 			if (fl > nf - 1.5 && g.y > 0.90) col = st * (0.80 + 0.30 * step(0.5, fract(m.x * 2.4))) ;
 			if (fl < 0.5) col = st * (1.0 - 0.20 * smoothstep(0.03, 0.0, abs(fract(m.y * 2.2) - 0.5)) * seen);
 		} else if (era > 1.5 && era < 2.5) {
@@ -100,7 +120,8 @@ void fragment() {
 				float n1 = h1(vec3(floor(UV / vec2(0.9, 1.1)), r)); col = mix(vec3(0.07, 0.09, 0.11) * (0.8 + 0.5 * n1), vec3(0.16, 0.17, 0.18), fe * clamp(1.3 - 2.5 * max(ww.x, ww.y), 0.25, 1.0)); rough = mix(0.10, 0.6, fe); em = vec3(1.0, 0.80, 0.52) * night * 0.9 * (0.6 + 0.4 * n1) * (1.0 - fe);
 			} else if (s < 28.5) { col = mix(vec3(0.10, 0.14, 0.11), vec3(0.78, 0.55, 0.16), step(0.3, r)) * (0.75 + 0.5 * pl); rough = mix(0.55, 0.28, step(0.3, r)); }
 			else if (s < 29.5) { float q = length(UV - 0.5); col = r < 0.3 ? vec3(0.08, 0.15, 0.16) : vec3(0.86, 0.85, 0.80); rough = r < 0.3 ? 0.05 : 0.5; em = r < 0.3 ? vec3(0.0) : vec3(0.8, 0.75, 0.6) * night * 0.6; }
-			else { col = vec3(0.025); rough = 0.5; }
+			else if (s < 30.5) { col = vec3(0.025); rough = 0.5; }
+			else col = vec3(0.60, 0.595, 0.57) * (0.66 + 0.36 * pl) * (f.y < -0.5 ? 0.80 : 1.0);
 		}
 		if (s > 5.5 && s < 6.5) { col = mix(vec3(0.74, 0.71, 0.64), vec3(0.60, 0.57, 0.52), r) * (0.6 + 0.42 * pl); }
 		else if (s > 6.5 && s < 7.5) { col = mix(vec3(0.25, 0.33, 0.28), vec3(0.68, 0.68, 0.66), step(0.5, h1(vec3(floor(wp.xz / 25.0), 1.0)))); float q = abs(fract(UV.x * 5.0) - 0.5); col *= 0.55 + 0.6 * smoothstep(0.1, 0.2, q); rough = 0.6; }
@@ -130,34 +151,75 @@ void fragment() {
 			else if (s == 2.0) col = mix(col, vec3(0.76, 0.71, 0.62), frame);
 			else col = mix(col, vec3(0.80), frame * 0.8);
 			if (shopf) {
-				vec3 sc = 0.12 + 0.75 * vec3(fract(r * 13.7), fract(r * 31.1), fract(r * 71.3)) * vec3(0.8, 0.6, 0.7);
-				col = mix(col, sc, max(box(g, vec2(-1.0, 0.76), vec2(2.0, 0.93), w), frame));
+				vec3 dv = devanture(fract(r * 13.7));
+				col = mix(col, dv * (1.0 - 0.3 * step(0.915, g.y)), max(box(g, vec2(-1.0, 0.76), vec2(2.0, 0.93), w), frame));
 			}
-			float sh = 0.45 + 0.55 * smoothstep(b.y, b.y - 0.13, g.y) * smoothstep(a.x, a.x + 0.05, g.x);
-			vec3 gl = mix(vec3(0.030, 0.038, 0.045), vec3(0.30, 0.29, 0.26), step(0.45, hw) * 0.55 * (shopf ? 0.4 : 1.0)) * sh;
-			if (door) { gl = mix(vec3(0.16, 0.10, 0.06), 0.35 * vec3(fract(r * 19.0), 0.4, fract(r * 29.0)), step(0.4, r)) * sh; }
-			else if (gar) gl = vec3(0.74, 0.73, 0.70) * sh * (0.86 + 0.14 * step(0.06, fract(g.y * 7.0)));
-			else if (era > 3.5 && mod(bay, 4.0) == 1.0) gl = vec3(0.10, 0.10, 0.11) * (0.5 + 0.9 * g.y) + 0.10 * step(0.55, g.x);     // loggia en creux
-			else if (!shopf && s < 3.0 && hw > 0.86) gl = vec3(0.72, 0.72, 0.70) * sh * (0.88 + 0.12 * step(0.5, fract(g.y * 22.0)));   // volet roulant baissé
+			// la fenêtre est en retrait dans l'épaisseur du mur : on voit ses tableaux de biais, puis la vitre, puis la pièce
+			float dep = shopf ? 0.22 : gar ? 0.14 : s == 3.0 && era < 0.5 ? 0.09 : 0.14;
+			vec2 gs = g;
+			g -= vd.xy / max(vd.z, 0.26) * dep / sc * seen;       // très de biais, le retrait est borné : il reste toujours du vitrage
+			vec2 wi = w * 1.2;
+			float pane = box(g, a, b, wi);
+			vec3 tab = mix(col, vec3(0.74, 0.71, 0.65), 0.35) * (g.y > b.y ? 0.45 : g.y < a.y ? 1.05 : 0.66 + 0.22 * smoothstep(0.0, 0.25, min(abs(g.x - a.x), abs(g.x - b.x))));       // linteau à l'ombre, appui clair
+			float sh = 0.50 + 0.50 * smoothstep(b.y, b.y - 0.11, g.y) * smoothstep(a.x, a.x + 0.05, g.x);
+			vec3 gl;
+			if (door) {
+				vec2 dq = (g - a) / (b - a); float leaf = abs(fract(dq.x * 2.0) - 0.5), pn = box(vec2(leaf, fract(dq.y * 3.0)), vec2(-0.1, 0.12), vec2(0.34, 0.88), vec2(0.03));
+				vec3 dc = r < 0.35 ? vec3(0.20, 0.115, 0.06) : r < 0.55 ? vec3(0.055, 0.10, 0.075) : r < 0.75 ? vec3(0.06, 0.085, 0.14) : r < 0.9 ? vec3(0.22, 0.035, 0.035) : vec3(0.62, 0.61, 0.58);
+				gl = dc * sh * (0.85 + 0.35 * pn) * (1.0 - 0.6 * smoothstep(0.02, 0.008, abs(dq.x - 0.5)));
+				if (dq.y > 0.84) { gl = vec3(0.07, 0.085, 0.10) * sh; rough = mix(rough, 0.1, pane); }
+				gl = mix(gl, vec3(0.50, 0.38, 0.14), step(length((dq - vec2(0.56, 0.42)) * vec2(1.0, 2.2)), 0.022)); rough = mix(rough, 0.45, pane);
+			}
+			else if (gar) gl = mix(vec3(0.74, 0.73, 0.70), vec3(0.36, 0.28, 0.20), step(0.7, fract(r * 9.0))) * sh * (0.84 + 0.16 * smoothstep(0.03, 0.08, abs(fract(g.y * 7.0) - 0.5)));
+			else if (era > 3.5 && mod(bay, 4.0) == 1.0) gl = vec3(0.24, 0.235, 0.22) * (0.5 + 0.9 * g.y) + 0.14 * step(0.55, g.x);     // loggia en creux
+			else if (!shopf && s < 3.0 && hw > 0.88) gl = vec3(0.70, 0.70, 0.67) * sh * (0.86 + 0.14 * smoothstep(0.1, 0.3, abs(fract(g.y * 22.0) - 0.5)) * seen);   // volet roulant baissé
 			else {
-				float c = 1.0 - smoothstep(0.012, 0.012 + w.x, abs(g.x - 0.5)); c = max(c, 1.0 - smoothstep(0.010, 0.010 + w.y, abs(g.y - mix(a.y, b.y, 0.72))));
-				if (era > 0.5 && era < 1.5) { c = max(c * 0.0, 1.0 - smoothstep(0.011, 0.011 + w.x, min(abs(g.x - 0.37), abs(g.x - 0.63)))); c = max(c, 1.0 - smoothstep(0.009, 0.009 + w.y, abs(g.y - 0.70))); if (g.y > 0.70) c = max(c, (1.0 - smoothstep(0.006, 0.006 + w.x, abs(fract(g.x * 9.0) - 0.5) / 9.0)) * seen); }
-				if (era > 1.5 && era < 2.5) fc = vec3(0.10);
-				gl = mix(gl, fc * 0.85, c * (shopf ? 0.35 : 0.9));
-				float lit = step(shopf ? 0.35 : 0.62, fract(hw * 7.3)) * night;
-				em = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.92, 1.0), step(0.8, hb)) * lit * sh * (1.0 - c) * glass * seen * (shopf ? 1.5 : 0.8);
-				rough = mix(rough, 0.07, glass * seen); spec = mix(spec, 0.75, glass);
+				// pièce derrière la vitre : rayon jusqu'au mur du fond, au plafond, au sol ou à la cloison
+				vec2 rs = shopf ? vec2(1.0, 0.95) : vec2(1.0); float rd = shopf ? 5.0 : 3.6; vec2 lo = vec2(0.0), hi = vec2(1.0, shopf ? 0.90 : 1.0);
+				vec3 dir = vec3(-vd.xy / sc, vd.z / rd); dir.xy = mix(vec2(-1.0), vec2(1.0), step(vec2(0.0), dir.xy)) * max(abs(dir.xy), vec2(1e-4)); vec3 t3 = vec3((mix(lo.x, hi.x, step(0.0, dir.x)) - g.x) / dir.x, (mix(lo.y, hi.y, step(0.0, dir.y)) - g.y) / dir.y, 1.0 / dir.z);
+				float tt = min(t3.x, min(t3.y, t3.z)); vec3 hp = vec3(g, 0.0) + dir * tt; float fall = exp(-hp.z * (shopf ? 1.1 : 2.1));
+				float lit = step(shopf ? 0.25 : 0.60, fract(hw * 7.3)) * night, on = shopf ? max(0.55 * (1.0 - night), lit) : 0.0;
+				vec3 wall = mix(vec3(0.62, 0.58, 0.50), vec3(0.50, 0.56, 0.60), step(0.5, fract(hw * 13.0))); vec3 room;
+				if (tt == t3.y) room = dir.y > 0.0 ? vec3(0.78) + (shopf ? vec3(1.6) * step(abs(fract(hp.z * 4.0) - 0.5), 0.10) * step(abs(fract(hp.x * 2.0) - 0.5), 0.25) : vec3(0.0)) : vec3(0.34, 0.27, 0.20);
+				else if (tt == t3.z) { room = wall; float fu = h1(vec3(floor(hp.x * 3.0), fl + bay * 3.0, r)); if (hp.y < 0.25 + 0.40 * fu) room = vec3(0.34, 0.25, 0.18) * (0.5 + fu); if (!shopf && fu > 0.62 && hp.y > 0.5 && hp.y < 0.72) room = vec3(0.30, 0.34, 0.30) * (0.6 + fu); }
+				else room = wall * 0.82;
+				if (shopf && hp.z > 0.15 && tt != t3.y) {       // rayonnages et marchandises
+					vec2 sq = vec2((tt == t3.z ? hp.x * sc.x : hp.z * rd) * 2.6, hp.y * 7.0); float it = h1(vec3(floor(sq * vec2(2.0, 1.0)), r * 41.0 + bay));
+					if (hp.y < 0.72) room = mix(vec3(0.62, 0.58, 0.52), mix(vec3(0.12 + 0.6 * it), 0.15 + 0.6 * vec3(it, fract(it * 7.3), fract(it * 17.9)), 0.22 * seen), step(0.16, fract(sq.y)) * step(fract(sq.y), 0.45 + 0.5 * fract(it * 5.0)) * step(0.12, fract(sq.x * 2.0))) * 0.9;
+				}
+				gl = room * (shopf ? 0.10 + 0.42 * on : 0.085 + 0.24 * fall * (0.6 + 0.4 * hw)) * sh;
+				vec3 lc = mix(vec3(1.0, 0.70, 0.40), vec3(0.88, 0.93, 1.0), step(shopf ? 0.45 : 0.85, hb));
+				vec3 glow = room * lc * lit * (shopf ? 1.5 : 0.75);
+				// voilages et doubles rideaux
+				if (!shopf) {
+					float cu = fract(hw * 5.7), xr = (g.x - a.x) / (b.x - a.x), fold = 0.80 + 0.20 * sin(xr * 75.0 + 3.0 * sin(xr * 17.0)) * seen;
+					float ve = cu > 0.42 ? 1.0 : 0.0, sd = cu > 0.22 && cu < 0.75 ? step(min(xr, 1.0 - xr), 0.15 + 0.10 * fract(hw * 23.0)) : 0.0;
+					vec3 vo = vec3(0.60, 0.59, 0.56) * fold * sh; gl = mix(gl, vo * 0.62, ve * 0.62 * (cu > 0.80 ? step(g.y, mix(a.y, b.y, 0.5)) : 1.0)); glow = mix(glow, lc * lit * 0.55 * fold, ve * 0.6);
+					vec3 dr = (fract(hw * 31.0) > 0.5 ? vec3(0.42, 0.20, 0.16) : vec3(0.44, 0.40, 0.32)) * fold; gl = mix(gl, dr * 0.5 * sh, sd); glow = mix(glow, dr * lc * lit * 0.6, sd);
+				}
+				float c = 1.0 - smoothstep(0.016, 0.016 + wi.x, abs(g.x - 0.5)); c = max(c, 1.0 - smoothstep(0.012, 0.012 + wi.y, abs(g.y - mix(a.y, b.y, 0.72))));
+				if (era > 0.5 && era < 1.5) { c = 1.0 - smoothstep(0.014, 0.014 + wi.x, min(abs(g.x - 0.37), abs(g.x - 0.63))); c = max(c, 1.0 - smoothstep(0.011, 0.011 + wi.y, abs(g.y - 0.70))); if (g.y > 0.70) c = max(c, (1.0 - smoothstep(0.006, 0.006 + wi.x, abs(fract(g.x * 9.0) - 0.5) / 9.0)) * seen); }
+				if (shopf) { c = max(1.0 - smoothstep(0.008, 0.008 + wi.x, abs(g.x - 0.5)), 1.0 - smoothstep(0.012, 0.012 + wi.y, abs(g.y - 0.145))); c = max(c, step(g.y, 0.145)); }
+				c = max(c, 1.0 - box(g, a + vec2(0.018, 0.013), b - vec2(0.018, 0.013), wi));          // dormant
+				if (era > 1.5 && era < 2.5 || s == 3.0 && fract(r * 29.0) > 0.6) fc = vec3(0.10);
+				if (shopf) fc = fract(r * 37.0) > 0.5 ? vec3(0.09) : vec3(0.42, 0.40, 0.36);
+				gl = mix(gl, fc * 0.88 * sh, c * 0.95);
+				// reflet de la façade d'en face, plus clair vers le haut où se voit le ciel
+				float fre = 0.04 + 0.96 * pow(1.0 - clamp(vd.z, 0.0, 1.0), 5.0);
+				gl += vec3(0.34, 0.37, 0.40) * (0.10 + fre * 0.7) * (1.0 - night) * (1.0 - c) * smoothstep(-0.2, 0.9, g.y) * 0.55;
+				em = glow * sh * (1.0 - c) * i * pane * mix(0.35, 1.0, seen);
+				rough = mix(rough, 0.06 + 0.10 * (1.0 - seen), i * pane * (1.0 - c)); spec = mix(spec, 0.6, i * pane * (1.0 - c));
 			}
-			col = mix(col, gl, glass);
+			col = mix(col, mix(tab, gl, pane), i);
+			g = gs;
+			if (!shopf && !door && !gar && !(era > 3.5)) {       // appui de fenêtre saillant et son ombre, coulure dessous
+				float ap = box(g, vec2(a.x - 0.05, a.y - 0.035), vec2(b.x + 0.05, a.y - 0.004), w), om = box(g, vec2(a.x - 0.04, a.y - 0.065), vec2(b.x + 0.05, a.y - 0.035), w);
+				col = mix(col, vec3(0.74, 0.72, 0.67), ap * 0.8 * seen) * (1.0 - 0.40 * om * seen) * (1.0 - 0.10 * seen * step(a.x, g.x) * step(g.x, b.x) * smoothstep(0.0, a.y, g.y) * step(g.y, a.y - 0.06));
+			}
 			if (s < 0.5 && !shopf && !door && !gar && (era < 0.5 || era > 2.5) && fract(r * 41.0) > 0.4) {
 				float q = max(box(g, vec2(a.x - 0.23, a.y), vec2(a.x - 0.045, b.y), w), box(g, vec2(b.x + 0.045, a.y), vec2(b.x + 0.23, b.y), w));
 				vec3 vc = mix(vec3(0.80), vec3(fract(r * 61.0) * 0.4, 0.34, fract(r * 47.0) * 0.5), step(0.4, fract(r * 87.0)));
 				col = mix(col, vc * (0.8 + 0.2 * step(0.35, fract(g.y * 26.0))), q);
-			}
-			if (s == 1.0 && nf > 2.5 && (fl == 1.0 || fl == 4.0) || s == 3.0 && era < 0.5 && fl > 0.5 && fract(r * 11.0) > 0.35 && mod(bay, 2.0) < 0.5 || era > 0.5 && era < 1.5 && fl > 0.5 && fl < nf - 0.5 && mod(bay + floor(r * 9.0), 3.0) < 0.5 || era > 1.5 && era < 2.5 && fl > 0.5) {
-				float bar = box(g, vec2(0.12, 0.02), vec2(0.88, 0.30), w);
-				float pat = max(step(0.5, fract(g.x * 26.0)), step(0.27, g.y)); pat = mix(0.55, pat, clamp(0.02 / w.x, 0.0, 1.0));
-				bool iron = s == 1.0 || era > 0.5; col = mix(col, iron ? vec3(0.03) : vec3(0.70, 0.72, 0.74), bar * (iron ? pat : 0.85)); em *= 1.0 - bar * 0.7; rough = mix(rough, 0.5, bar);
 			}
 		} else if (s > 3.5 && s < 4.5 && above > 0.5 && UV.x > 0.1 - step(1.0, UV.x)) {
 			if (hb < 0.18) { float d = box(g, vec2(0.12, 0.0), vec2(0.88, 0.62), w); col = mix(col, vec3(0.55, 0.57, 0.60) * (0.8 + 0.2 * step(0.5, fract(g.y * 14.0))), d); }
@@ -193,10 +255,11 @@ void fragment() {
 			if (UV.y < 1.0) { float d = step(0.06, x) * step(x, 0.93) * step(UV.y, 0.94); vec3 wd = vec3(0.17, 0.085, 0.045) * (0.8 + 0.4 * step(0.12, fract(x * 7.0))); col = mix(col * 0.8, wd, d); rough = mix(rough, 0.6, d); }
 			else { float k = h1(vec3(floor(UV * vec2(9.0, 7.0)), 4.0)); vec2 f2 = fract(UV * vec2(9.0, 7.0)) - 0.5; col *= 0.55 + 0.55 * smoothstep(0.48, 0.25, length(f2 * vec2(1.3, 0.9))) * (0.7 + 0.3 * k); }
 		} else if (s > 5.5 && s < 6.5 && above > 0.5 && fract(UV.x) > 0.0 && hb < 0.6) {
-			float d = box(g, vec2(0.08, 0.0), vec2(0.92, 0.80), w); col = mix(col, mix(vec3(0.75), vec3(0.32, 0.22, 0.15), step(0.6, r)) * (0.8 + 0.2 * step(0.4, fract(g.x * 7.0))), d);
+			float d = box(g, vec2(0.08, 0.0), vec2(0.92, 0.80), w); col = mix(col, mix(vec3(0.66, 0.66, 0.63), r > 0.8 ? vec3(0.13, 0.20, 0.16) : vec3(0.30, 0.21, 0.14), step(0.6, r)) * (0.80 + 0.20 * smoothstep(0.02, 0.10, abs(fract(g.y * 6.0) - 0.5))), d);
 		}
 		if (s < 6.5) col *= 0.80 + 0.20 * smoothstep(-0.2, 0.25, UV.y);      // pied de mur sali
 	}
+	if (f.y < -0.5) col *= vec3(0.66, 0.68, 0.72);      // dessous de corniche et de balcon
 	NORMAL = normalize((VIEW_MATRIX * vec4(f, 0.0)).xyz);
 	ALBEDO = clamp(col * 0.84, 0.0, 0.9) * (1.0 - wet * 0.25);
 	ROUGHNESS = mix(rough, rough * 0.6, wet); METALLIC = metal; SPECULAR = spec; EMISSION = em;

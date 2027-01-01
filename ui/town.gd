@@ -33,9 +33,17 @@ func build() -> void:
 	d.world.add_child(city)
 	city.setup(d.pc.sc.when if d.pc else "jour")
 	v = city.v
-	if d.pc:
+	for n in d.world.get_children():
+		if n is WorldEnvironment: _plain(n.environment, d.pc.sc.when if d.pc else "tel")
+	if d.pc and d.pc.sc.when == "jour":       # rues étroites : un soleil franc et des ombres qui se lisent
 		for n in d.world.get_children():
-			if n is WorldEnvironment: _plain(n.environment, d.pc.sc.when)
+			if n is WorldEnvironment:
+				n.environment.ambient_light_color = Color(0.05, 0.05, 0.05)
+				n.environment.ambient_light_sky_contribution = 0.34
+				n.environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+				n.environment.tonemap_exposure = 0.9
+				n.environment.adjustment_contrast = 1.06
+			if n is DirectionalLight3D: n.light_energy = 2.7
 	if d.pc == null:
 		for n in d.world.get_children():
 			if n is WorldEnvironment:
@@ -44,28 +52,41 @@ func build() -> void:
 				n.environment.fog_light_color = Color(0.47, 0.57, 0.70)
 				n.environment.fog_sky_affect = 0.0
 				n.environment.fog_aerial_perspective = 0.5
-				n.environment.background_energy_multiplier = 1.35
-			if n is DirectionalLight3D: n.directional_shadow_max_distance = 45.0
+				n.environment.tonemap_exposure = 1.0
+				n.environment.ambient_light_energy = 2.3
+			if n is DirectionalLight3D:
+				n.directional_shadow_max_distance = 55.0
+				n.shadow_normal_bias = 4.0
+				n.shadow_bias = 0.16
+				n.light_energy = 1.6
+				n.light_color = Color(1.0, 0.95, 0.87)
 		snd = AudioStreamPlayer.new()
 		snd.stream = Snd.crash()
 		add_child(snd)
 
 ## Les ciels photographiés montrent les collines de leur pays : en Champagne, l'horizon de la photo est relevé pour ne garder que le ciel.
+## Sous l'horizon, la photo laisse place à la lumière renvoyée par les pavés et les façades : les rues à l'ombre restent lisibles.
 static func _plain(e: Environment, when: String) -> void:
 	var old := e.sky.sky_material as PanoramaSkyMaterial
 	var sh := Shader.new()
 	sh.code = """shader_type sky;
 uniform sampler2D pano : filter_linear, source_color, hint_default_black;
 uniform float lift = 0.1; uniform float energy = 1.0;
+uniform vec3 bounce = vec3(0.3); uniform vec4 haze = vec4(0.0);
 void sky() {
 	float el = asin(clamp(EYEDIR.y, -1.0, 1.0)) / PI; el = el > 0.0 ? lift + el * (1.0 - 2.0 * lift) : max(lift + el, -0.5);
-	COLOR = texture(pano, vec2(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5, 0.5 - el)).rgb * energy;
+	vec3 c = texture(pano, vec2(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5, 0.5 - el)).rgb * energy;
+	c = mix(c, haze.rgb * max(1.0, dot(c, vec3(0.3))), haze.a * (0.55 + 0.45 * exp(-max(EYEDIR.y, 0.0) * 5.0)));
+	if (AT_CUBEMAP_PASS) c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.20, 1.25, 1.36), 0.45 * haze.a / 0.6);     // à l'ombre, la rue n'est pas bleu nuit
+	COLOR = AT_CUBEMAP_PASS ? mix(c, bounce, smoothstep(0.02, -0.10, EYEDIR.y)) : c;
 }"""
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.set_shader_parameter("pano", old.panorama)
-	m.set_shader_parameter("lift", {"jour": 0.05, "soir": 0.05, "pluie": 0.0, "nuit": 0.13}[when])
+	m.set_shader_parameter("lift", {"jour": 0.05, "soir": 0.05, "pluie": 0.0, "nuit": 0.13, "tel": 0.0}[when])
 	m.set_shader_parameter("energy", old.energy_multiplier)
+	m.set_shader_parameter("bounce", {"jour": Vector3(0.52, 0.48, 0.42), "soir": Vector3(0.34, 0.24, 0.17), "pluie": Vector3(0.20, 0.21, 0.22), "nuit": Vector3(0.05, 0.036, 0.022), "tel": Vector3(0.66, 0.63, 0.58)}[when])
+	m.set_shader_parameter("haze", {"tel": Vector4(0.42, 0.58, 0.80, 0.60), "jour": Vector4(0.55, 0.68, 0.84, 0.18)}.get(when, Vector4.ZERO))
 	e.sky.sky_material = m
 
 func ready_car() -> void:

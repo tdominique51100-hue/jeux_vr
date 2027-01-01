@@ -72,6 +72,9 @@ func name_(e: int) -> String: return head.names[e_i[e * 7 + 6]]
 func one_way(e: int) -> bool: return e_i[e * 7 + 2] == 1
 static func plan(p: Vector2) -> Vector2: return Vector2(-p.x, p.y)
 
+## Table écrite par l'outil : enseignes et plaques rangées par tuile, arrêts de tramway.
+func table(k: String) -> Variant: return JSON.parse_string(blob(k).get_string_from_utf8())
+
 func relief() -> void: Relief.use(blob("relief").to_float32_array(), int(head.rx), head.rx0, head.rs)
 
 ## Végétation au sol (un octet par carré de 4 m), lue sur la photo aérienne infrarouge de l'IGN.
@@ -185,14 +188,14 @@ func route(a: Vector2, b: Vector2, heading := Vector2.ZERO) -> Dictionary:
 func tile(k: Vector2i) -> Dictionary:
 	var b := blob("%d_%d" % [k.x, k.y])
 	if b.is_empty(): return {}
-	var h := b.slice(0, 24).to_int32_array()
-	var o := 24
-	var cut := [h[0] * 12, h[0] * 8, h[1] * 4, h[2] * 12, h[2] * 8, h[2] * 8, h[3] * 4, h[4] * 16, h[5] * 16, 160000]
+	var h := b.slice(0, 32).to_int32_array()
+	var o := 32
+	var cut := [h[0] * 12, h[0] * 8, h[1] * 4, h[2] * 12, h[2] * 8, h[2] * 8, h[2] * 4, h[3] * 4, h[4] * 16, h[5] * 16, 160000, h[6] * 12, h[6] * 8, h[6] * 8, h[7] * 4]
 	var r := []
 	for n: int in cut:
 		r.append(b.slice(o, o + n))
 		o += n
-	var out := {"k": k, "o": Vector3(head.x0 + (k.x + 0.5) * head.t, 0, head.z0 + (k.y + 0.5) * head.t), "walls": r[7].to_vector4_array(), "objs": r[8].to_vector4_array(), "ground": r[9]}
+	var out := {"k": k, "o": Vector3(head.x0 + (k.x + 0.5) * head.t, 0, head.z0 + (k.y + 0.5) * head.t), "walls": r[8].to_vector4_array(), "objs": r[9].to_vector4_array(), "ground": r[10]}
 	# murs rangés par carrés de 25 m : les collisions ne regardent que les voisins
 	var wb := []
 	for i in 64: wb.append(PackedInt32Array())
@@ -204,12 +207,13 @@ func tile(k: Vector2i) -> Dictionary:
 			for c in range(_sq(minf(w.y, w.w) - q.y), _sq(maxf(w.y, w.w) - q.y) + 1): wb[c * 8 + a].append(i)
 	out.wb = wb
 	out.sol = mesh(r[0].to_vector3_array(), r[1].to_vector2_array(), PackedVector2Array(), r[2].to_int32_array())
-	if h[2] > 0: out.bati = mesh(r[3].to_vector3_array(), r[4].to_vector2_array(), r[5].to_vector2_array(), r[6].to_int32_array())
+	if h[2] > 0: out.bati = mesh(r[3].to_vector3_array(), r[4].to_vector2_array(), r[5].to_vector2_array(), r[7].to_int32_array(), PackedFloat32Array(), r[6])
+	if h[6] > 0: out.fer = mesh(r[11].to_vector3_array(), r[12].to_vector2_array(), r[13].to_vector2_array(), r[14].to_int32_array())
 	return out
 
 static func _sq(x: float) -> int: return clampi(int(x / 25.0), 0, 7)
 
-static func mesh(v: PackedVector3Array, u: PackedVector2Array, u2: PackedVector2Array, ix: PackedInt32Array, c := PackedFloat32Array()) -> ArrayMesh:
+static func mesh(v: PackedVector3Array, u: PackedVector2Array, u2: PackedVector2Array, ix: PackedInt32Array, c := PackedFloat32Array(), nor := PackedByteArray()) -> ArrayMesh:
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = v
@@ -220,6 +224,9 @@ static func mesh(v: PackedVector3Array, u: PackedVector2Array, u2: PackedVector2
 	if not c.is_empty():
 		a[Mesh.ARRAY_CUSTOM0] = c
 		f = Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not nor.is_empty():
+		a[Mesh.ARRAY_CUSTOM1] = nor
+		f |= Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, f)
 	return m

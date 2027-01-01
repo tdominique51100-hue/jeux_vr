@@ -9,6 +9,8 @@ Plan, rues, bâtiments, arbres et mobilier : © contributeurs OpenStreetMap, htt
 Emprises de bâtiments complétées par Microsoft ML Buildings, licence ODbL.
 Relief, hauteurs et formes de toits, position et taille des arbres : IGN, LiDAR HD (modèles numériques de terrain et de hauteur). Couleur des toits et végétation : IGN, BD ORTHO. Bâtiments absents d'OpenStreetMap et largeur des grandes rues : IGN, BD TOPO. Licence Ouverte Etalab 2.0, https://geoservices.ign.fr.
 Année de construction, matériaux et nombre de niveaux : CSTB, Base de données nationale des bâtiments (BDNB), Licence Ouverte Etalab 2.0.
+Noms des commerces : Overture Maps Places (CDLA Permissive 2.0), posés en toutes lettres, sans logo ; ils datent du relevé et certains commerces ont pu changer.
+Silhouettes des passants : corps et articulations de MakeHuman (fichiers graphiques sous CC0), habillés et animés par tools/pietons.py. Panneaux routiers dessinés par tools/panneaux.py.
 Le fichier assets/reims/ville.bin est une base dérivée, distribuée elle aussi sous licence ODbL 1.0. Il est fabriqué par tools/reims.py, tools/reims_ign.py (mesures IGN) et tools/reims_monuments.py (monuments).
 Hauteurs estimées quand aucun relevé ne les donne ; façades imaginées par le jeu dans le style de leur époque ; monuments simplifiés ; ponts et tunnels ramenés au niveau du sol.
 Matières : brick_wall_10, clay_roof_tiles_02, roof_slates_02, white_plaster_02 (Poly Haven, CC0).

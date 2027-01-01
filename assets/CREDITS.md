@@ -3,6 +3,14 @@ Textures, éclairages HDR et objets scannés : Poly Haven (https://polyhaven.com
 Tout le reste (moteurs, sons, circuit) est généré par le jeu.
 Police : Barlow Condensed (Jeremy Tribby), licence SIL OFL 1.1, voir fonts/OFL.txt.
 
+## Ville de Reims
+
+Plan, rues, bâtiments, arbres et mobilier : © contributeurs OpenStreetMap, https://www.openstreetmap.org/copyright, licence ODbL 1.0, diffusés par Overture Maps Foundation (version 2026-12-16.0).
+Emprises de bâtiments complétées par Microsoft ML Buildings, licence ODbL. Relief : SRTM (NASA, USGS), domaine public, tuiles Terrain Tiles de Mapzen.
+Le fichier assets/reims/ville.bin est une base dérivée, distribuée elle aussi sous licence ODbL 1.0. Il est fabriqué par tools/reims.py.
+Hauteurs estimées quand le relevé ne les donne pas ; façades imaginées par le jeu ; ponts et tunnels ramenés au niveau du sol.
+Matières : brick_wall_10, clay_roof_tiles_02, roof_slates_02, white_plaster_02 (Poly Haven, CC0).
+
 ## Édition PC
 
 Poly Haven, licence CC0. Forêts : images tirées de « Fir Tree 01 », « Tree Small 02 » et « Jacaranda Tree ». Arbre « Island Tree 02 » allégé avec `tools/lighten_tree.py`.

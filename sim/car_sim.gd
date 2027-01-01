@@ -26,6 +26,7 @@ var gear_damage := 0.0
 var gear_broken := false
 var surface := 1.0        ## adhérence du sol
 var roll_extra := 0.0
+var grade := 0.0          ## pente dans le sens de la marche, positive en montée
 var ax := 0.0
 var ay := 0.0
 var slip_f := 0.0
@@ -249,7 +250,7 @@ func step(dt: float) -> void:
 	var c := build.car()
 	var drag: float = 0.5 * 1.2 * (c.cx + build.wing * 0.09) * c.s * vx * absf(vx)
 	var roll := (0.012 + roll_extra + (0.05 if wheel_off else 0.0)) * m * g * clampf(vx * 2.0, -1.0, 1.0)
-	var fx_t := fxf * cos(delta) + fxr - fyf * sin(delta) - drag - roll
+	var fx_t := fxf * cos(delta) + fxr - fyf * sin(delta) - drag - roll - m * g * grade
 	var fy_t := fyf * cos(delta) + fyr + fxf * sin(delta)
 	ax = fx_t / m
 	ay = fy_t / m

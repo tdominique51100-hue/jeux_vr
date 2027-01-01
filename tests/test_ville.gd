@@ -1,0 +1,233 @@
+extends RefCounted
+## Reims : données, rues dégagées, itinéraires, circulation, et trajets entiers conduits par un pilote automatique.
+const DT := 1.0 / 60.0
+var g
+var d
+var t
+
+func open(soft := true) -> void:
+	g.data.soft = soft
+	g.build = Build.new(); g.build.car_id = "p208"; g.build.engine_id = CarDB.C["p208"].engine
+	g.go("drive", {"mode": "ville"})
+	await t.process_frame; await t.process_frame
+	d = g.current
+	d.set_process(false)
+
+func run(tt) -> void:
+	t = tt
+	await t.process_frame
+	g = t.root.get_node("Game")
+	g.save_locked = true
+	g.data = g.defaults(); g.data.fullscreen = false
+	t.change_scene_to_file("res://ui/main.tscn")
+	await t.process_frame; await t.process_frame
+	if t.mine(0): data(); await streets()
+	if t.mine(1): await traffic()
+	if t.mine(2): await trips(["Basilique Saint-Remi", "Reims Arena"]); await walls()
+	if t.mine(3): await trips(["Gare de Reims", "Parc de Champagne"]); await screen()
+	g.go("menu")
+	await t.process_frame; await t.process_frame
+	t.ok(not Relief.on and Relief.nx == Relief.NX, "le relief du circuit est rendu en quittant la ville")
+
+func data() -> void:
+	var v := Ville.new()
+	t.ok(v.edges() > 20000 and v.nodes.size() > 15000, "rues : %d" % v.edges())
+	var names := {}
+	var km := 0.0
+	for e in v.edges():
+		names[v.name_(e)] = true
+		if v.drivable(e): km += v.len_[e] / 1000.0
+	t.ok(names.size() > 1000 and km > 350.0, "%d noms de rue, %d km" % [names.size(), km])
+	for n in ["Rue de Vesle", "Rue Libergier", "Avenue Jean Jaurès", "Boulevard Lundy", "Rue Chanzy", "Avenue de Laon", "Rue de Venise", "Place Royale"]: t.ok(names.has(n), "rue connue : " + n)
+	t.ok(v.head.dest.size() == 14, "lieux : %d" % v.head.dest.size())
+	var from := Vector2(-252, 152)
+	for x in v.head.dest:
+		var to := Vector2(x[1], x[2])
+		var r := v.route(from, to)
+		t.ok(not r.is_empty() and r.length >= from.distance_to(to) * 0.75 and r.length < from.distance_to(to) * 2.5 + 900.0, "itinéraire vers %s : %d m" % [x[0], r.get("length", -1)])
+		if r.is_empty(): continue
+		var gap := 0.0
+		for i in range(1, r.line.size()): gap = maxf(gap, 0.0 if v.nearest((r.line[i] + r.line[i - 1]) * 0.5, Callable(), 12.0).get("d", 99.0) < 1.0 else 1.0)
+		t.ok(gap == 0.0, "itinéraire vers %s : toujours sur une rue" % x[0])
+	# jamais deux verts en travers au même carrefour
+	var clash := 0
+	for i in v.lights.size():
+		for j in i:
+			if Vector2(v.lights[i].x - v.lights[j].x, v.lights[i].y - v.lights[j].y).length() > 20.0 or v.light_at[i] != v.light_at[j]: continue
+			if absf(cos(v.lights[i].z - v.lights[j].z)) > 0.3: continue
+			for k in 50: if v.light(i, k) == 0 and v.light(j, k) == 0: clash += 1
+	t.ok(v.lights.size() > 250 and clash == 0, "feux : %d, verts croisés : %d" % [v.lights.size(), clash])
+	var bad := 0
+	for i in int(v.head.nx):
+		for j in int(v.head.nz):
+			if (i + j) % 7 == 0 and v.tile(Vector2i(i, j)).is_empty(): bad += 1
+	t.ok(bad == 0, "tuiles lisibles")
+	v.relief()
+	var lo := INF; var hi := -INF; var steep := 0.0
+	for i in 90:
+		for j in 90:
+			var p := Vector2(-4300 + i * 96, -4300 + j * 96)
+			lo = minf(lo, Relief.h(p)); hi = maxf(hi, Relief.h(p)); steep = maxf(steep, 1.0 - Relief.normal(p).y)
+	t.ok(lo > -60.0 and hi < 120.0 and hi - lo > 25.0 and steep < 0.05, "relief de %.0f à %.0f m, pente %.3f" % [lo, hi, steep])
+	Relief.off()
+
+## Les chaussées sont libres : ni mur ni poteau dans la voie, et du bitume sous les roues.
+func streets() -> void:
+	await open(false)
+	var v: Ville = d.town.v
+	var c: Cite = d.town.city
+	var soil := 0; var wall := 0; var post := 0; var n := 0
+	var worst := ""
+	for q in [Vector2(-200, 100), Vector2(-500, -500), Vector2(600, 1100), Vector2(-1500, 900), Vector2(1700, -1200), Vector2(900, -2400), Vector2(-2300, -900)]:
+		c.prime(q, 260.0)
+		var seen := {}
+		for i in range(-2, 3):
+			for j in range(-2, 3):
+				for e in v.around(q + Vector2(i, j) * 100.0):
+					if seen.has(e) or not v.drivable(e): continue
+					seen[e] = true
+					var s := 1.0
+					while s < v.len_[e]:
+						var p: Vector2 = v.along(e, s)[0]
+						s += 4.0
+						if p.distance_to(q) > 250.0: continue
+						n += 1
+						if not c.ground(p) in [Ville.AS, Ville.PK]: soil += 1
+						if not c.walls(p, 0.95).is_empty(): wall += 1; worst = "%s %s" % [v.name_(e), p]
+						if not c.posts(p, 1.0).filter(func(x): return x[0].distance_to(p) < 0.95).is_empty(): post += 1
+	t.ok(n > 2500 and soil < n * 0.002, "bitume au milieu des rues : %d défauts sur %d" % [soil, n])
+	t.ok(wall < n * 0.002, "aucun mur dans les rues : %d sur %d, %s" % [wall, n, worst])
+	t.ok(post < n * 0.004, "aucun poteau au milieu des rues : %d sur %d" % [post, n])
+
+func traffic() -> void:
+	await open(false)
+	var c: Cite = d.town.city
+	d.town._put(Vector2(252, 152), 0.0)
+	c.cars.clear()
+	var far := 0; var n := 0; var moved := 0.0; var in_wall := 0; var red := 0; var touch := 0
+	var was := {}
+	for i in 60 * 70:
+		c.tick(DT, c.here, 0.0, 0.0)
+		if i % 20 == 0: await t.process_frame
+		for a in c.cars:
+			if a.e < 0: was.erase(a); continue
+			moved += a.v * DT
+			if i % 10: continue
+			n += 1
+			if c.v.nearest(a.at, Callable(), 12.0).get("d", 99.0) > 5.5: far += 1
+			if not c.walls(a.at, 0.6).is_empty(): in_wall += 1
+			for b in c.cars:
+				if b != a and b.e >= 0 and not Crash.overlap(Ville.plan(a.at), a.yaw, a.half * 0.9, Ville.plan(b.at), b.yaw, b.half * 0.9).is_empty(): touch += 1
+			# feu franchi au rouge ?
+			for k in c.v.on_edge.get(a.e, []):
+				var l := c.v.lights[k]
+				var f := Vector2(-cos(l.z), -sin(l.z))
+				var x: float = (a.at - Vector2(l.x, l.y)).dot(f) + a.half.x
+				if Vector2(-cos(a.yaw), sin(a.yaw)).dot(f) < 0.5: continue
+				if x > 0.0 and x < 6.0 and was.get([a.car, k], -9.0) <= 0.0 and was.get([a.car, k], -9.0) > -6.0 and c.v.light(k, c.clock) == 2 and c.v.light(k, c.clock - 1.5) == 2: red += 1
+				was[[a.car, k]] = x
+	t.ok(n > 800 and moved / (n * 10 * DT) > 2.0, "circulation : %d relevés, %.1f m/s de moyenne" % [n, moved / maxf(n * 10 * DT, 1.0)])
+	t.ok(far < n * 0.01, "les voitures restent sur la chaussée : %d écarts sur %d" % [far, n])
+	t.ok(in_wall < n * 0.01, "aucune voiture dans un mur : %d sur %d" % [in_wall, n])
+	t.ok(red <= 2, "feux respectés : %d franchis au rouge" % red)
+	t.ok(touch < n * 0.02, "pas de voitures emmêlées : %d sur %d" % [touch, n])
+	# une voiture percutée part, puis s'arrête
+	var a: Dictionary = c.cars.filter(func(x): return x.e >= 0)[0]
+	var p0: Vector2 = a.at
+	c.strike(a, Vector2(6, 0), 1.0)
+	for i in 150: c.tick(DT, c.here, 0.0, 0.0)
+	t.ok(a.at.distance_to(p0) > 0.8 and a.vel.length() < 0.1, "voiture percutée déplacée de %.1f m" % a.at.distance_to(p0))
+
+## Conduit l'itinéraire jusqu'au bout. Rend {ok, time, hits, off}.
+func pilot(goal: String, limit := 260.0) -> Dictionary:
+	var tw = d.town
+	d.restart()
+	tw.city.quiet = true
+	for c in tw.city.cars: c.e = -1; c.at = Vector2(1e6, 1e6); c.car.position.y = -300
+	for x in tw.v.head.dest: if x[0] == goal: tw.set_goal({"name": x[0], "p": Vector2(x[1], x[2])})
+	var s: CarSim = d.sim
+	var r := {"ok": false, "time": 0.0, "hits": 0, "off": 0, "way": tw.way.length, "stuck": ""}
+	var still := 0.0
+	var n := 0
+	while r.time < limit and not tw.goal.is_empty():
+		var q := Ville.plan(s.pos)
+		var run: float = tw._run(q)
+		var line: PackedVector2Array = tw.way.line
+		var at := func(x: float) -> Vector2:
+			x = minf(x, tw.way.length - 0.1)
+			var i: int = tw.way_i
+			while i < line.size() - 2 and tw.way.cum[i + 1] < x: i += 1
+			return line[i].lerp(line[i + 1], clampf((x - tw.way.cum[i]) / maxf(line[i].distance_to(line[i + 1]), 0.01), 0.0, 1.0))
+		var f := Ville.plan(Vector2.from_angle(s.yaw))
+		var look := 4.0 + maxf(s.vx, 0.0) * 0.45
+		var to: Vector2 = at.call(run + look)
+		var al := f.angle_to(to - q)
+		var want := 14.0
+		for k in [6.0, 12.0, 20.0, 30.0]:
+			var b: float = absf((at.call(run + k) - at.call(run + k - 4.0) as Vector2).angle_to(at.call(run + k + 4.0) - at.call(run + k)))
+			if b > 0.12: want = minf(want, sqrt(maxf(1.9 * 5.0 / b, 9.0) + maxf(k - 8.0, 0.0) * 5.0))
+		if absf(al) > 0.9: want = 3.0
+		s.steer = 1.0
+		var top := s.wheel_angle()
+		s.steer = clampf(-atan(2.0 * 2.55 * sin(al) / maxf(q.distance_to(to), 3.0)) / top, -1.0, 1.0)
+		s.throttle = clampf((want - s.vx) * 0.4, 0.0, 0.7)
+		s.brake = clampf((s.vx - want) * 0.25, 0.0, 0.8)
+		tw.drive(DT)
+		if tw.goal.is_empty(): r.ok = true; break
+		var v0 := s.vx
+		if d.pc: d.pc.collide(DT)
+		else: tw.collide(DT)
+		if v0 - s.vx > 0.8: r.hits += 1; r.stuck = "choc %s %s" % [q, tw.plate.text]
+		if not tw.city.ground(q) in [Ville.AS, Ville.PK, Ville.SW, Ville.PL]: r.off += 1
+		r.time += DT
+		n += 1
+		if n % 15 == 0: await t.process_frame
+		still = still + DT if s.vx < 0.4 else 0.0
+		if still > 9.0: r.stuck = "arrêt %s %s" % [q, tw.plate.text]; break
+	return r
+
+func trips(list: Array) -> void:
+	await open(false)
+	for x in list: judge(x, await pilot(x), "")
+
+func judge(x: String, r: Dictionary, note: String) -> void:
+	t.ok(r.ok, "trajet vers %s%s : %d m en %d s, %s" % [x, note, r.way, r.time, r.stuck])
+	t.ok(r.hits <= 1, "trajet vers %s%s : %d chocs, %s" % [x, note, r.hits, r.stuck])
+	t.ok(r.off < r.time * 60.0 * 0.05, "trajet vers %s%s : %d images hors chaussée" % [x, note, r.off])
+
+## Lancée de travers dans les façades, la voiture ne traverse jamais un mur.
+func walls() -> void:
+	var tw = d.town
+	tw.city.quiet = true
+	var s: CarSim = d.sim
+	for k in 8:
+		tw._put(Vector2(252, 152), k * TAU / 8.0 + 0.2)
+		s.vx = 22.0; s.wf = 22.0 / s.radius; s.wr = s.wf
+		var cross := 0
+		for i in 240:
+			s.throttle = 0.5; s.brake = 0.0; s.steer = 0.0
+			var a := Ville.plan(s.pos)
+			tw.drive(DT); tw.collide(DT)
+			var b := Ville.plan(s.pos)
+			for w in tw.city.walls(b, 3.0): if Geometry2D.segment_intersects_segment(a, b, w[0], w[1]) != null: cross += 1
+			if i % 30 == 0: await t.process_frame
+		t.ok(cross == 0 and is_finite(s.vx), "direction %d : aucun mur traversé" % k)
+
+func screen() -> void:
+	var tw = d.town
+	d.restart()
+	tw._guide(Ville.plan(d.sim.pos))
+	t.ok(tw.plate.text == "Rue Libergier" and tw.sign_.visible, "plaque de rue : " + tw.plate.text)
+	tw.open_map()
+	await t.process_frame; await t.process_frame
+	var m: CityMap = tw.big
+	t.ok(m != null, "le plan s'ouvre")
+	var q := Vector2(-705, -520)
+	m.pick((q - m.at) * m.zoom + m._mid())
+	t.ok(tw.big == null and not tw.goal.is_empty() and tw.goal.p.distance_to(q) < 130.0, "toucher le plan lance l'itinéraire")
+	tw._guide(Ville.plan(d.sim.pos))
+	t.ok(tw.turn_.text.contains("dans") and tw.turn_.text.contains("m"), "consigne : " + tw.turn_.text.replace("\n", " / "))
+	tw._put(Vector2(300, 250), 1.0)
+	tw.rescue()
+	var n: Dictionary = tw.v.nearest(Ville.plan(d.sim.pos), tw.v.drivable, 20.0)
+	t.ok(not n.is_empty() and n.d < 3.0, "remise sur la route")

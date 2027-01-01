@@ -10,6 +10,20 @@ const Z0 := -250.0
 const STEP := 3.0
 static var on := false                 ## circuit vallonné à l'écran
 static var _h := PackedFloat32Array()
+# grille en service : celle du circuit, ou celle de Reims
+static var nx := NX
+static var nz := NZ
+static var x0 := X0
+static var z0 := Z0
+static var pas := STEP
+
+static func use(h_: PackedFloat32Array, n: int, o: float, s: float) -> void:
+	_h = h_; nx = n; nz = n; x0 = o; z0 = o; pas = s; on = true
+
+## Rend le terrain plat et la grille du circuit.
+static func off() -> void:
+	if nx != NX: _h = PackedFloat32Array()
+	nx = NX; nz = NZ; x0 = X0; z0 = Z0; pas = STEP; on = false
 
 ## Altitude de la piste le long du tour, de 0 à 1 : ligne droite plate, montée, crête, descente vers une cuvette, bosse, retour.
 const PROFILE := [Vector2(0.0, 0.0), Vector2(0.085, 0.0), Vector2(0.17, 2.6), Vector2(0.27, 9.0), Vector2(0.35, 11.5), Vector2(0.43, 7.5), Vector2(0.52, 0.5), Vector2(0.58, -2.8), Vector2(0.66, 0.8), Vector2(0.74, 5.2), Vector2(0.80, 4.4), Vector2(0.90, 0.6), Vector2(0.95, 0.0), Vector2(1.0, 0.0)]
@@ -40,19 +54,19 @@ static func h(p: Vector2) -> float:
 	if not on: return 0.0
 	if _h.is_empty(): grid()
 	if _h.is_empty(): return 0.0
-	var u := clampf((-p.x - X0) / STEP, 1.0, NX - 2.001)
-	var v := clampf((p.y - Z0) / STEP, 1.0, NZ - 2.001)
-	var i := clampi(int(u + 0.5), 1, NX - 2)
-	var j := clampi(int(v + 0.5), 1, NZ - 2)
+	var u := clampf((-p.x - x0) / pas, 1.0, nx - 2.001)
+	var v := clampf((p.y - z0) / pas, 1.0, nz - 2.001)
+	var i := clampi(int(u + 0.5), 1, nx - 2)
+	var j := clampi(int(v + 0.5), 1, nz - 2)
 	var a := u - i
 	var b := v - j
 	var a0 := 0.5 * (0.5 - a) * (0.5 - a)
 	var a1 := 0.75 - a * a
 	var a2 := 0.5 * (0.5 + a) * (0.5 + a)
-	var k := (j - 1) * NX + i - 1
+	var k := (j - 1) * nx + i - 1
 	return (_h[k] * a0 + _h[k + 1] * a1 + _h[k + 2] * a2) * 0.5 * (0.5 - b) * (0.5 - b) \
-		+ (_h[k + NX] * a0 + _h[k + NX + 1] * a1 + _h[k + NX + 2] * a2) * (0.75 - b * b) \
-		+ (_h[k + 2 * NX] * a0 + _h[k + 2 * NX + 1] * a1 + _h[k + 2 * NX + 2] * a2) * 0.5 * (0.5 + b) * (0.5 + b)
+		+ (_h[k + nx] * a0 + _h[k + nx + 1] * a1 + _h[k + nx + 2] * a2) * (0.75 - b * b) \
+		+ (_h[k + 2 * nx] * a0 + _h[k + 2 * nx + 1] * a1 + _h[k + 2 * nx + 2] * a2) * 0.5 * (0.5 + b) * (0.5 + b)
 
 static func normal(p: Vector2) -> Vector3:
 	if not on: return Vector3.UP

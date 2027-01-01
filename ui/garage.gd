@@ -37,7 +37,7 @@ func _ready() -> void:
 	add_child(UI.place(info, [0, 1, 0, 1], [UI.MARGIN, -108, UI.MARGIN + 760, -80]))
 	var acts := UI.hbox(10)
 	add_child(UI.place(acts, [0, 1, 0, 1], [UI.MARGIN, -72, UI.MARGIN + 560, -14]))
-	for a in [["Banc de puissance", _dyno], ["400 mètres", func(): _go("drag")], ["Circuit", func(): _go("track")]]:
+	for a in [["Banc de puissance", _dyno], ["400 mètres", func(): _go("drag")], ["Circuit", func(): _go("track")], ["Reims", func(): _go("ville")]]:
 		var b := UI.button(a[0], a[1], true, 58)
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		acts.add_child(b)

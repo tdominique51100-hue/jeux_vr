@@ -61,7 +61,8 @@ func _pc_list(v: VBoxContainer) -> void:
 		["Bac à sable", "Pannes, réglages, casse", "bench", {"mode": "sandbox"}],
 		["Garage et swap", "Greffer un moteur", "garage", {}],
 		["Poste de réglage", "Tout régler, moteur tournant", "tune", {}],
-		["Aire d'essais", "Chocs, slalom, glisse", "drive", {"mode": "zone"}]])
+		["Aire d'essais", "Chocs, slalom, glisse", "drive", {"mode": "zone"}],
+		["Rouler dans Reims", "La vraie ville, rue par rue", "drive", {"mode": "ville"}]])
 	var h := UI.hbox(9)
 	v.add_child(h)
 	for b in [UI.button("Réglages", func(): Game.go("settings"), false, 52), UI.button("Quitter", func(): Game.save(); get_tree().quit(), false, 52)]:
@@ -79,8 +80,9 @@ func _phone_list(v: VBoxContainer) -> void:
 		["Garage et swap", "Greffer un moteur", "garage", {}],
 		["Poste de réglage", "Tout régler, moteur tournant", "tune", {}],
 		["Bureau d'études", "Dessiner son moteur", "design", {}],
-		["Marché", "Acheter, réparer, revendre", "market", {}]])
-	v.add_child(UI.button("Réglages", func(): Game.go("settings"), false, 56))
+		["Marché", "Acheter, réparer, revendre", "market", {}],
+		["Rouler dans Reims", "La vraie ville, rue par rue", "drive", {"mode": "ville"}],
+		["Réglages", "Son, conduite, affichage", "settings", {}]])
 
 func _grid(v: VBoxContainer, list: Array) -> void:
 	var g := GridContainer.new()

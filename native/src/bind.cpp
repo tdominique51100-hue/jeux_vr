@@ -29,7 +29,7 @@ class MondeSouple : public RefCounted {
 protected:
 	static void _bind_methods() {
 #define D(n, ...) ClassDB::bind_method(D_METHOD(#n, ##__VA_ARGS__), &MondeSouple::n)
-		D(corps, "sommets", "reglages"); D(roue, "corps", "reglages"); D(boite, "place", "demi", "mu"); D(bouge_boite, "id", "place", "vitesse");
+		D(corps, "sommets", "reglages"); D(roue, "corps", "reglages"); D(boite, "place", "demi", "mu"); D(bouge_boite, "id", "place", "vitesse"); D(boite_forme, "id", "place", "demi");
 		D(place, "corps", "place", "vitesse"); D(commande, "corps", "roue", "couple", "frein", "braquage", "bloquee"); D(avance, "dt");
 		D(repere, "corps"); D(roue_place, "corps", "roue"); D(roue_etat, "corps", "roue"); D(etat, "corps"); D(chocs, "corps"); D(ecrasement, "corps");
 		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(asperites, "k"); D(relief, "hauteurs", "colonnes", "x", "z", "pas"); D(hauteur, "x", "z"); D(pente, "x", "z"); D(sol_roue, "corps", "roue", "adherence", "rugosite", "trainee", "vibreur"); D(antiblocage, "corps", "oui"); D(gomme, "corps", "temperature", "ideale");
@@ -71,6 +71,10 @@ public:
 		soft::Box b; b.r = m(t.basis.orthonormalized()); b.c = v(t.origin); b.h = v(h); b.mu = mu; b.on = true;
 		w.box.push_back(b);
 		return (int)w.box.size() - 1;
+	}
+	void boite_forme(int i, const Transform3D &t, const Vector3 &h) {
+		if (i < 0 || i >= (int)w.box.size()) return;
+		w.box[i].h = v(h); w.box[i].r = m(t.basis.orthonormalized()); w.box[i].c = v(t.origin); w.box[i].v = V();
 	}
 	void bouge_boite(int i, const Transform3D &t, const Vector3 &s) {
 		if (i < 0 || i >= (int)w.box.size()) return;

@@ -116,7 +116,8 @@ func _bench() -> void:
 		["Bac à sable", "Pannes, réglages, mesures, démontage libre", func(): Game.go("bench", {"mode": "sandbox"})]])
 
 func _drive() -> void:
-	_ask("Où rouler ?", [["Circuit", "Trois virages lents, une longue ligne droite", func(): Game.go("drive", {"mode": "track"})],
+	_ask("Où rouler ?", [["Reims", "La vraie ville, rue par rue, avec sa circulation", func(): Game.go("drive", {"mode": "ville"})],
+		["Circuit", "Trois virages lents, une longue ligne droite", func(): Game.go("drive", {"mode": "track"})],
 		["400 mètres départ arrêté", "Arbre de Noël et chronomètre", func(): Game.go("drive", {"mode": "drag"})],
 		["Aire d'essais", "Murs, plots, barrières : ici on a le droit de casser", func(): Game.go("drive", {"mode": "zone"})]])
 

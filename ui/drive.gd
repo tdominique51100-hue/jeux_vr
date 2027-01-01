@@ -25,6 +25,8 @@ var cam_yaw := 0.0
 var fell := ""
 var map_view: Control
 var veil: Control
+var town: Town               ## Reims
+var shake := 0.0
 var pc: DrivePc              ## habillage et commandes de l'édition PC, nul sur téléphone
 
 func _ready() -> void:
@@ -39,16 +41,23 @@ func _ready() -> void:
 	else: Kit.studio(world, false)
 	if mode == "track": track = Track.new()
 	if pc: pc.build()
+	if mode == "ville":
+		town = Town.new(self)
+		add_child(town)
+		town.build()
+	elif pc: pass
 	elif mode == "track": _build_track()
 	else: _build_strip()
 	car = CarView.new()
 	world.add_child(car)
 	car.setup(Game.build)
 	if pc: pc.ready_car()
+	if town: town.ready_car()
 	_own_look()
 	cam = Camera3D.new()
 	cam.fov = 62
 	cam.far = 1200 if not pc else 2500
+	if town: cam.far = 2600 if not pc else 5000
 	world.add_child(cam)
 	cam.make_current()
 	audio = EngineAudio.new()
@@ -76,9 +85,11 @@ func rebuild_car() -> void:
 	car.setup(Game.build)
 	if pc.body: pc.body.queue_free(); pc.body = null
 	pc.ready_car(); _own_look()
+	if town: town.ready_car()
 
 func _rescue_any() -> void:
-	if mode == "track": _rescue()
+	if town: town.rescue()
+	elif mode == "track": _rescue()
 	elif mode == "zone":
 		for k in ["vx", "vy", "yaw_rate", "wf", "wr"]: sim.set(k, 0.0)
 		if pc.soft: pc.put(sim.pos, sim.yaw)
@@ -106,7 +117,7 @@ func restart() -> void:
 		phase = "stage"
 		sim.launch_hold = true
 		lbl_info.text = "Maintiens les gaz pour lancer le compte à rebours."
-	elif mode == "zone": phase = "run"
+	elif mode in ["zone", "ville"]: phase = "run"
 	else:
 		phase = "run"
 		track.idx = track.pts.size() - 6
@@ -122,6 +133,7 @@ func restart() -> void:
 		if not o.is_empty():
 			for f in o.faults: if f.id != "distribution_rompue": sim.eng.add_fault(f.id, int(f.cyl), f.sev)
 		pc.restart()
+	if town: town.restart()
 	cam_yaw = sim.yaw
 	_lamps(0)
 
@@ -402,6 +414,10 @@ func _hud() -> void:
 	top.add_child(UI.button("Retour", back, false, 46))
 	top.add_child(UI.button("Recommencer", restart, false, 46))
 	if mode == "track": top.add_child(UI.button("Remettre en piste", _rescue, false, 46))
+	if town:
+		top.add_child(UI.button("Remettre sur la route", town.rescue, false, 46))
+		top.add_child(UI.button("Plan", town.open_map, false, 46))
+		town.hud()
 	lbl_time = UI.title("", 40)
 	lbl_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_info = UI.label("", 22, UI.TXT)
@@ -432,14 +448,15 @@ func _hud() -> void:
 		add_child(UI.place(p, a, o))
 	add_pad.call("gas", TouchPad.new("slide", "Gaz", KEY_UP), [1, 1, 1, 1], [-UI.MARGIN - 116, -262, -UI.MARGIN, -14])
 	add_pad.call("brake", TouchPad.new("slide", "Frein", KEY_DOWN, UI.BAD), [1, 1, 1, 1], [-UI.MARGIN - 242, -200, -UI.MARGIN - 126, -14])
-	if mode == "track":
+	if mode in ["track", "ville"]:
 		if not Game.data.tilt:
 			add_pad.call("left", TouchPad.new("hold", "Gauche", KEY_LEFT), [0, 1, 0, 1], [UI.MARGIN, -154, UI.MARGIN + 132, -14])
 			add_pad.call("right", TouchPad.new("hold", "Droite", KEY_RIGHT), [0, 1, 0, 1], [UI.MARGIN + 142, -154, UI.MARGIN + 274, -14])
-		map_view = Control.new()
-		map_view.mouse_filter = MOUSE_FILTER_IGNORE
-		map_view.draw.connect(_draw_map)
-		add_child(UI.place(map_view, [1, 0, 1, 0], [-UI.MARGIN - 190, 14, -UI.MARGIN, 134]))
+		if mode == "track":
+			map_view = Control.new()
+			map_view.mouse_filter = MOUSE_FILTER_IGNORE
+			map_view.draw.connect(_draw_map)
+			add_child(UI.place(map_view, [1, 0, 1, 0], [-UI.MARGIN - 190, 14, -UI.MARGIN, 134]))
 	if not Game.data.auto and not s.is_ev():
 		var x0 := UI.MARGIN if mode == "drag" else UI.MARGIN
 		var y0 := -14 if mode == "drag" else -164
@@ -482,6 +499,11 @@ func _process(dt: float) -> void:
 		gas = g.x; brk = g.y
 	if mode == "drag": _drag(dt, gas, brk)
 	elif mode == "zone": pc.drive_zone(dt, gas, brk)
+	elif town:
+		if town.big: gas = 0.0; brk = maxf(brk, 0.5) if sim.vx > 1.0 else 0.4
+		_helm(dt, gas, brk)
+		town.drive(dt)
+		if pc == null: town.collide(dt)
 	else: _lap(dt, gas, brk)
 	if pc: pc.collide(dt)
 	_show(dt)
@@ -556,7 +578,8 @@ func _drag_end() -> void:
 	Game.save()
 	veil = UI.dialog(self, "Résultat", v, [["Garage", func(): veil = null; Game.go("garage")], ["Refaire", func(): veil = null; restart(), true]], 560)
 
-func _lap(dt: float, gas: float, brk: float) -> void:
+## Volant, pédales et marche arrière.
+func _helm(dt: float, gas: float, brk: float) -> void:
 	var tgt := 0.0
 	if pc: tgt = Keys.steer()
 	elif Game.data.tilt:
@@ -579,6 +602,9 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 	elif sim.gear < 0 and gas > 0.05:
 		sim.brake = 1.0 if sim.vx < -0.5 else 0.0
 		if sim.vx > -0.5: sim.gear = 1
+
+func _lap(dt: float, gas: float, brk: float) -> void:
+	_helm(dt, gas, brk)
 	var off := absf(track.offset(sim.pos))
 	var on_road := off < Track.HALF + 1.2 or pc != null and pc.soft          # structure souple : le sol est lu roue par roue
 	sim.surface = (pc.grip() if pc else 1.0) if on_road else 0.52
@@ -605,16 +631,24 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 static func lap_text(t: float) -> String: return "%d:%05.2f" % [int(t / 60.0), fmod(t, 60.0)]
 
 func _show(dt: float) -> void:
-	car.transform = Transform3D(Relief.seat(sim.pos, sim.yaw), Scenery.on(sim.pos))
+	car.transform = Transform3D(Relief.seat(sim.pos, sim.yaw), Scenery.on(sim.pos) if town == null else to3(sim.pos, town.height(dt)))
 	var st := sim.wheel_angle()
 	car.animate(st, sim.wf, sim.wr, dt, clampf(sim.ax * 0.0035, -0.045, 0.045), clampf(sim.ay * 0.0045, -0.06, 0.06), sim.brake)
 	if pc and pc.soft: pc.show_soft()
 	cam_yaw = lerp_angle(cam_yaw, sim.yaw + clampf(sim.vy * 0.015, -0.2, 0.2), clampf(dt * 5.0, 0.0, 1.0))
 	var k := clampf(sim.vx / 60.0, 0.0, 1.0)
 	var d := Vector2.from_angle(cam_yaw)
-	var side := d.orthogonal() * (0.0 if mode == "track" else -1.6 * (1.0 - k))
+	var side := d.orthogonal() * (0.0 if mode != "drag" else -1.6 * (1.0 - k))
 	if pc: pc.show(dt)
-	else: cam.look_at_from_position(to3(sim.pos - d * (5.6 + k * 0.8) + side, 1.85), to3(sim.pos + d * 3.0, 0.75))
+	else:
+		var y := car.position.y
+		var at := to3(sim.pos - d * (5.6 + k * 0.8) + side, 1.85 + y)
+		if town:
+			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.9)
+			at = town.clear(to3(sim.pos, y + 1.3), at)
+			shake = lerpf(shake, 0.0, clampf(dt * 5.0, 0.0, 1.0))
+			at += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake
+		cam.look_at_from_position(at, to3(sim.pos + d * 3.0, 0.75 + y))
 	if pc == null: cam.fov = 58.0 + k * 16.0
 	audio.update(sim.eng, dt)
 	var slip := maxf(absf(sim.slip_f), absf(sim.slip_r))
@@ -634,11 +668,12 @@ func _show(dt: float) -> void:
 	rpm.set_value(sim.eng.rpm)
 	lbl_speed.text = str(int(absf(sim.kmh())))
 	lbl_gear.text = "km/h   " + ("cassée" if sim.gear_broken else ("R" if sim.gear < 0 else ("D" if sim.eng.spec.is_ev() else str(sim.gear))))
-	if sim.eng.t_cool > 114.0 and mode == "track": lbl_info.text = "Surchauffe : %d °C, lève le pied !" % sim.eng.t_cool
+	if sim.eng.t_cool > 114.0 and mode in ["track", "ville"]: lbl_info.text = "Surchauffe : %d °C, lève le pied !" % sim.eng.t_cool
 
 func _unhandled_input(e: InputEvent) -> void:
 	if pc: pc.input(e)
 
 func back() -> void:
+	if town and town.big: town.close_map(); return
 	if (get_meta("args", {}) as Dictionary).get("own", "") != "": Game.go("market", {"tab": "Mon parc"})
 	else: Game.go("garage" if not Game.walking or not Gfx.on else "atelier")

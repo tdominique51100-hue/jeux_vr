@@ -180,7 +180,8 @@ func _own_box(v: Control, o: Dictionary) -> void:
 		["Nettoyage complet   40 €", func():
 			if o.clean > 0.97 or not _pay(40): return
 			o.spent += 40; o.clean = 1.0; Game.save(); car.queue_free(); car = null; _list(); _show()],
-		["Prendre le volant", func(): Game.build = Build.from_dict(o.build); Game.challenge = {}; Game.go("drive", {"mode": "zone" if Gfx.on else "track", "own": o.uid})]]:
+		["Prendre le volant", func(): Game.build = Build.from_dict(o.build); Game.challenge = {}; Game.go("drive", {"mode": "zone" if Gfx.on else "track", "own": o.uid})],
+		["Rouler dans Reims", func(): Game.build = Build.from_dict(o.build); Game.challenge = {}; Game.go("drive", {"mode": "ville", "own": o.uid})]]:
 		var bt := UI.button(x[0], x[1], false, 44)
 		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		v.add_child(bt)

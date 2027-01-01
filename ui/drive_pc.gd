@@ -65,12 +65,13 @@ func build() -> void:
 	var when: String = Game.data.when if WHEN.has(Game.data.when) else "jour"
 	Gfx.outdoor(d.world, when)
 	sc = Scenery.new(d.world, when)
-	soft = d.mode in ["track", "zone"] and Game.data.soft and SoftCar.available()
+	soft = d.mode in ["track", "zone", "ville"] and Game.data.soft and SoftCar.available()
 	sc.soft = soft
-	Relief.on = d.mode == "track"
+	if d.mode != "ville": Relief.on = d.mode == "track"
 	match d.mode:
 		"track": sc.track(d.track, d._ribbon, sc.forest)
 		"zone": sc.zone(sc.forest)
+		"ville": pass
 		_:
 			sc.strip(sc.forest)
 			d._tree_lights()
@@ -98,7 +99,7 @@ func ready_car() -> void:
 			l.position = Vector3(-half.x + 0.1, 0.62, z * half.y)
 			l.rotation = Vector3(-0.055, PI / 2 - z * 0.05, 0)
 			l.light_color = Color(1.0, 0.94, 0.82)
-			l.light_energy = 95.0 if sc.when == "nuit" else 14.0
+			l.light_energy = (95.0 if not d.town else 38.0) if sc.when == "nuit" else 14.0
 			l.spot_range = 95.0
 			l.spot_angle = 27.0
 			l.spot_attenuation = 0.55
@@ -174,7 +175,7 @@ func fx() -> void:
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = skid
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-700, -1, -500), Vector3(1400, 3, 1000))
+	mi.custom_aabb = AABB(Vector3(-4500, -80, -4500), Vector3(9000, 200, 9000))
 	d.world.add_child(mi)
 	oil = MultiMesh.new()
 	oil.transform_format = MultiMesh.TRANSFORM_3D
@@ -291,6 +292,7 @@ func hud() -> void:
 	cluster.top = ceilf(cluster.red * 1.1 / 1000.0) * 1000.0
 	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   V vue   H affichage   T ralenti   R redresser   Retour arrière recommencer   F12 photo"
 	if d.mode == "zone" and not soft: t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
+	if d.town: t = "M plan de la ville   " + t
 	if d.mode == "zone" and soft: _menu()
 	Pc.hint(d, t).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d.lbl_info.offset_top += 74; d.lbl_info.offset_bottom += 74
@@ -367,7 +369,9 @@ func reverse(gas: float, brk: float) -> void:
 func collide(dt: float) -> void:
 	_cool = maxf(_cool - dt, 0.0)
 	var s: CarSim = d.sim
+	if d.town: d.town.collide(dt)
 	if soft: _soft_hits(); return
+	if d.town: return
 	for b in sc.boxes:
 		var o := Crash.overlap(s.pos + Vector2((crush.y - crush.x) * 0.5, 0).rotated(s.yaw), s.yaw, half - Vector2((crush.x + crush.y) * 0.5, 0), b.c, b.a, b.h)
 		if not o.is_empty(): _hit(o.n, o.p, o.depth, b.r)
@@ -395,7 +399,11 @@ func _hit(n: Vector2, p: Vector2, depth: float, r: float) -> void:
 	var s: CarSim = d.sim
 	s.pos += n * minf(depth + 0.002, 0.8)
 	var dv := Crash.bounce(s, n, p)
-	if dv < 0.8: return
+	if dv >= 0.8: crash_marks(n, p, dv, r)
+
+## Tôle, mécanique, bruit et étincelles d'un choc de dv m/s.
+func crash_marks(n: Vector2, p: Vector2, dv: float, r: float) -> void:
+	var s: CarSim = d.sim
 	var kmh := dv * 3.6
 	worst = maxf(worst, dv)
 	if _auto > 0.0:
@@ -416,7 +424,7 @@ func _hit(n: Vector2, p: Vector2, depth: float, r: float) -> void:
 			crush[side] = minf(was + deep * 0.85, half.x * 0.55)
 			s.pos -= n * (crush[side] - was)
 	shake = minf(shake + dv * 0.02, 0.35)
-	var w := Scenery.to3(p, 0.5)
+	var w := Scenery.on(p, 0.5)
 	if _cool <= 0.0:
 		_cool = 0.09
 		snd_hit.volume_db = clampf(-26.0 + dv * 2.4, -26.0, 3.0)
@@ -484,6 +492,7 @@ func input(e: InputEvent) -> void:
 	match e.keycode:
 		KEY_C: _next_cam()
 		KEY_V: _view_panel()
+		KEY_M: if d.town: d.town.close_map() if d.town.big else d.town.open_map()
 		KEY_BACKSPACE: d.restart()
 		KEY_T: _slow(not slow)
 		KEY_R: d._rescue_any()
@@ -548,6 +557,7 @@ func show(dt: float) -> void:
 			var at := Scenery.to3(s.pos - f * (long * 0.5 + dd + v * 0.7 + lg.x), ground + sz.z * 0.95 + 0.12 + look.y * 2.0 + lg.y + off.y) + Scenery.to3(f.orthogonal()) * (lg.z - off.z)
 			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.45)
 			_cy = lerpf(_cy, ground, clampf(dt * 9.0, 0.0, 1.0)) if absf(_cy - ground) < 3.0 else ground
+			if d.town: at = d.town.clear(Scenery.on(s.pos, 1.2), at)
 			cam.look_at_from_position(at + jit, Scenery.to3(s.pos + f * 3.0, _cy + sz.z * 0.62) + Scenery.to3(f.orthogonal()) * -off.z, Vector3.UP)
 			cam.rotate_object_local(Vector3.RIGHT, tl)
 			cam.rotate_object_local(Vector3.BACK, _roll)
@@ -563,14 +573,14 @@ func show(dt: float) -> void:
 			_mount(cam, Transform3D(e.slerp(lvl, 0.45), m.origin), jit * 0.6, 58.0 + fw)
 		3: _mount(cam, bt * Transform3D(Basis(Vector3.UP, PI / 2 + 0.30 + look.x) * Basis(Vector3.RIGHT, -0.10 + look.y + tl), Vector3(half.x * 0.05, 0.55, half.y + 0.55) + off), jit, 58.0 + fw)
 		4:
-			var tgt := Scenery.to3(s.pos, 0.6 + h)
+			var tgt := Scenery.to3(s.pos, 0.6 + maxf(h, Relief.h(s.pos)))
 			if tv == Vector3.ZERO or tv.distance_to(tgt) > 75.0:
 				var f := Vector2.from_angle(s.yaw)
 				tv = Scenery.on(s.pos + f * 45.0 + f.orthogonal() * (9.5 if randf() < 0.5 else -9.5), randf_range(1.0, 4.5))
 			cam.look_at_from_position(tv, tgt)
 			cam.fov = clampf(rad_to_deg(2.0 * atan(4.2 / maxf(tv.distance_to(tgt), 4.0))) + fw * 0.6, 5.0, 85.0)
 		_:
-			var tgt := Scenery.to3(s.pos, 0.7 + h)
+			var tgt := Scenery.to3(s.pos, 0.7 + maxf(h, Relief.h(s.pos)))
 			var dir := Vector3(sin(free[0]) * cos(free[1]), sin(free[1]), cos(free[0]) * cos(free[1]))
 			tgt.y += off.y
 			var at: Vector3 = tgt + dir * free[2]
@@ -578,6 +588,7 @@ func show(dt: float) -> void:
 			var q := PhysicsRayQueryParameters3D.create(tgt, at)
 			if body: q.exclude = [body.get_rid()]
 			var hit := (d.world as Node3D).get_world_3d().direct_space_state.intersect_ray(q)
+			if d.town: at = d.town.clear(tgt, at)
 			if hit and hit.collider is StaticBody3D: at = tgt + dir * maxf(tgt.distance_to(hit.position) - 0.25, 1.2)
 			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.2)
 			cam.look_at_from_position(at + jit, tgt)
@@ -618,7 +629,7 @@ func _box(t: Transform3D, h: Vector3, mu := 0.35) -> int: return wd.boite(t, h, 
 func _soft_world() -> void:
 	wd = SoftCar.new_world()
 	wd.asperites(1.0)
-	if Relief.on: wd.relief(Relief.grid(), Relief.NX, Relief.X0, Relief.Z0, Relief.STEP)
+	if Relief.on: wd.relief(Relief.grid(), Relief.nx, Relief.x0, Relief.z0, Relief.pas)
 	for b in sc.boxes:
 		var y: float = b.get("y", 2.0)
 		_box(Transform3D(Basis(Vector3.UP, b.a), Scenery.to3(b.c, y * 0.5)), Vector3(b.h.x, y * 0.5, b.h.y))
@@ -697,6 +708,9 @@ func _soft_restart() -> void:
 func under(p: Vector2) -> Array:
 	# pluie : au-delà de 80 km/h, le pneu n'évacue plus toute l'eau
 	var aqua := 1.0 - clampf((me.vx - 22.0) / 70.0, 0.0, 0.30) if sc.wet() else 1.0
+	if d.town:
+		var g: Array = d.town.under(p)
+		return [g[0] * aqua, g[1], g[2], g[3]]
 	if d.mode != "track": return [aqua, 0.55, 0.0, 0.0] if absf(p.x - 90.0) < 210.0 and absf(p.y) < 150.0 else [0.55 * aqua, 5.0, 0.09, 0.0]
 	var t: Track = d.track
 	var o := t.offset(p)

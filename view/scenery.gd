@@ -81,6 +81,32 @@ func tufts(pts: Array) -> void:
 		world.add_child(mi)
 	src.free()
 
+## Arbre photographié sur trois plans croisés, haut d'un mètre.
+static func tree_mesh(id: String) -> Mesh:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/pc/models/bois/%s.png" % id)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.28
+	m.roughness = 1.0
+	m.metallic_specular = 0.1
+	m.vertex_color_use_as_albedo = true
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var asp := 0.5 if id == "sapin" else 1.0
+	for k in 3:
+		var d := Vector3(cos(k * PI / 3), 0, sin(k * PI / 3)) * 0.5 * asp
+		for side: float in [1.0, -1.0]:
+			# les deux faces sont dessinées, normales vers le ciel : pas de face noire à contre-jour
+			var q := [[-d, 0, 1], [d, 1, 1], [d + Vector3.UP, 1, 0], [-d + Vector3.UP, 0, 0]]
+			for i in ([0, 1, 2, 0, 2, 3] if side > 0 else [2, 1, 0, 3, 2, 0]):
+				st.set_normal((Vector3.UP + d.cross(Vector3.UP).normalized() * side * 0.5).normalized())
+				st.set_uv(Vector2(q[i][1], q[i][2]))
+				st.add_vertex(q[i][0])
+	var mesh := st.commit()
+	mesh.surface_set_material(0, m)
+	return mesh
+
 ## Bois lointains : trois essences, regroupées par massifs, une planche photographique par arbre.
 func forest(places: PackedVector3Array) -> void:
 	var grove := FastNoiseLite.new()
@@ -91,28 +117,7 @@ func forest(places: PackedVector3Array) -> void:
 		lots["sapin" if k > 0.10 else ("grand" if k < -0.16 else "feuillu")].append(p)
 	for id in lots:
 		if lots[id].is_empty(): continue
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = load("res://assets/pc/models/bois/%s.png" % id)
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		m.alpha_scissor_threshold = 0.28
-		m.roughness = 1.0
-		m.metallic_specular = 0.1
-		m.vertex_color_use_as_albedo = true
-		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var asp := 0.5 if id == "sapin" else 1.0
-		for k in 3:
-			var d := Vector3(cos(k * PI / 3), 0, sin(k * PI / 3)) * 0.5 * asp
-			for side: float in [1.0, -1.0]:
-				# les deux faces sont dessinées, normales vers le ciel : pas de face noire à contre-jour
-				var q := [[-d, 0, 1], [d, 1, 1], [d + Vector3.UP, 1, 0], [-d + Vector3.UP, 0, 0]]
-				for i in ([0, 1, 2, 0, 2, 3] if side > 0 else [2, 1, 0, 3, 2, 0]):
-					st.set_normal((Vector3.UP + d.cross(Vector3.UP).normalized() * side * 0.5).normalized())
-					st.set_uv(Vector2(q[i][1], q[i][2]))
-					st.add_vertex(q[i][0])
-		var mesh := st.commit()
-		mesh.surface_set_material(0, m)
+		var mesh := tree_mesh(id)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true

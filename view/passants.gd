@@ -96,7 +96,7 @@ func setup(city: Cite) -> void:
 		add_child(h)
 		flock.append(h.multimesh)
 	if flock.is_empty() or link.is_empty(): return
-	for i in want: peds.append({"e": -1, "at": Vector2(1e6, 1e6), "half": Vector2(0.3, 0.3), "yaw": 0.0, "f": Vector2.RIGHT, "ph": randf(), "go": 0.0, "k": i % (light if light > 0 else flock.size()), "seed": randf(), "fat": randf_range(0.94, 1.12), "pace": randf_range(1.0, 1.55), "low": false, "flee": 0.0, "y": 0.0, "ref": -Relief.HAUT, "side": randf_range(0.05, 0.9), "off": 0.0, "dodge": 0.0, "rest": 0.0, "wait": 0.0, "esc": Vector2.ZERO})
+	for i in want: peds.append({"e": -1, "at": Vector2(1e6, 1e6), "half": Vector2(0.3, 0.3), "yaw": 0.0, "f": Vector2.RIGHT, "ph": randf(), "go": 0.0, "k": i % (light if light > 0 else flock.size()), "seed": randf(), "fat": randf_range(0.94, 1.12), "pace": randf_range(1.0, 1.55), "low": false, "flee": 0.0, "y": 0.0, "ref": -Relief.HAUT, "side": randf_range(0.05, 0.9), "off": 0.0, "dodge": 0.0, "rest": 0.0, "wait": 0.0, "esc": Vector2.ZERO, "vies": 0})
 
 func flock_poses(i: int, base: Array) -> void:
 	((get_child(i) as MultiMeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("poses", (base[LOIN[i]][1] as ShaderMaterial).get_shader_parameter("poses"))
@@ -149,6 +149,7 @@ func _born(p: Dictionary, first: bool) -> void:
 	var at: Vector2 = _a(p) + p.f * p.s + p.f.orthogonal() * -p.off
 	if at.distance_to(c.here) < 6.0 or not c.tiles.has(v.key(at)): p.e = -1; return
 	p.at = at
+	p.vies += 1
 	_level(p)
 	p.y = _ground(p)
 

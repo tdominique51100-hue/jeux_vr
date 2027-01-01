@@ -36,6 +36,8 @@ float grid(vec2 p, vec2 s, float w) {
 	return max(l.x, l.y) * clamp(0.12 / max(a.x, a.y), 0.0, 1.0);
 }
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+// bruit lisse : taches sans bord net, à la différence d'une photo agrandie
+float vn(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
 // Deux lectures tournées l'une par rapport à l'autre, mêlées par plages : le motif ne se répète plus.
 vec3 deux(sampler2D t, vec2 u, vec2 dx, vec2 dy, float m) {
 	return mix(textureGrad(t, u, dx, dy).rgb, textureGrad(t, vec2(-u.y, u.x) * 0.83 + 0.37, vec2(-dx.y, dx.x) * 0.83, vec2(-dy.y, dy.x) * 0.83).rgb, m);
@@ -55,8 +57,9 @@ void fragment() {
 	float al = dot(a0, vec3(0.34)), am = dot(textureLod(asphalt, p * 0.55, 12.0).rgb, vec3(0.34));
 	vec3 a = vec3(am + (al - am) * 0.42) * vec3(1.72, 1.69, 1.66);       // grain fin d'enrobé roulé
 	vec3 g = texture(grass, p * 0.16).rgb * herbe; g = mix(g, dot(g, vec3(0.3, 0.6, 0.1)) * vec3(1.02, 1.12, 0.50), 0.62);
-	float big = texture(asphalt, p * 0.013).g * 12.0 + texture(grass, p * 0.0041).g * 2.8;     // grandes taches, casse la répétition
-	big = clamp((big - 0.30) * 1.6, 0.0, 1.0);
+	mat2 tour = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	float big = vn(p * 0.045) * 0.45 + vn(tour * p * 0.16) * 0.35 + vn(tour * tour * p * 0.55) * 0.20;     // grandes taches, casse la répétition
+	big = clamp((big - 0.5) * 1.9 + 0.5, 0.0, 1.0);
 	float vg = abs(p.x) < 4390.0 && abs(p.y) < 4390.0 ? smoothstep(0.50, 0.58, texture(vert, p / 8800.0 + 0.5).r + (g.g - 0.12) * 0.25) : 0.8;      // jardins, pelouses pelées et cours : là où la photo les montre
 	float soft = texture(asphalt, p * 0.047 + 0.3).g / max(am, 0.001);
 	vec2 px0 = dFdx(p), py0 = dFdy(p), qx = dFdx(q), qy = dFdy(q);
@@ -141,7 +144,9 @@ void fragment() {
 		t *= 1.0 - wet * 0.5;
 		n = normalize(mix(vec3(0.0, 1.0, 0.0), f.y < 0.0 ? -f : f, c == 7 ? 0.0 : smoothstep(0.998, 0.97, abs(f.y))) + vec3(t.x, 0.0, t.y));      // talus et rampes prennent leur vraie pente
 	}
-	float puddle = wet * 0.85 * smoothstep(0.64, 0.92, big + 0.10 * (1.0 - occ) + (c == 1 || c == 2 ? -0.06 : 0.0)) * smoothstep(0.985, 0.999, abs(f.y));
+	// flaques : creux du sol, rares, au bord fondu ; le reste est simplement mouillé
+	float creux = vn(tour * p * 0.23 + 7.0) * 0.62 + vn(p * 0.71 + 3.0) * 0.28 + vn(tour * p * 2.3) * 0.10;
+	float puddle = wet * 0.9 * smoothstep(0.60, 0.76, creux + 0.06 * (1.0 - occ) + (c == 1 || c == 2 ? -0.05 : 0.0)) * smoothstep(0.985, 0.999, abs(f.y));
 	if (puddle > 0.01 && c != 7) { float o = (goutte(p * 5.0, TIME * 1.3) + goutte(p * 7.3 + 3.1, TIME * 1.7)) * near; n = normalize(mix(n, vec3(dFdx(o) * 0.0 + o * 0.05, 1.0, o * 0.05), puddle * 0.92)); }
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = col * mix(1.0, mix(0.50, 0.38, puddle), wet * (1.0 - sp * 0.2));

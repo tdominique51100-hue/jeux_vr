@@ -197,6 +197,8 @@ func life() -> void:
 		c.prime(place, 250.0)
 		for p in g.peds: p.e = -1
 		var was := {}
+		var had := {}
+		var lives := {}
 		for i in 420:
 			c.tick(DT, place, 0.0, 0.0)
 			if i % 14: continue
@@ -205,8 +207,10 @@ func life() -> void:
 				var p: Dictionary = g.peds[k]
 				if p.e < 0: was.erase(k); continue
 				n += 1; walked += p.go
-				if was.has(k) and was[k].distance_to(p.at) > 1.2 and was[k].distance_to(p.at) < 20.0: jump += 1
-				was[k] = p.at
+				if was.has(k) and lives[k] == p.vies and was[k].distance_to(p.at) > 1.2:
+					jump += 1
+					print("saut de %.2f m, arête %d -> %d, fuite %.1f, écart %.2f, s %.2f/%.2f" % [was[k].distance_to(p.at), had.get(k, -1), p.e, p.flee, p.off, p.s, p.len])
+				was[k] = p.at; had[k] = p.e; lives[k] = p.vies
 				if c.ground(p.at) == Ville.BT or not c.walls(p.at, 0.10, p.y).is_empty(): inside += 1
 				if g.kind(p.e) == Passants.TRAVERSEE: cross += 1
 				elif p.ref <= -Relief.HAUT and g.kind(p.e) == Passants.TROTTOIR and c.ground(p.at) == Ville.AS:

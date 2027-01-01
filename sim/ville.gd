@@ -3,15 +3,18 @@ extends RefCounted
 ## Reims d'après OpenStreetMap : rues, bâtiments par tuiles de 200 m, relief, itinéraires. Fabriquée par tools/reims.py.
 ## Repère du fichier : x vers l'est, z vers le sud. Repère de jeu : position = (-x, z).
 const FILE := "res://assets/reims/ville.bin"
-enum { AS, SW, GR, PL, GV, BA, PK, WA, UR, FA, WH, ST, KE, SP }
+const FILE2 := "res://assets/reims/ville2.bin"      ## seconde moitié des tuiles
+enum { AS, SW, GR, PL, GV, BA, PK, WA, UR, FA, WH, ST, KE, SP, BT }
 static var _one: Ville
 var head := {}
 var data := PackedByteArray()
+var data2 := PackedByteArray()
 var at := 0
 var nodes := PackedVector2Array()
 var e_i := PackedInt32Array()       ## par arête : début, fin, sens unique, vitesse, classe, largeur en cm, nom
 var start := PackedInt32Array()
 var pts := PackedVector2Array()
+var high := PackedFloat32Array()     ## altitude du tablier en chaque point de tracé ; -999 au sol
 var lights := PackedVector4Array()   ## x, z, sens de marche, arête
 var light_at := PackedVector2Array() ## décalage de cycle, orientation de référence du carrefour
 var cell_d := PackedInt32Array()
@@ -33,10 +36,12 @@ func _init() -> void:
 	var n := data.decode_s32(4)
 	head = JSON.parse_string(data.slice(8, 8 + n).get_string_from_utf8())
 	at = 8 + n
+	if head.has("cut"): data2 = FileAccess.get_file_as_bytes(FILE2)
 	nodes = blob("noeuds").to_vector2_array()
 	e_i = blob("aretes").to_int32_array()
 	start = blob("debut").to_int32_array()
 	pts = blob("traces").to_vector2_array()
+	high = blob("hauts").to_float32_array()
 	lights = blob("feux").to_vector4_array()
 	cell_d = blob("case_d").to_int32_array()
 	cell = blob("case").to_int32_array()
@@ -62,6 +67,9 @@ func _init() -> void:
 func blob(k: String) -> PackedByteArray:
 	if not head.idx.has(k): return PackedByteArray()
 	var q: Array = head.idx[k]
+	if head.has("cut") and q[0] >= head.cut:
+		var o := int(q[0]) - int(head.cut)
+		return data2.slice(o, o + int(q[1])).decompress(int(q[2]), FileAccess.COMPRESSION_ZSTD)
 	return data.slice(at + int(q[0]), at + int(q[0]) + int(q[1])).decompress(int(q[2]), FileAccess.COMPRESSION_ZSTD)
 
 func edges() -> int: return e_i.size() / 7
@@ -75,7 +83,9 @@ static func plan(p: Vector2) -> Vector2: return Vector2(-p.x, p.y)
 ## Table écrite par l'outil : enseignes et plaques rangées par tuile, arrêts de tramway.
 func table(k: String) -> Variant: return JSON.parse_string(blob(k).get_string_from_utf8())
 
-func relief() -> void: Relief.use(blob("relief").to_float32_array(), int(head.rx), head.rx0, head.rs)
+func relief() -> void:
+	Relief.use(blob("relief").to_float32_array(), int(head.rx), head.rx0, head.rs)
+	Relief.ponts(blob("ponts").to_float32_array())
 
 ## Végétation au sol (un octet par carré de 4 m), lue sur la photo aérienne infrarouge de l'IGN.
 func green() -> ImageTexture:
@@ -129,6 +139,18 @@ func along(e: int, s: float, dir := 1) -> Array:
 		if s <= l or k == start[e + 1] - 1: return [pts[k - 1].lerp(pts[k], clampf(s / maxf(l, 0.001), 0.0, 1.0)), (pts[k] - pts[k - 1]).normalized() * dir]
 		s -= l
 	return [pts[start[e]], Vector2.RIGHT]
+
+## Repère d'altitude d'une arête pour Relief.h : celle du tablier sur un pont, -Relief.HAUT au sol.
+func level(e: int, s: float, dir := 1) -> float:
+	if dir < 0: s = len_[e] - s
+	s = clampf(s, 0.0, len_[e])
+	for k in range(start[e] + 1, start[e + 1]):
+		var l := pts[k].distance_to(pts[k - 1])
+		if s <= l or k == start[e + 1] - 1:
+			if high[k] < -900.0 or high[k - 1] < -900.0: return -Relief.HAUT
+			return lerpf(high[k - 1], high[k], clampf(s / maxf(l, 0.001), 0.0, 1.0))
+		s -= l
+	return -Relief.HAUT
 
 func _graph() -> AStar2D:
 	if _star: return _star
@@ -188,14 +210,26 @@ func route(a: Vector2, b: Vector2, heading := Vector2.ZERO) -> Dictionary:
 func tile(k: Vector2i) -> Dictionary:
 	var b := blob("%d_%d" % [k.x, k.y])
 	if b.is_empty(): return {}
-	var h := b.slice(0, 32).to_int32_array()
-	var o := 32
-	var cut := [h[0] * 12, h[0] * 8, h[1] * 4, h[2] * 12, h[2] * 8, h[2] * 8, h[2] * 4, h[3] * 4, h[4] * 16, h[5] * 16, 160000, h[6] * 12, h[6] * 8, h[6] * 8, h[7] * 4]
+	var h := b.slice(0, 36).to_int32_array()
+	var o := 36
+	var cut := [h[0] * 12, h[0] * 8, h[1] * 4, h[2] * 12, h[2] * 8, h[2] * 8, h[2] * 4, h[3] * 4, h[4] * 16, h[5] * 16, 160000, h[6] * 12, h[6] * 8, h[6] * 8, h[7] * 4, h[8] * 20]
 	var r := []
 	for n: int in cut:
 		r.append(b.slice(o, o + n))
 		o += n
 	var out := {"k": k, "o": Vector3(head.x0 + (k.x + 0.5) * head.t, 0, head.z0 + (k.y + 0.5) * head.t), "walls": r[8].to_vector4_array(), "objs": r[9].to_vector4_array(), "ground": r[10]}
+	# objets posés sur un pont (genre + 100), garde-corps des tabliers : altitude notée à part
+	var ob: PackedVector4Array = out.objs
+	var oy := PackedFloat32Array(); oy.resize(ob.size())
+	for i in ob.size():
+		var up := ob[i].x >= 100.0
+		if up: ob[i].x -= 100.0
+		oy[i] = Relief.h(Vector2(-ob[i].y, ob[i].z), Relief.HAUT if up else -Relief.HAUT)
+	out.objs = ob; out.oy = oy
+	var wy := PackedFloat32Array(); wy.resize(out.walls.size()); wy.fill(-999.0)
+	var wd: PackedFloat32Array = r[15].to_float32_array()
+	for i in range(0, wd.size(), 5): out.walls.append(Vector4(wd[i], wd[i + 1], wd[i + 2], wd[i + 3])); wy.append(wd[i + 4])
+	out.wy = wy
 	# murs rangés par carrés de 25 m : les collisions ne regardent que les voisins
 	var wb := []
 	for i in 64: wb.append(PackedInt32Array())

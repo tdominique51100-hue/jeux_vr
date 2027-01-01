@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <unordered_map>
 
 namespace soft {
 typedef double R;
@@ -59,11 +60,17 @@ struct Bind { int n[8]; R w[8]; };                                    // point l
 struct Point { Bind b; V p, v, f; };
 struct Box { M r; V c, h, v; R mu; bool on; };
 // Relief : grille de hauteurs lissée par une B-spline quadratique, donc de pente continue.
+// Par-dessus, les tabliers de pont : bandes en pente entre deux points, rangées par carrés de 40 m.
+struct Deck { R ax, az, ay, bx, bz, by, hw, cw; int kind; };
 struct Land {
+	std::vector<Deck> deck;
+	std::unordered_map<long long, std::vector<int>> cell;
+	static long long key(R x, R z) { return ((long long)std::floor(x / 40) << 32) ^ ((long long)std::floor(z / 40) & 0xffffffffLL); }
+	void bridge(const float *d, size_t n);
 	int nx = 0, nz = 0; R x0 = 0, z0 = 0, step = 1;
 	std::vector<float> h;
 	bool on() const { return nx > 3; }
-	R at(R x, R z, V *n = nullptr) const;
+	R at(R x, R z, V *n = nullptr, R ref = -1e9) const;              // ref : altitude de celui qui demande ; un tablier plus haut que lui ne le porte pas
 };
 R bumps(R x, R z);                                                     // aspérités d'une chaussée ordinaire, en mètres
 struct Hit { V p, n; R j = 0; int kind = 0; };

@@ -18,6 +18,7 @@ var _t := 0.0
 var _stray := 0.0
 var _wet_t := 0.0
 var _y := 0.0
+var here_y := 0.0
 var _boxes := {}              ## clé -> indice de boîte native
 var _spare: Array = []
 var _roads: Array = []        ## rues tracées sur le petit plan
@@ -44,6 +45,7 @@ func build() -> void:
 				n.environment.tonemap_exposure = 0.9
 				n.environment.adjustment_contrast = 1.06
 			if n is DirectionalLight3D: n.light_energy = 2.7
+	if d.pc: _ciel(d.pc.sc.when)
 	if d.pc == null:
 		for n in d.world.get_children():
 			if n is WorldEnvironment:
@@ -64,6 +66,48 @@ func build() -> void:
 		snd.stream = Snd.crash()
 		add_child(snd)
 
+## Ciels de la ville, sans paysage : photo 8K, hauteur du soleil, sa place dans la largeur de l'image, et d'où il vient (l'après-midi au sud-ouest, le soir à l'ouest).
+const CIEL := {"jour": ["ciel_jour", 48.0, 0.595, 1.0, -40.0], "soir": ["ciel_soir", 10.0, 0.607, 0.85, -82.0]}
+## La lumière vient d'où le soleil se voit ; brume éclairée par les phares et les lampadaires dès la qualité élevée.
+func _ciel(when: String) -> void:
+	var e: Environment; var l: DirectionalLight3D
+	for n in d.world.get_children():
+		if n is WorldEnvironment: e = n.environment
+		if n is DirectionalLight3D and l == null: l = n
+	var m := e.sky.sky_material as ShaderMaterial
+	if CIEL.has(when):
+		var c: Array = CIEL[when]
+		l.rotation_degrees = Vector3(-c[1], c[4], 0)
+		var s := l.transform.basis.z
+		m.set_shader_parameter("pano", load("res://assets/pc/ville/%s.hdr" % c[0]))
+		m.set_shader_parameter("lift", 0.0)
+		m.set_shader_parameter("energy", c[3])
+		m.set_shader_parameter("turn", c[2] - (atan2(s.x, -s.z) / TAU + 0.5))
+		m.set_shader_parameter("haze", Vector4.ZERO)
+		m.set_shader_parameter("fill", 1.0 if when == "jour" else 0.5)
+		if when == "jour": m.set_shader_parameter("bounce", Vector3(0.64, 0.59, 0.52))
+	city._mur.set_shader_parameter("soleil", l.transform.basis.z)
+	if city.nef: city.nef.pierre.set_shader_parameter("soleil", l.transform.basis.z)
+	l.light_angular_distance = 0.53 if Gfx.level > 2 else 0.0        # pénombre calculée au réglage maximal ; ailleurs un bord adouci, sans grain
+	l.shadow_blur = 1.3
+	l.directional_shadow_max_distance = [120.0, 180.0, 260.0, 340.0][Gfx.level]
+	l.directional_shadow_split_1 = 0.05; l.directional_shadow_split_2 = 0.14; l.directional_shadow_split_3 = 0.40
+	l.shadow_normal_bias = 1.2
+	if Gfx.level > 1:
+		e.volumetric_fog_enabled = true
+		e.volumetric_fog_density = {"jour": 0.0012, "soir": 0.0055, "pluie": 0.010, "nuit": 0.0060}[when]
+		e.volumetric_fog_albedo = Color(0.95, 0.96, 1.0)
+		e.volumetric_fog_anisotropy = 0.55
+		e.volumetric_fog_length = 180.0
+		e.volumetric_fog_sky_affect = 0.0
+		e.volumetric_fog_ambient_inject = 0.25
+	if Gfx.level > 2:       # lumière renvoyée par les façades et les pavés, calculée en direct
+		e.sdfgi_enabled = true
+		e.sdfgi_cascades = 6
+		e.sdfgi_min_cell_size = 0.4
+		e.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
+		e.sdfgi_energy = 1.0
+
 ## Les ciels photographiés montrent les collines de leur pays : en Champagne, l'horizon de la photo est relevé pour ne garder que le ciel.
 ## Sous l'horizon, la photo laisse place à la lumière renvoyée par les pavés et les façades : les rues à l'ombre restent lisibles.
 static func _plain(e: Environment, when: String) -> void:
@@ -71,13 +115,15 @@ static func _plain(e: Environment, when: String) -> void:
 	var sh := Shader.new()
 	sh.code = """shader_type sky;
 uniform sampler2D pano : filter_linear, source_color, hint_default_black;
-uniform float lift = 0.1; uniform float energy = 1.0;
-uniform vec3 bounce = vec3(0.3); uniform vec4 haze = vec4(0.0);
+uniform float lift = 0.1; uniform float turn = 0.0; uniform float energy = 1.0;
+uniform vec3 bounce = vec3(0.3); uniform vec4 haze = vec4(0.0); uniform float fill = 0.0;
 void sky() {
 	float el = asin(clamp(EYEDIR.y, -1.0, 1.0)) / PI; el = el > 0.0 ? lift + el * (1.0 - 2.0 * lift) : max(lift + el, -0.5);
-	vec3 c = texture(pano, vec2(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5, 0.5 - el)).rgb * energy;
+	vec3 c = texture(pano, vec2(fract(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5 + turn), 0.5 - el)).rgb * energy;
+	if (AT_CUBEMAP_PASS) c = min(c, vec3(6.0));        // le disque solaire éclaire déjà par la lumière directe
 	c = mix(c, haze.rgb * max(1.0, dot(c, vec3(0.3))), haze.a * (0.55 + 0.45 * exp(-max(EYEDIR.y, 0.0) * 5.0)));
 	if (AT_CUBEMAP_PASS) c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.20, 1.25, 1.36), 0.45 * haze.a / 0.6);     // à l'ombre, la rue n'est pas bleu nuit
+	if (AT_CUBEMAP_PASS) c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.03, 1.02, 1.0), 0.5 * min(fill, 1.0)) * (1.0 + 0.55 * fill);      // l'œil s'habitue à l'ombre : moins bleue, plus claire
 	COLOR = AT_CUBEMAP_PASS ? mix(c, bounce, smoothstep(0.02, -0.10, EYEDIR.y)) : c;
 }"""
 	var m := ShaderMaterial.new()
@@ -119,14 +165,19 @@ func restart() -> void:
 	_put(s[0], s[1])
 	set_goal({})
 
-func _put(p: Vector2, yaw: float) -> void:
+## Altitude de la voiture : elle dit si l'on est sur un pont ou dessous.
+func alt() -> float: return d.sim.y if d.pc and d.pc.soft else _y
+
+func _put(p: Vector2, yaw: float, lvl := -Relief.HAUT) -> void:
 	var s: CarSim = d.sim
 	s.pos = p; s.yaw = yaw
 	for k in ["vx", "vy", "yaw_rate", "wf", "wr"]: s.set(k, 0.0)
 	d.cam_yaw = yaw
 	city.prime(Ville.plan(p))
 	for c in city.cars: if c.at.distance_to(Ville.plan(p)) < 15.0: c.e = -1; c.hit = 0.0
-	_y = Relief.h(p)
+	Relief.moi = lvl
+	_y = Relief.h(p, lvl)
+	here_y = _y
 	_wet_t = 0.0
 	if d.pc and d.pc.soft: _sync(true); d.pc.put(p, yaw)
 	s.gear = 1
@@ -137,19 +188,23 @@ func _put(p: Vector2, yaw: float) -> void:
 ## Remet la voiture dans le bon sens sur la rue la plus proche.
 func rescue() -> void:
 	var s: CarSim = d.sim
-	var n := v.nearest(Ville.plan(s.pos), v.drivable, 250.0)
+	# la rue de son niveau : sur le pont si l'on y roulait, dessous sinon
+	var n := v.nearest(Ville.plan(s.pos), func(e): return v.drivable(e) and absf(maxf(v.level(e, v.len_[e] * 0.5), Relief.h(s.pos)) - alt()) < 4.0, 60.0)
+	if n.is_empty(): n = v.nearest(Ville.plan(s.pos), v.drivable, 250.0)
 	if n.is_empty(): d.restart(); return
 	var f := Ville.plan(Vector2.from_angle(s.yaw))
 	var dir := 1 if v.one_way(n.e) or f.dot(n.dir) >= 0.0 else -1
 	var at: float = n.s if dir > 0 else v.len_[n.e] - n.s
 	var l := _lane(n.e, v.along(n.e, at, dir))
-	_put(l[0], l[1])
+	_put(l[0], l[1], v.level(n.e, at, dir))
 
 # --- sol
 
 ## Sol sous une roue : [adhérence, rugosité, traînée, hauteur]. La bordure de trottoir est adoucie sur la largeur du pneu.
 func under(p: Vector2) -> Array:
 	var q := Ville.plan(p)
+	var dk := Relief.tablier(p, alt() if not (d.pc and d.pc.soft) else alt() + 0.3)
+	if not dk.is_empty() and dk[0] > Relief.h(p) - 0.3: return [1.0, 0.8, 0.0, 0.0] if dk[1] else [0.95, 1.2, 0.0, 0.11]
 	var c := city.ground(q)
 	var y := 0.0
 	for o in [Vector2.ZERO, Vector2(0.17, 0), Vector2(-0.17, 0), Vector2(0, 0.17), Vector2(0, -0.17)]:
@@ -170,12 +225,12 @@ func under(p: Vector2) -> Array:
 func contacts(p: Vector2, yaw: float, h: Vector2) -> Array:
 	var o := []
 	var q := Ville.plan(p)
-	for w in city.walls(q, h.length() + 0.1):
+	for w in city.walls(q, h.length() + 0.1, alt()):
 		var a := Ville.plan(w[0])
 		var b := Ville.plan(w[1])
 		var x := Crash.overlap(p, yaw, h, (a + b) * 0.5, (b - a).angle(), Vector2(a.distance_to(b) * 0.5, 0.04))
 		if not x.is_empty(): o.append([x.n, x.p, x.depth, 0.9, null])
-	for w in city.posts(q, h.length() + 0.7):
+	for w in city.posts(q, h.length() + 0.7, alt()):
 		var c := Ville.plan(w[0])
 		var l := (c - p).rotated(-yaw)
 		var k := l.clamp(-h, h)
@@ -191,7 +246,7 @@ func contacts(p: Vector2, yaw: float, h: Vector2) -> Array:
 			n = Vector2(-signf(l.x), 0) if ex < ey else Vector2(0, -signf(l.y))
 			dep = minf(ex, ey) + r
 		o.append([n.rotated(yaw), p + k.rotated(yaw), dep, 0.2, null])
-	for w in city.hulls(q, h.length() + 3.2):
+	for w in city.hulls(q, h.length() + 3.2, alt()):
 		var x := Crash.overlap(p, yaw, h, Ville.plan(w[0]), w[1], w[2])
 		if not x.is_empty(): o.append([x.n, x.p, x.depth, 0.8, w[4]])
 	return o
@@ -205,12 +260,12 @@ func collide(dt: float) -> void:
 	if soft:
 		_sync()
 		# la tôle est calculée par la structure ; ici, seule l'autre voiture reçoit sa part du choc
-		for w in city.hulls(Ville.plan(s.pos), h.length() + 3.2):
+		for w in city.hulls(Ville.plan(s.pos), h.length() + 3.2, alt()):
 			var x := Crash.overlap(s.pos, s.yaw, h + Vector2(0.12, 0.12), Ville.plan(w[0]), w[1], w[2])
 			if x.is_empty(): continue
 			var rel: Vector2 = Vector2(s.vx, s.vy).rotated(s.yaw) - Ville.plan(w[3])
 			var vn := -rel.dot(x.n)
-			if vn > 0.6: _shove(w[4], -x.n * vn * 0.55, x.p)
+			if vn > 0.6 and not w[4].get("soft", false): _shove(w[4], -x.n * vn * 0.55, x.p)
 		return
 	for c in contacts(s.pos, s.yaw, h):
 		s.pos += c[0] * minf(c[2] + 0.002, 0.8)
@@ -247,7 +302,7 @@ func _sync(jump := false) -> void:
 	var q := Ville.plan(s.pos + Vector2(s.vx, s.vy).rotated(s.yaw) * 0.25)
 	var want := {}
 	if jump or Engine.get_process_frames() % 3 == 0:
-		var near := city.walls(q, 16.0 + absf(s.vx) * 0.4)
+		var near := city.walls(q, 16.0 + absf(s.vx) * 0.4, alt())
 		near.sort_custom(func(a, b): return a[2] < b[2])
 		for w in near.slice(0, WALLS):
 			var a: Vector2 = w[0]
@@ -255,10 +310,10 @@ func _sync(jump := false) -> void:
 			var len_ := a.distance_to(b)
 			var dir := (b - a) / maxf(len_, 0.001)
 			var m := (a + b) * 0.5 + Vector2(-dir.y, dir.x) * 0.25     # l'épaisseur part vers l'intérieur du bâtiment
-			want[Vector4(a.x, a.y, b.x, b.y)] = [Transform3D(Basis(Vector3.UP, -dir.angle()), Vector3(m.x, Relief.h(Ville.plan(m)) + 1.5, m.y)), Vector3(len_ * 0.5, 2.5, 0.25)]
-		for w in city.posts(q, 14.0).slice(0, 24):
+			want[Vector4(a.x, a.y, b.x, b.y)] = [Transform3D(Basis(Vector3.UP, -dir.angle()), Vector3(m.x, Relief.h(Ville.plan(m)) + 1.5, m.y)), Vector3(len_ * 0.5, 2.5, 0.25)] if w[4] < -900.0 else [Transform3D(Basis(Vector3.UP, -dir.angle()), Vector3(m.x, w[4] + 0.1, m.y)), Vector3(len_ * 0.5, 1.15, 0.25)]
+		for w in city.posts(q, 14.0, alt()).slice(0, 24):
 			var c: Vector2 = w[0]
-			want[c] = [Transform3D(Basis(Vector3.UP, 0.4), Vector3(c.x, Relief.h(Ville.plan(c)) + 1.5, c.y)), Vector3(w[1], 2.5, w[1])]
+			want[c] = [Transform3D(Basis(Vector3.UP, 0.4), Vector3(c.x, w[3] + 1.5, c.y)), Vector3(w[1], 2.5, w[1])]
 		for k in _boxes.keys():
 			if k is int or want.has(k): continue
 			_free(k)
@@ -268,10 +323,11 @@ func _sync(jump := false) -> void:
 			_boxes[k] = i
 			wd.boite_forme(i, want[k][0], want[k][1])
 	var seen := {}
-	for w in city.hulls(q, 18.0):
+	for w in city.hulls(q, 18.0, alt()):
+		if w[4].get("soft", false): continue      # laissée dehors : sa structure souple est déjà dans ce monde
 		var id: int = (w[4].car as Object).get_instance_id()
 		seen[id] = true
-		var t := Transform3D(Relief.seat(Ville.plan(w[0]), w[1]), Vector3(w[0].x, Relief.h(Ville.plan(w[0])) + 0.72, w[0].y))
+		var t := Transform3D(Relief.seat(Ville.plan(w[0]), w[1], w[4].get("lv", -Relief.HAUT)), Vector3(w[0].x, w[4].y + 0.72, w[0].y))
 		var vel := Vector3(w[3].x, 0, w[3].y)
 		if _boxes.has(id): wd.bouge_boite(_boxes[id], t, vel)
 		elif not _spare.is_empty():
@@ -289,7 +345,8 @@ func clear(from: Vector3, to: Vector3) -> Vector3:
 	var a := Vector2(from.x, from.z)
 	var b := Vector2(to.x, to.z)
 	var best := 1.0
-	for w in city.walls((a + b) * 0.5, a.distance_to(b) * 0.5 + 0.4):
+	for w in city.walls((a + b) * 0.5, a.distance_to(b) * 0.5 + 0.4, minf(from.y, to.y) - 0.6):
+		if w[4] > -900.0: continue      # un garde-corps ne cache pas la voiture
 		var x = Geometry2D.segment_intersects_segment(a, b, w[0], w[1])
 		if x != null: best = minf(best, a.distance_to(x) / maxf(a.distance_to(b), 0.01))
 	return to if best >= 1.0 else from.lerp(to, maxf(best - 0.06, 0.15))
@@ -305,7 +362,7 @@ func drive(dt: float) -> void:
 	s.surface = g[0] * wet if not soft else wet
 	s.roll_extra = g[2] if not soft else 0.0
 	var f := Vector2.from_angle(s.yaw)
-	s.grade = clampf((Relief.h(s.pos + f) - Relief.h(s.pos - f)) * 0.5, -0.2, 0.2) if not soft else 0.0
+	s.grade = clampf((Relief.h(s.pos + f, alt()) - Relief.h(s.pos - f, alt())) * 0.5, -0.2, 0.2) if not soft else 0.0
 	s.advance(dt)
 	# bord de la carte
 	var lim: float = v.head.t * v.head.nx * 0.5 - 60.0
@@ -313,16 +370,27 @@ func drive(dt: float) -> void:
 		UI.toast(d, "Fin de la zone cartographiée : demi-tour.", UI.WARN, 2.5)
 		rescue()
 		return
-	_wet_t = _wet_t + dt if city.ground(q) == Ville.WA else 0.0
+	_wet_t = _wet_t + dt if city.ground(q) == Ville.WA and alt() < Relief.h(s.pos) + 0.8 else 0.0
 	if _wet_t > 1.6:
 		UI.toast(d, "À l'eau ! La dépanneuse t'a remis sur la route.", UI.WARN, 3.0)
 		rescue()
 		return
-	city.tick(dt, q, s.yaw, maxf(s.vx, 0.0))
+	here_y = alt()
+	Relief.moi = here_y + 0.3
+	city.walker = false
+	city.tick(dt, q, s.yaw, maxf(s.vx, 0.0), here_y)
 	_t -= dt
 	if _t <= 0.0:
 		_t = 0.2
 		_guide(q)
+	mini_.queue_redraw()
+
+## Guidage du joueur à pied : plaque de rue, lieux et plan suivent ses pas.
+func stroll(dt: float, q: Vector2, f: Vector2) -> void:
+	_t -= dt
+	if _t <= 0.0:
+		_t = 0.3
+		_guide(q, f)
 	mini_.queue_redraw()
 
 ## Hauteur de caisse de la version simple : relief et trottoir moyennés sur les quatre roues.
@@ -330,13 +398,13 @@ func height(dt: float) -> float:
 	var s: CarSim = d.sim
 	var y := 0.0
 	for c in [Vector2(s.a, 0.7), Vector2(s.a, -0.7), Vector2(-s.b, 0.7), Vector2(-s.b, -0.7)]: y += under(s.pos + (c as Vector2).rotated(s.yaw))[3]
-	var to := Relief.h(s.pos) + y * 0.25
+	var to := Relief.h(s.pos, _y) + y * 0.25
 	_y = lerpf(_y, to, clampf(dt * 16.0, 0.0, 1.0)) if absf(to - _y) < 2.0 else to
 	return _y
 
-func _guide(q: Vector2) -> void:
+func _guide(q: Vector2, f := Vector2.ZERO) -> void:
 	var s: CarSim = d.sim
-	var f := Ville.plan(Vector2.from_angle(s.yaw))
+	if f == Vector2.ZERO: f = Ville.plan(Vector2.from_angle(s.yaw))
 	road = v.nearest(q, Callable(), 12.0)
 	var nm := ""
 	var lim := 0

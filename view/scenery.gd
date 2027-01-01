@@ -225,7 +225,7 @@ func mast(c: Vector2, a: float) -> void:
 	s.look_at_from_position(s.position, to3(c + Vector2.from_angle(a) * 16.0))
 
 ## Point posé sur le terrain.
-static func on(p: Vector2, y := 0.0) -> Vector3: return Vector3(-p.x, y + Relief.h(p), p.y)
+static func on(p: Vector2, y := 0.0, ref := -Relief.HAUT) -> Vector3: return Vector3(-p.x, y + Relief.h(p, ref), p.y)
 
 func _shader(path: String, tex: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()

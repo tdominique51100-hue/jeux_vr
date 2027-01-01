@@ -8,6 +8,29 @@ uniform sampler2D tiles : source_color, filter_linear_mipmap_anisotropic, repeat
 uniform sampler2D slate : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D plaster : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#ifdef HD
+// édition PC : matériaux numérisés en relief (voir tools/import_pc.py) ; cite.gd ajoute #define HD
+uniform sampler2D tui_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tui_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ard_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ard_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tai_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tai_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D bri_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D bri_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cre_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cre_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D end_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D end_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D bet_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D bet_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D hai_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 soleil = vec3(0.0, 1.0, 0.0);
+uniform float nef = 0.0;
+#define BRIQUE(q) (dot(texture(bri_c, vec2((q).x, -(q).y)).rgb, vec3(0.34)) * 2.35)
+#else
+#define BRIQUE(q) texture(brick, (q) * 0.5).g
+#endif
 uniform float night = 0.0;
 uniform float wet = 0.0;
 uniform float clip = 0.0;      // silhouettes lointaines : effacées en deçà de cette distance
@@ -18,6 +41,10 @@ varying vec3 nw;
 void vertex() {
 	if (clip > 0.0 && distance(CUSTOM0.xy, CAMERA_POSITION_WORLD.xz) < clip) VERTEX = vec3(0.0, -500.0, 0.0);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+#ifdef HD
+	// la cathédrale modelée (cathedrale.gd) remplace son volume simplifié
+	if (nef > 0.5) { vec2 q = wp.xz - vec2(-4.75, 4.05), e = vec2(dot(q, vec2(0.858, -0.514)), dot(q, vec2(0.514, 0.858))); if (e.x > -94.0 && e.x < 66.0 && abs(e.y) < 32.5) VERTEX = vec3(0.0, -500.0, 0.0); }
+#endif
 	id = UV2;
 	vec3 n = CUSTOM1.xyz;          // normale de la facette, tournée vers l'œil : les ombres rasantes restent propres
 	lisse = step(0.5, dot(n, n));
@@ -42,13 +69,26 @@ void fragment() {
 	vec3 tx = normalize(vec3(-f.z, 0.0001, f.x)); tx *= dot(tx, dFdx(wp)) * dFdx(UV.x) + dot(tx, dFdy(wp)) * dFdy(UV.x) < 0.0 ? -1.0 : 1.0;
 	vec2 sc = clamp(vec2((abs(dot(tx, dFdx(wp))) + abs(dot(tx, dFdy(wp)))) / max(abs(dFdx(UV.x)) + abs(dFdy(UV.x)), 1e-5), (abs(dFdx(wp.y)) + abs(dFdy(wp.y))) / max(abs(dFdx(UV.y)) + abs(dFdy(UV.y)), 1e-5)), vec2(1.2, 2.2), vec2(9.0, 7.0));
 	vec3 vd = vec3(dot(v, tx), v.y, max(dot(v, f), 0.06));
+	vec2 tn = vec2(0.0); vec3 by = cross(f, tx); by *= by.y < 0.0 ? -1.0 : 1.0; float s0 = s, lisses = 0.0, ao = 1.0;       // relief lu, direction de la pente, part de vitrage
 	float era = 0.0;      // façades du XXe siècle : même dessin de baie que les styles 0 et 3, autre peau
 	if (s > 18.5 && s < 22.5) { era = s - 18.0; s = era < 1.5 || (era > 2.5 && era < 3.5) ? 0.0 : 3.0; }
 	vec3 col; float rough = 0.9, metal = 0.0, spec = 0.4; vec3 em = vec3(0.0);
 	if (s > 9.5 && s < 13.5) {
+#ifdef HD
+		float sg = dot(by, dFdx(wp)) * dFdx(UV.y) + dot(by, dFdy(wp)) * dFdy(UV.y) < 0.0 ? -1.0 : 1.0; vec2 ru = vec2(UV.x, -UV.y * sg);
+		float taches = texture(plaster, wp.xz * 0.021 + r).g, mou = smoothstep(0.52, 0.72, taches) * (f.z < 0.0 ? 1.0 : 0.25);       // mousse, surtout côté nord
+		if (s < 10.5) { vec3 t = texture(tui_c, ru * 0.25).rgb; col = mix(vec3(dot(t, vec3(0.33))), t, 0.85) * mix(vec3(0.85, 0.72, 0.66), vec3(1.35, 1.12, 1.0), r) * (0.72 + 0.5 * taches); col = mix(col, vec3(0.10, 0.105, 0.055), 0.45 * mou); tn = (texture(tui_n, ru * 0.25).xy * 2.0 - 1.0) * 1.2; rough = 0.88; }
+		else if (s < 11.5) { vec3 t = texture(ard_c, ru * 0.125).rgb; col = t * vec3(0.95, 1.0, 1.12) * mix(0.95, 1.55, r) * (0.75 + 0.45 * taches); col = mix(col, vec3(0.12, 0.13, 0.085), 0.30 * mou); tn = (texture(ard_n, ru * 0.125).xy * 2.0 - 1.0) * 1.2; rough = 0.50; spec = 0.5; }
+		else if (s < 12.5) { vec2 q = wp.xz; vec3 t = texture(bet_c, q * 0.37).rgb; t = mix(t, vec3(dot(t, vec3(0.333))) * vec3(0.92, 0.95, 0.99), 0.85); col = t * mix(0.50, 0.85, r) * (0.55 + 0.75 * texture(plaster, q * 0.03).g); vec2 le = abs(fract(q * vec2(1.0, 0.12)) - 0.5); if (r < 0.5) col *= 1.0 - 0.22 * smoothstep(0.47, 0.49, le.x) * clamp(1.5 - fwidth(q.x) * 6.0, 0.0, 1.0); if (f.y < 0.97) col = texture(ard_c, vec2(q.x + q.y, wp.y * 1.4) * 0.125).rgb * 1.2; tn = (texture(bet_n, q * 0.37).xy * 2.0 - 1.0) * vec2(1.0, -1.0); tx = vec3(1.0, 0.0, 0.0); by = vec3(0.0, 0.0, 1.0); }
+		else
+#endif
 		if (s < 10.5) { vec3 t = texture(tiles, UV * 0.30).rgb; float l = dot(t, vec3(0.4, 0.5, 0.1)); col = mix(vec3(l), t, 0.45) * mix(vec3(0.62, 0.50, 0.44), vec3(0.95, 0.72, 0.58), r); }
 		else if (s < 11.5) { float l = texture(slate, UV * 0.42).g; col = vec3(0.30, 0.31, 0.33) * (0.45 + l * 1.1) * (0.8 + 0.35 * r); rough = 0.55; spec = 0.5; }
 		else if (s < 12.5) { col = texture(plaster, wp.xz * 0.12).rgb * mix(0.38, 0.70, r); }
+#ifdef HD
+		// zinc patiné à joints debout
+		else if (s < 13.5) { float q = abs(fract(UV.x * 1.6) - 0.5), jt = smoothstep(0.455, 0.48, q) * clamp(1.2 - 3.0 * fwidth(UV.x), 0.0, 1.0); col = mix(vec3(0.215, 0.225, 0.235), vec3(0.30, 0.31, 0.315), r) * (0.72 + 0.5 * taches) * (1.0 - 0.45 * smoothstep(0.43, 0.46, q) * (1.0 - jt) + 0.25 * jt); rough = 0.50; metal = 0.25; }
+#endif
 		else { float q = abs(fract(UV.x * 1.4) - 0.5); col = vec3(0.50, 0.53, 0.56) * mix(0.7, 1.0, r) * (1.0 + (0.3 * smoothstep(0.38, 0.46, q) - 0.15) * clamp(1.2 - 3.0 * fwidth(UV.x), 0.0, 1.0)); rough = 0.5; metal = 0.3; }
 	} else {
 		float pl = texture(plaster, m * 0.22).g * 1.9;
@@ -63,10 +103,13 @@ void fragment() {
 			vec2 b = vec2(m.x / 0.9 + 0.5 * mod(floor(m.y / 0.42), 2.0), m.y / 0.42);
 			vec2 e = abs(fract(b) - 0.5); float dt = clamp(0.03 / max(fwidth(m.y), 0.001), 0.0, 1.0);
 			float j = max(smoothstep(0.485, 0.497, e.x), smoothstep(0.465, 0.49, e.y)) * dt;
+#ifdef HD
+			j = 0.0;
+#endif
 			col = mix(vec3(0.77, 0.70, 0.57), vec3(0.70, 0.66, 0.58), r) * (0.66 + 0.36 * pl) * (1.0 - 0.28 * j) * (0.94 + 0.10 * h1(vec3(floor(b), r)));
 			if (nf > 1.5) col *= 1.0 + 0.16 * seen * (smoothstep(0.045, 0.03, g.y) - 0.7 * smoothstep(0.93, 0.98, g.y));
 		}
-		else if (s < 2.5) { float l = texture(brick, m * 0.5).g; col = mix(vec3(0.62, 0.30, 0.20), vec3(0.66, 0.45, 0.32), fract(r * 5.0)) * (0.78 + 0.95 * l); if (g.y < 0.04 && fl > 0.5) col = mix(col, vec3(0.72, 0.68, 0.60), 0.8 * seen); }
+		else if (s < 2.5) { float l = BRIQUE(m); col = mix(vec3(0.62, 0.30, 0.20), vec3(0.66, 0.45, 0.32), fract(r * 5.0)) * (0.78 + 0.95 * l); if (g.y < 0.04 && fl > 0.5) col = mix(col, vec3(0.72, 0.68, 0.60), 0.8 * seen); }
 		else if (s < 3.5) { col = mix(vec3(0.74, 0.73, 0.70), vec3(0.62, 0.58, 0.52), fract(r * 3.0)) * (0.66 + 0.36 * pl); float bd = smoothstep(0.90, 0.92, g.y); col = mix(col, vec3(0.85) * (0.7 + 0.3 * pl), bd * 0.7 * seen); if (fract(r * 11.0) > 0.5 && mod(bay, 3.0) < 0.5) col *= mix(vec3(1.0), 0.8 + 0.5 * vec3(fract(r * 17.0), 0.45, fract(r * 23.0)), 0.55); }
 		else if (s < 4.5) { float q = abs(fract(m.x * 2.6) - 0.5); float dt = clamp(0.2 / max(fwidth(m.x), 0.001), 0.0, 1.0); col = mix(vec3(0.66, 0.68, 0.70), mix(vec3(0.30, 0.38, 0.48), vec3(0.62, 0.56, 0.46), fract(r * 9.0)), step(0.4, r)) * (0.93 + 0.12 * dt * smoothstep(0.2, 0.3, q)); rough = 0.55; if (m.y < -900.0) col *= 1.0; }
 		else if (s < 5.5 || s > 13.5 && s < 18.5) {
@@ -76,7 +119,7 @@ void fragment() {
 		if (era > 0.5 && era < 1.5) {
 			// Art déco de la Reconstruction : ciment pierre, trumeaux en brique, panneaux sculptés et frise
 			vec3 st = mix(vec3(0.76, 0.71, 0.61), vec3(0.70, 0.67, 0.61), fract(r * 5.0)) * (0.66 + 0.38 * pl);
-			vec3 bk = mix(vec3(0.58, 0.27, 0.18), vec3(0.66, 0.45, 0.30), fract(r * 9.0)) * (0.78 + 0.95 * texture(brick, m * 0.5).g);
+			vec3 bk = mix(vec3(0.58, 0.27, 0.18), vec3(0.66, 0.45, 0.30), fract(r * 9.0)) * (0.78 + 0.95 * BRIQUE(m));
 			float pil = 1.0 - smoothstep(0.10, 0.10 + w.x, abs(g.x - 0.5) < 0.5 ? min(g.x, 1.0 - g.x) : 1.0);
 			col = mix(st, bk, step(0.45, fract(r * 3.0)) * pil * step(0.5, fl));
 			float pan = box(g, vec2(0.20, 0.03), vec2(0.80, 0.19), w) * step(0.5, fl);         // allège sculptée
@@ -122,11 +165,43 @@ void fragment() {
 			else if (s < 29.5) { float q = length(UV - 0.5); col = r < 0.3 ? vec3(0.08, 0.15, 0.16) : vec3(0.86, 0.85, 0.80); rough = r < 0.3 ? 0.05 : 0.5; em = r < 0.3 ? vec3(0.0) : vec3(0.8, 0.75, 0.6) * night * 0.6; }
 			else if (s < 30.5) { col = vec3(0.025); rough = 0.5; }
 			else col = vec3(0.60, 0.595, 0.57) * (0.66 + 0.36 * pl) * (f.y < -0.5 ? 0.80 : 1.0);
+			if (s > 30.5 && r > 0.3) {       // béton de pont : banches, trous de banchage, coulures sous la rive, mousse au pied
+				vec2 q = vec2(abs(f.y) > 0.5 ? wp.x : m.x, abs(f.y) > 0.5 ? wp.z : wp.y), ww = fwidth(q) + 0.001; vec2 b = abs(fract(q / vec2(2.5, 1.25)) - 0.5) * vec2(2.5, 1.25);
+				float fin = clamp(1.4 - 9.0 * max(ww.x, ww.y), 0.0, 1.0), jo = max(smoothstep(1.25 - 0.014 - ww.x, 1.25 - 0.004, b.x), smoothstep(0.625 - 0.014 - ww.y, 0.625 - 0.004, b.y));
+				float gros = texture(plaster, q * 0.055).g, coul = texture(plaster, vec2(q.x * 0.9, wp.y * 0.03)).g, ton = h1(vec3(floor(q / vec2(2.5, 1.25)), 7.0));
+				col *= (0.90 + 0.14 * ton) * (0.72 + 0.50 * gros);
+				col *= 1.0 - 0.34 * jo * fin;
+				col *= 1.0 - 0.45 * fin * smoothstep(0.035, 0.022, length(b - vec2(0.72, 0.30)));
+				if (abs(f.y) < 0.5) { col *= mix(1.0, 0.50, smoothstep(0.42, 0.72, coul) * smoothstep(0.1, 1.9, UV.y)); col = mix(col, vec3(0.17, 0.18, 0.12), 0.45 * smoothstep(0.45, 0.75, gros) * (1.0 - smoothstep(0.0, 0.7, UV.y))); }
+				rough = 0.94;
+			}
 		}
 		if (s > 5.5 && s < 6.5) { col = mix(vec3(0.74, 0.71, 0.64), vec3(0.60, 0.57, 0.52), r) * (0.6 + 0.42 * pl); }
 		else if (s > 6.5 && s < 7.5) { col = mix(vec3(0.25, 0.33, 0.28), vec3(0.68, 0.68, 0.66), step(0.5, h1(vec3(floor(wp.xz / 25.0), 1.0)))); float q = abs(fract(UV.x * 5.0) - 0.5); col *= 0.55 + 0.6 * smoothstep(0.1, 0.2, q); rough = 0.6; }
 		else if (s > 7.5 && s < 8.5) { col = vec3(0.68, 0.64, 0.56) * (0.55 + 0.45 * pl); if (UV.y > 1.8) col *= 1.15; }
 		else if (s > 8.5 && s < 9.5) { vec3 t = texture(grass, m * 0.6).rgb; col = t * vec3(0.30, 0.46, 0.20) * (0.6 + 0.6 * smoothstep(0.0, 1.3, UV.y)); rough = 1.0; }
+#ifdef HD
+		{
+			vec2 u = vec2(m.x + r * 37.0, -m.y); vec3 t = vec3(1.0);
+			float briq = s0 == 2.0 ? 1.0 : era > 0.5 && era < 1.5 ? step(0.45, fract(r * 3.0)) * step(0.5, fl) * step(min(g.x, 1.0 - g.x), 0.10) : 0.0;
+			if (briq > 0.5) { t = texture(bri_c, u).rgb / vec3(0.1518, 0.0965, 0.0800); t /= max(dot(t, vec3(0.333)), 0.05); tn = (texture(bri_n, u).xy * 2.0 - 1.0) * 1.1; t = mix(vec3(1.0), t, 0.5); }
+			else if (s0 == 1.0 || s0 == 5.0 || s0 > 13.5 && s0 < 18.5 || s0 == 8.0) { t = texture(tai_c, u / 3.0).rgb / vec3(0.3771, 0.289, 0.1763); t = mix(vec3(dot(t, vec3(0.333))), t, 0.55); tn = (texture(tai_n, u / 3.0).xy * 2.0 - 1.0) * 1.5; }
+			else if (s0 == 9.0) { tn = (texture(hai_n, u * 0.5).xy * 2.0 - 1.0) * 1.8; }
+			else if (s0 == 3.0 || s0 == 20.0 || s0 == 22.0 || s0 == 31.0) { vec2 q = s0 == 31.0 && abs(f.y) > 0.5 ? wp.xz : u; t = texture(bet_c, q * 0.37).rgb; t /= max(dot(textureLod(bet_c, q, 12.0).rgb, vec3(0.333)), 0.02); tn = (texture(bet_n, q * 0.37).xy * 2.0 - 1.0) * 0.9; }
+			else if (s0 < 0.5 || s0 == 6.0 || s0 == 19.0 || s0 == 21.0) {
+				if (fract(r * 13.0) > 0.5) { t = texture(cre_c, u * 0.9).rgb / vec3(0.4244, 0.4192, 0.4007); tn = (texture(cre_n, u * 0.9).xy * 2.0 - 1.0) * 0.9; }
+				else { t = texture(end_c, u * 0.5).rgb / vec3(0.4068, 0.3657, 0.3503); tn = (texture(end_n, u * 0.5).xy * 2.0 - 1.0) * 1.3; }
+			}
+			if (shop > 0.5 && fl < 0.5) { t = mix(vec3(1.0), t, 0.25); tn *= 0.12; }       // devanture : menuiserie peinte
+			col *= mix(vec3(1.0), t, 0.85);
+			// coulures de pluie et crasse : sous la corniche, au pied du mur, le long des descentes
+			if (s0 < 5.5 || s0 > 13.5 && s0 < 22.5) {
+				float st = texture(plaster, vec2(m.x * 0.55, m.y * 0.035) + r * 3.0).g, gr = texture(plaster, m * 0.045 + r).g;
+				col *= 1.0 - 0.30 * smoothstep(0.50, 0.74, st) * (nf > 0.5 ? 0.35 + 0.65 * smoothstep(2.2, 0.0, nf - UV.y) : 0.6); col *= 0.86 + 0.26 * gr;
+				if (nf > 0.5) ao = mix(0.55, 1.0, smoothstep(0.0, 0.35, nf - UV.y)) * mix(0.75, 1.0, smoothstep(0.0, 0.35, UV.y));
+			}
+		}
+#endif
 		// ouvertures
 		float glass = 0.0, frame = 0.0; vec3 fc = vec3(0.82, 0.81, 0.78);
 		if (s < 3.5 && above > 0.5 && UV.y < nf && UV.x > 0.1 - step(1.0, UV.x) ) {
@@ -187,6 +262,9 @@ void fragment() {
 					vec2 sq = vec2((tt == t3.z ? hp.x * sc.x : hp.z * rd) * 2.6, hp.y * 7.0); float it = h1(vec3(floor(sq * vec2(2.0, 1.0)), r * 41.0 + bay));
 					if (hp.y < 0.72) room = mix(vec3(0.62, 0.58, 0.52), mix(vec3(0.12 + 0.6 * it), 0.15 + 0.6 * vec3(it, fract(it * 7.3), fract(it * 17.9)), 0.22 * seen), step(0.16, fract(sq.y)) * step(fract(sq.y), 0.45 + 0.5 * fract(it * 5.0)) * step(0.12, fract(sq.x * 2.0))) * 0.9;
 				}
+#ifdef HD
+				if (shopf) room *= 0.52;       // en plein jour, l'intérieur d'une boutique reste bien plus sombre que la rue
+#endif
 				gl = room * (shopf ? 0.10 + 0.42 * on : 0.085 + 0.24 * fall * (0.6 + 0.4 * hw)) * sh;
 				vec3 lc = mix(vec3(1.0, 0.70, 0.40), vec3(0.88, 0.93, 1.0), step(shopf ? 0.45 : 0.85, hb));
 				vec3 glow = room * lc * lit * (shopf ? 1.5 : 0.75);
@@ -208,10 +286,16 @@ void fragment() {
 				float fre = 0.04 + 0.96 * pow(1.0 - clamp(vd.z, 0.0, 1.0), 5.0);
 				gl += vec3(0.34, 0.37, 0.40) * (0.10 + fre * 0.7) * (1.0 - night) * (1.0 - c) * smoothstep(-0.2, 0.9, g.y) * 0.55;
 				em = glow * sh * (1.0 - c) * i * pane * mix(0.35, 1.0, seen);
-				rough = mix(rough, 0.06 + 0.10 * (1.0 - seen), i * pane * (1.0 - c)); spec = mix(spec, 0.6, i * pane * (1.0 - c));
+				lisses = i * pane * (1.0 - c); rough = mix(rough, 0.06 + 0.10 * (1.0 - seen), i * pane * (1.0 - c)); spec = mix(spec, 0.6, i * pane * (1.0 - c));
 			}
 			col = mix(col, mix(tab, gl, pane), i);
 			g = gs;
+			tn *= 1.0 - i;
+#ifdef HD
+			// chaque vantail a son aplomb et le verre ondule : les reflets se brisent d'une fenêtre à l'autre
+			tn += lisses * (vec2(h1(vec3(bay, fl, step(0.5, g.x) + r * 9.0)), h1(vec3(fl, bay, step(0.5, g.x) + r * 5.0))) - 0.5) * 0.045;
+			tn += lisses * 0.006 * vec2(sin(m.y * 5.0 + m.x * 3.0), sin(m.x * 7.0 + hw * 9.0));
+#endif
 			if (!shopf && !door && !gar && !(era > 3.5)) {       // appui de fenêtre saillant et son ombre, coulure dessous
 				float ap = box(g, vec2(a.x - 0.05, a.y - 0.035), vec2(b.x + 0.05, a.y - 0.004), w), om = box(g, vec2(a.x - 0.04, a.y - 0.065), vec2(b.x + 0.05, a.y - 0.035), w);
 				col = mix(col, vec3(0.74, 0.72, 0.67), ap * 0.8 * seen) * (1.0 - 0.40 * om * seen) * (1.0 - 0.10 * seen * step(a.x, g.x) * step(g.x, b.x) * smoothstep(0.0, a.y, g.y) * step(g.y, a.y - 0.06));
@@ -260,7 +344,12 @@ void fragment() {
 		if (s < 6.5) col *= 0.80 + 0.20 * smoothstep(-0.2, 0.25, UV.y);      // pied de mur sali
 	}
 	if (f.y < -0.5) col *= vec3(0.66, 0.68, 0.72);      // dessous de corniche et de balcon
-	NORMAL = normalize((VIEW_MATRIX * vec4(f, 0.0)).xyz);
+	vec3 nmur = normalize(f + tx * tn.x + by * tn.y);
+#ifdef HD
+	if (dot(f, soleil) < 0.05) nmur = normalize(nmur - soleil * max(dot(nmur, soleil), 0.0));       // un mur dos au soleil ne s'allume pas par ses aspérités
+#endif
+	NORMAL = normalize((VIEW_MATRIX * vec4(nmur, 0.0)).xyz);
+	AO = ao; AO_LIGHT_AFFECT = 0.15;
 	ALBEDO = clamp(col * 0.84, 0.0, 0.9) * (1.0 - wet * 0.25);
 	ROUGHNESS = mix(rough, rough * 0.6, wet); METALLIC = metal; SPECULAR = spec; EMISSION = em;
 }

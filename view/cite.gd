@@ -11,12 +11,21 @@ var parked: Array = []        ## réserve de voitures garées : {car, at, yaw}
 var clock := 0.0
 var knocked := {}             ## objets de rue fauchés
 var here := Vector2.ZERO      ## position du joueur, repère du plan
+var dehors: Array = []         ## voitures laissées dehors par le joueur
+var mine := {}                ## sa voiture, quand il marche à côté
+var walker := false           ## le joueur est à pied
+var here_y := 0.0             ## son altitude : au-dessus ou au-dessous d'un pont
 var me_v := 0.0
 var me_yaw := 0.0
 var quiet := false            ## sans circulation (essais)
 var _sol: ShaderMaterial
 var _mur: ShaderMaterial
+var _loin: ShaderMaterial
 var _fer: ShaderMaterial
+var bois: Arbres              ## arbres en volume, édition PC
+var reflets: Reflets
+var gazon: Gazon
+var nef: Cathedrale
 var rue: Rue                  ## enseignes, tramway, passants
 var _tick := 0.0
 var _slots: Array = []
@@ -34,7 +43,12 @@ func setup(w: String) -> void:
 	v.relief()
 	var hd := Gfx.on
 	_sol = ShaderMaterial.new()
-	_sol.shader = load("res://view/ville_sol.gdshader")
+	_sol.shader = load("res://view/ville_sol_pc.gdshader" if hd else "res://view/ville_sol.gdshader")
+	if hd:
+		for k in [["bit", "bitume", "cna"], ["fis", "fissures", "cn"], ["dal", "dalles", "cna"], ["pav", "paves", "cna"], ["car", "carreaux", "cn"], ["enr", "enrobe", "cn"]]:
+			for m in k[2]: _sol.set_shader_parameter(k[0] + "_" + m, load("res://assets/pc/ville/%s_%s.jpg" % [k[1], {"c": "col", "n": "nor", "a": "arm"}[m]]))
+		_sol.set_shader_parameter("pav_h", load("res://assets/pc/ville/paves_haut.jpg"))
+		_sol.set_shader_parameter("grass_n", load("res://assets/pc/tex/leafy_grass_nor.jpg"))
 	var base := "res://assets/pc/tex/" if hd else "res://assets/tex/"
 	_sol.set_shader_parameter("asphalt", load(base + "asphalt_track_col.jpg"))
 	_sol.set_shader_parameter("asphalt_n", load(base + "asphalt_track_nor.jpg"))
@@ -43,6 +57,14 @@ func setup(w: String) -> void:
 	if hd: _sol.set_shader_parameter("herbe", Vector3(0.50, 0.50, 0.44))
 	_mur = ShaderMaterial.new()
 	_mur.shader = load("res://view/ville_murs.gdshader")
+	if hd:
+		var sh := Shader.new()
+		sh.code = (_mur.shader as Shader).code.replace("render_mode cull_disabled;", "render_mode cull_disabled;\n#define HD")
+		_mur.shader = sh
+		for k in [["tui", "tuiles"], ["ard", "ardoises"], ["tai", "taille"], ["bri", "briques"], ["cre", "crepi"], ["end", "enduit"]]:
+			for m in [["_c", "col"], ["_n", "nor"]]: _mur.set_shader_parameter(k[0] + m[0], load("res://assets/pc/ville/%s_%s.jpg" % [k[1], m[1]]))
+		for m in [["_c", "col"], ["_n", "nor"]]: _mur.set_shader_parameter("bet" + m[0], load("res://assets/pc/tex/concrete_wall_008_%s.jpg" % m[1]))
+		_mur.set_shader_parameter("hai_n", load("res://assets/pc/tex/leafy_grass_nor.jpg"))
 	for k in [["brick", "brique"], ["tiles", "tuiles"], ["slate", "ardoises"], ["plaster", "enduit"]]: _mur.set_shader_parameter(k[0], load("res://assets/reims/%s.jpg" % k[1]))
 	_mur.set_shader_parameter("grass", load("res://assets/tex/grass_ground_col.jpg"))
 	for m in [_sol, _mur]: m.set_shader_parameter("wet", 1.0 if when == "pluie" else 0.0)
@@ -52,6 +74,7 @@ func setup(w: String) -> void:
 	var fm := _mur.duplicate() as ShaderMaterial
 	fm.set_shader_parameter("clip", reach - 60.0)
 	far.material_override = fm
+	_loin = fm
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	far.custom_aabb = AABB(Vector3(-4600, -600, -4600), Vector3(9200, 900, 9200))
 	add_child(far)
@@ -70,6 +93,21 @@ func setup(w: String) -> void:
 			_bulbs.append(l)
 	_fer = ShaderMaterial.new()
 	_fer.shader = load("res://view/ville_fer.gdshader")
+	if Arbres.ready_():
+		bois = Arbres.new()
+		add_child(bois)
+		bois.setup(self)
+	if Gfx.on and Gfx.level > 0:
+		reflets = Reflets.new()
+		add_child(reflets)
+		gazon = Gazon.new()
+		add_child(gazon)
+		gazon.setup(self)
+	if Cathedrale.prete():
+		nef = Cathedrale.new()
+		add_child(nef)
+		nef.setup(when, Vector3.UP)
+		for m in [_mur, _loin]: m.set_shader_parameter("nef", 1.0)
 	rue = Rue.new()
 	add_child(rue)
 	rue.setup(self)
@@ -162,6 +200,7 @@ func _place(t: Dictionary) -> void:
 		var b := MeshInstance3D.new()
 		b.mesh = t.bati
 		b.material_override = _mur
+		if Gfx.on: b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 		n.add_child(b)
 	if t.has("fer"):
 		var b := MeshInstance3D.new()
@@ -179,6 +218,8 @@ func _place(t: Dictionary) -> void:
 static var _kit := {}
 func _part(id: String) -> Array:
 	if _kit.has(id) and is_instance_valid(_kit[id][0]): return _kit[id]
+	var fin := Mobilier.maille(id, when)
+	if fin: _kit[id] = [fin, null]; return _kit[id]
 	var st := SurfaceTool.new()
 	var grey := Gfx.flat(Color(0.30, 0.33, 0.35), 0.45, 0.5)
 	var out := []
@@ -207,17 +248,38 @@ func _part(id: String) -> Array:
 	_kit[id] = out
 	return out
 
+static var _panels := {}
+## Panneau photographique d'un arbre lointain : il s'efface quand l'arbre en volume prend sa place.
+func _panel(mesh: Mesh) -> ShaderMaterial:
+	var tex: Texture2D = (mesh.surface_get_material(0) as StandardMaterial3D).albedo_texture
+	if not _panels.has(tex.resource_path):
+		var sh := Shader.new()
+		sh.code = """shader_type spatial;
+render_mode cull_back;
+uniform sampler2D img : source_color, filter_linear_mipmap_anisotropic;
+uniform float clip;
+void vertex() { if (distance(MODEL_MATRIX[3].xz, CAMERA_POSITION_WORLD.xz) < clip) VERTEX = vec3(0.0); }
+void fragment() { vec4 c = texture(img, UV); ALBEDO = c.rgb * COLOR.rgb; ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.28; ROUGHNESS = 1.0; SPECULAR = 0.1; }"""
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("img", tex)
+		_panels[tex.resource_path] = m
+	_panels[tex.resource_path].set_shader_parameter("clip", bois.far - 4.0)
+	return _panels[tex.resource_path]
+
 const KIND := {0: "lampe", 1: "feu", 2: "panneau8", 3: "panneau9", 7: "borne", 8: "banc", 9: "abri", 10: "mat", 11: "poubelle", 12: "incendie", 13: "arceaux", 14: "lettres", 15: "tri", 16: "recharge", 18: "bloc", 19: "terrasse", 20: "lanterne"}
 func _things(n: Node3D, t: Dictionary) -> void:
 	var lots := {}
 	t.signs = []
-	for q: Vector4 in t.objs:
+	for oi: int in t.objs.size():
+		var q: Vector4 = t.objs[oi]
 		var k := int(q.x)
 		if k == 4: continue
 		if k == 0 and Vector2(q.y, q.z).length() < 650.0: k = 20
+		if k == 5 and bois: t.get_or_add("trees", []).append([q, t.oy[oi]])
 		if k == 5: k = 50 + int(absf(q.y * 7.0 + q.z * 3.0)) % 7 % 3
 		if not lots.has(k): lots[k] = []
-		lots[k].append(q)
+		lots[k].append([q, t.oy[oi]])
 	for k in lots:
 		var tree: bool = k >= 50
 		var parts: Array = [Scenery.tree_mesh(["feuillu", "grand", "feuillu"][k - 50]), null] if tree else _part(KIND[k] if k < 30 else "panneau%d" % (k - 30))
@@ -228,8 +290,8 @@ func _things(n: Node3D, t: Dictionary) -> void:
 			mm.mesh = parts[i]
 			mm.instance_count = lots[k].size()
 			for j in mm.instance_count:
-				var q: Vector4 = lots[k][j]
-				var p := Vector3(q.y, Relief.h(Vector2(-q.y, q.z)), q.z) - (t.o as Vector3)
+				var q: Vector4 = lots[k][j][0]
+				var p := Vector3(q.y, lots[k][j][1], q.z) - (t.o as Vector3)
 				if tree:
 					var s := q.w
 					mm.set_instance_transform(j, Transform3D(Basis(Vector3.UP, q.y * 3.0).scaled(Vector3(s, s, s)), p))
@@ -239,13 +301,17 @@ func _things(n: Node3D, t: Dictionary) -> void:
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			if parts[i + 1]: mi.material_override = parts[i + 1]
-			if tree: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Gfx.on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if tree and bois:
+				mi.material_override = _panel(parts[i])
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			elif tree: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Gfx.on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
-				mi.visibility_range_end = 330.0 if k < 11 or k == 20 else 190.0 if Gfx.on else 120.0
+				mi.visibility_range_end = 330.0 if k < 11 or k == 20 else (90.0 if k in [13, 19] else 190.0) if Gfx.on else 120.0
 				if not Gfx.on: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(mi)
 	# lanternes des feux : trois disques dont la matière suit le cycle
-	for q: Vector4 in lots.get(1, []):
+	for lq: Array in lots.get(1, []):
+		var q: Vector4 = lq[0]
 		var best := -1
 		var bd := 12.0
 		for i in v.lights.size():
@@ -254,7 +320,7 @@ func _things(n: Node3D, t: Dictionary) -> void:
 			if d < bd: bd = d; best = i
 		if best < 0: continue
 		var h := Node3D.new()
-		h.position = Vector3(q.y, Relief.h(Vector2(-q.y, q.z)) + 0.1, q.z) - (t.o as Vector3)
+		h.position = Vector3(q.y, lq[1] + 0.1, q.z) - (t.o as Vector3)
 		h.rotation.y = -q.w
 		n.add_child(h)
 		var set_ := []
@@ -273,9 +339,17 @@ func ground(q: Vector2) -> int:
 	return (t.ground as PackedByteArray)[j * 400 + i]
 static func raised(c: int) -> bool: return not c in [Ville.AS, Ville.PK, Ville.GV]
 
-## Murs à moins de r mètres : [a, b, distance, point le plus proche].
-func walls(q: Vector2, r: float) -> Array:
+## Vrai si quelqu'un à l'altitude y se tient sur un tablier, bien au-dessus du sol.
+static func aloft(q: Vector2, y: float) -> bool:
+	if y <= -Relief.HAUT or Relief._cell.is_empty(): return false
+	var p := Vector2(-q.x, q.y)
+	var d := Relief.tablier(p, y)
+	return not d.is_empty() and d[0] > y - 2.5 and d[0] - Relief.h(p) > 1.5
+
+## Murs à moins de r mètres : [a, b, distance, point le plus proche]. Avec y, altitude de celui qui demande, seuls comptent les murs de son niveau.
+func walls(q: Vector2, r: float, y := -Relief.HAUT) -> Array:
 	var o := []
+	var air := aloft(q, y)
 	var c := v.key(q)
 	for i in range(-1, 2):
 		for j in range(-1, 2):
@@ -294,33 +368,37 @@ func walls(q: Vector2, r: float) -> Array:
 				ids = PackedInt32Array(seen.keys())
 			for k in ids:
 				var w := ws[k]
+				var wy: float = t.wy[k]
+				if wy > -900.0 and absf(wy - y) > 2.5 or wy < -900.0 and air: continue
 				if minf(w.x, w.z) - q.x > r or q.x - maxf(w.x, w.z) > r or minf(w.y, w.w) - q.y > r or q.y - maxf(w.y, w.w) > r: continue
 				var a := Vector2(w.x, w.y)
 				var b := Vector2(w.z, w.w)
 				var p := Geometry2D.get_closest_point_to_segment(q, a, b)
 				var d := p.distance_to(q)
-				if d < r: o.append([a, b, d, p])
+				if d < r: o.append([a, b, d, p, wy])
 	return o
 
 ## Mobilier et troncs proches : [centre, rayon].
-func posts(q: Vector2, r: float) -> Array:
+func posts(q: Vector2, r: float, y := -Relief.HAUT) -> Array:
 	var o := []
 	var c := v.key(q)
 	for i in range(-1, 2):
 		for j in range(-1, 2):
 			var t: Dictionary = tiles.get(c + Vector2i(i, j), {})
 			if t.is_empty() or absf(t.o.x - q.x) > 100.0 + r or absf(t.o.z - q.y) > 100.0 + r: continue
-			for w: Vector4 in t.objs:
+			for wi: int in t.objs.size():
+				var w: Vector4 = t.objs[wi]
 				if absf(w.y - q.x) > r or absf(w.z - q.y) > r or w.x == 4.0: continue
-				o.append([Vector2(w.y, w.z), {5: 0.22, 0: 0.10, 10: 0.16, 8: 0.5, 9: 0.6, 11: 0.22, 12: 0.12, 13: 0.8, 14: 0.28, 15: 1.3, 16: 0.24, 18: 0.5, 19: 0.35}.get(int(w.x), 0.07), int(w.x)])
+				if y > -Relief.HAUT and absf(t.oy[wi] - y) > 3.0: continue
+				o.append([Vector2(w.y, w.z), {5: 0.22, 0: 0.10, 10: 0.16, 8: 0.5, 9: 0.6, 11: 0.22, 12: 0.12, 13: 0.8, 14: 0.28, 15: 1.3, 16: 0.24, 18: 0.5, 19: 0.35}.get(int(w.x), 0.07), int(w.x), t.oy[wi]])
 	return o
 
 ## Voitures garées et en circulation : [centre, cap (repère de jeu), demi-taille, vitesse, dictionnaire].
-func hulls(q: Vector2, r: float) -> Array:
+func hulls(q: Vector2, r: float, y := -Relief.HAUT) -> Array:
 	var o := []
-	for c in parked + cars:
-		if c.at.distance_to(q) < r: o.append([c.at, c.yaw, c.half, c.get("vel", Vector2.ZERO), c])
-	return o + rue.hulls(q, r)
+	for c in parked + cars + dehors:
+		if c.at.distance_to(q) < r and (y <= -Relief.HAUT or absf(c.y - y) < 2.5): o.append([c.at, c.yaw, c.half, c.get("vel", Vector2.ZERO), c])
+	return o + rue.hulls(q, r).filter(func(h): return y <= -Relief.HAUT or absf(h[4].y - y) < 2.5)
 
 # --- voitures
 
@@ -337,11 +415,12 @@ func _make(i: int) -> Dictionary:
 		if not Gfx.on: m.lod_bias = 0.35; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c.position.y = -300
 	var s: Vector3 = b.car().size
-	return {"car": c, "at": Vector2(1e6, 1e6), "yaw": 0.0, "half": Vector2(s.x, s.y) * 0.5, "home": Vector2.INF, "id": b.car_id, "wheel": b.car().wheel}
+	return {"car": c, "at": Vector2(1e6, 1e6), "yaw": 0.0, "half": Vector2(s.x, s.y) * 0.5, "home": Vector2.INF, "id": b.car_id, "build": b, "y": -300.0, "lv": -Relief.HAUT, "wheel": b.car().wheel}
 
 func _pose(c: Dictionary, lift := 0.0) -> void:
 	var p := Vector2(-c.at.x, c.at.y)
-	c.car.transform = Transform3D(Relief.seat(p, c.yaw), Vector3(c.at.x, Relief.h(p) + lift, c.at.y))
+	c.y = Relief.h(p, c.lv)
+	c.car.transform = Transform3D(Relief.seat(p, c.yaw, c.lv), Vector3(c.at.x, c.y + lift, c.at.y))
 
 ## Réaffecte la réserve aux places occupées les plus proches ; allume les lampadaires voisins.
 func _refresh_near() -> void:
@@ -354,10 +433,11 @@ func _refresh_near() -> void:
 		for j in range(-1, 2):
 			var t: Dictionary = tiles.get(c + Vector2i(i, j), {})
 			if t.is_empty(): continue
-			for w: Vector4 in t.objs:
+			for wi: int in t.objs.size():
+				var w: Vector4 = t.objs[wi]
 				var q := Vector2(w.y, w.z)
 				if w.x == 4.0 and not knocked.has(q): near.append([q.distance_squared_to(here), q, w.w])
-				elif w.x == 0.0 and not _bulbs.is_empty(): lamps.append([q.distance_squared_to(here), q, w.w])
+				elif w.x == 0.0 and not _bulbs.is_empty(): lamps.append([q.distance_squared_to(here), q, w.w, t.oy[wi]])
 	near.sort_custom(func(a, b): return a[0] < b[0])
 	near.resize(mini(near.size(), want))
 	var keep := {}
@@ -381,17 +461,18 @@ func _refresh_near() -> void:
 		if i < lamps.size():
 			var q: Vector2 = lamps[i][1]
 			var old := q.length() < 650.0
-			_bulbs[i].position = Vector3(q.x, Relief.h(Vector2(-q.x, q.y)) + (4.9 if old else 7.2), q.y) - Vector3(cos(lamps[i][2]), 0, sin(lamps[i][2])) * (0.0 if old else 1.45)
+			_bulbs[i].position = Vector3(q.x, lamps[i][3] + (4.9 if old else 7.2), q.y) - Vector3(cos(lamps[i][2]), 0, sin(lamps[i][2])) * (0.0 if old else 1.45)
 
 func _park(p: Dictionary, x: Array) -> void:
+	p.lv = -Relief.HAUT
 	p.at = x[1]; p.home = x[1]; p.vel = Vector2.ZERO; p.hit = 0.0
 	# repère de jeu : l'avant de la voiture regarde vers -x du modèle
 	p.yaw = x[2] * -1.0
 	_pose(p)
 
-func tick(dt: float, q: Vector2, yaw: float, speed: float) -> void:
+func tick(dt: float, q: Vector2, yaw: float, speed: float, y := 0.0) -> void:
 	clock += dt
-	here = q; me_yaw = yaw; me_v = speed
+	here = q; here_y = y; me_yaw = yaw; me_v = speed
 	stream(q + Vector2(-cos(yaw), sin(yaw)) * minf(speed * 3.0, 120.0))
 	_tick -= dt
 	if _tick <= 0.0:
@@ -407,9 +488,21 @@ func tick(dt: float, q: Vector2, yaw: float, speed: float) -> void:
 			if st == s[2]: continue
 			s[2] = st
 			for i in 3: s[1][i].material_override = _lampm[i if i == st else 3]
+	if bois: bois.near()
+	if reflets: reflets.follow(Vector3(here.x, here_y, here.y), dt); gazon.near()
 	for p in parked: _slide(p, dt)
+	_left(dt)
 	if not quiet: _traffic(dt)
 	rue.tick(dt)
+
+## Voitures laissées : poussées par un choc, elles disent à la ville où elles sont.
+func _left(dt: float) -> void:
+	for c in dehors:
+		if not c.get("soft", false): _slide(c, dt); continue
+		if c.sim.world.etat(c.id_).dort: continue
+		var t: Transform3D = c.sim.world.repere(c.id_)
+		c.at = Vector2(t.origin.x, t.origin.z); c.y = t.origin.y
+		c.yaw = _yaw(Vector2(-t.basis.x.x, -t.basis.x.z))
 
 # --- circulation : chacun suit sa rue à droite, respecte les feux et la voiture de devant
 
@@ -439,6 +532,7 @@ func _spawn(c: Dictionary) -> void:
 	for o in cars: if o.at.distance_to(p) < 14.0: return
 	c.e = n.e; c.dir = dir; c.s = s; c.at = p
 	c.yaw = _yaw(a[1])
+	c.lv = v.level(n.e, s, dir)
 	c.v = 7.0; c.stuck = 0.0; c.hit = 0.0; c.next = _choose(n.e, dir)
 
 static func _yaw(d: Vector2) -> float: return Vector2(-d.x, d.y).angle()
@@ -461,6 +555,11 @@ func _choose(e: int, dir: int) -> Array:
 	# la grande rue attire plus que la ruelle
 	opt.sort_custom(func(a, b): return v.speed(a[0]) > v.speed(b[0]))
 	return opt[0] if _rng.randf() < 0.45 else opt[_rng.randi() % opt.size()]
+
+## Le joueur, vu des autres conducteurs : sa voiture, ou lui et sa voiture vide.
+func _me() -> Array:
+	if walker: return [{"at": here, "half": Vector2(0.5, 0.5), "yaw": me_yaw, "y": here_y}, mine]
+	return [{"at": here, "half": Vector2(2.1, 0.9), "yaw": me_yaw, "y": here_y}]
 
 func _steer(c: Dictionary, dt: float) -> void:
 	if _slide(c, dt):
@@ -497,10 +596,10 @@ func _steer(c: Dictionary, dt: float) -> void:
 	# devant : le joueur et les autres
 	var gap := 60.0
 	var block := false
-	for o in cars + rue.around(c.at) + [{"at": here, "half": Vector2(2.1, 0.9), "yaw": me_yaw}]:
+	for o in cars + rue.around(c.at) + dehors + _me():
 		if o == c: continue
 		var r: Vector2 = (o.at - c.at)
-		if r.length_squared() > 2500.0: continue
+		if r.length_squared() > 2500.0 or absf(o.y - c.y) > 3.0: continue
 		var x := r.dot(f)
 		var y := absf(r.cross(f))
 		var same := absf(angle_difference(o.yaw, c.yaw)) < 2.2
@@ -531,7 +630,8 @@ func _steer(c: Dictionary, dt: float) -> void:
 	if c.at.distance_to(a[0]) > 14.0: c.e = -1; return
 	if (Engine.get_process_frames() + int(c.half.x * 1000.0)) % 9 == 0:
 		# trop serré dans un virage : la voiture s'écarte de la façade
-		for x in walls(c.at, 1.0): c.at += (c.at - x[3]).normalized() * (1.0 - x[2])
+		for x in walls(c.at, 1.0, c.y): c.at += (c.at - x[3]).normalized() * (1.0 - x[2])
+	c.lv = v.level(c.e, c.s, c.dir)
 	_pose(c)
 	var w: float = c.v / c.wheel
 	c.car.animate(clampf(-k * wb, -0.5, 0.5), w, w, dt, 0.0, 0.0, 1.0 if want < c.v - 0.3 or c.v < 0.2 else 0.0)
@@ -539,7 +639,7 @@ func _steer(c: Dictionary, dt: float) -> void:
 ## Une voiture de la ville est touchée : push en m/s, repère du plan.
 func strike(c: Dictionary, push: Vector2, spin: float) -> void:
 	if c.has("tram"): return          # quarante tonnes : il ne bouge pas
-	if not c.has("e"): knocked[c.home] = true
+	if not c.has("e") and not c.has("left"): knocked[c.home] = true
 	c.vel = push; c.spin = clampf(spin, -4.0, 4.0); c.hit = 9.0
 
 ## Voiture percutée qui glisse, freinée par ses pneus et arrêtée par les façades.
@@ -550,7 +650,7 @@ func _slide(c: Dictionary, dt: float) -> bool:
 	c.yaw += c.spin * dt
 	c.vel = c.vel.move_toward(Vector2.ZERO, 7.0 * dt)
 	c.spin = move_toward(c.spin, 0.0, 3.0 * dt)
-	for w in walls(c.at, 1.1):
+	for w in walls(c.at, 1.1, c.y):
 		var n: Vector2 = (c.at - w[3]).normalized()
 		c.at += n * (1.1 - w[2])
 		c.vel -= n * minf(c.vel.dot(n), 0.0)

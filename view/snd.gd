@@ -25,6 +25,16 @@ static func step() -> AudioStreamWAV:
 		lp[0] += (randf_range(-1, 1) - lp[0]) * 0.22
 		return lp[0] * exp(-t * 34.0) * 0.9 + sin(t * TAU * 82.0) * exp(-t * 42.0) * 0.5)
 
+## Portière : déclic de gâche, puis coup sourd de la tôle et du joint.
+static func door() -> AudioStreamWAV:
+	var lp := [0.0]
+	return _wav("portiere", 0.42, func(t):
+		lp[0] += (randf_range(-1, 1) - lp[0]) * 0.16
+		var u: float = t - 0.07
+		var o: float = (sin(t * TAU * 1900.0) * 0.4 + randf_range(-1, 1) * 0.5) * exp(-t * 160.0) * 0.5
+		if u > 0.0: o += (sin(u * TAU * 74.0) * 0.9 + sin(u * TAU * 121.0) * 0.35) * exp(-u * 19.0) + lp[0] * 1.6 * exp(-u * 26.0) + sin(u * TAU * 640.0) * 0.10 * exp(-u * 34.0)
+		return o)
+
 static func ratchet() -> AudioStreamWAV:
 	return _wav("cliquet", 0.045, func(t): return (randf_range(-1, 1) * 0.35 + sin(t * TAU * 3150.0) * 0.4 + sin(t * TAU * 5230.0) * 0.25) * exp(-t * 190.0))
 

@@ -288,7 +288,19 @@ R bumps(R x, R z) {
 	return 0.0060 * noise(x / 9.0, z / 9.0, 1) + 0.0030 * noise(x / 3.1, z / 3.1, 2) + 0.0013 * noise(x / 1.1, z / 1.1, 3) + 0.0006 * noise(x / 0.42, z / 0.42, 4);
 }
 
-R Land::at(R x, R z, V *n) const {
+// Neuf nombres par segment : a (x, z, altitude), b, demi-largeur, demi-chaussée, genre.
+void Land::bridge(const float *d, size_t n) {
+	deck.clear(); cell.clear();
+	for (size_t i = 0; i + 8 < n; i += 9) {
+		Deck q{d[i], d[i + 1], d[i + 2], d[i + 3], d[i + 4], d[i + 5], d[i + 6], d[i + 7], (int)d[i + 8]};
+		const int id = (int)deck.size(); deck.push_back(q);
+		const R m = q.hw + 1.5;
+		for (R x = std::floor((std::min(q.ax, q.bx) - m) / 40) * 40; x <= std::max(q.ax, q.bx) + m; x += 40)
+			for (R z = std::floor((std::min(q.az, q.bz) - m) / 40) * 40; z <= std::max(q.az, q.bz) + m; z += 40) cell[key(x + 1, z + 1)].push_back(id);
+	}
+}
+
+R Land::at(R x, R z, V *n, R ref) const {
 	if (n) *n = V(0, 1, 0);
 	if (!on()) return 0;
 	R u = (x - x0) / step, v = (z - z0) / step;
@@ -304,18 +316,30 @@ R Land::at(R x, R z, V *n) const {
 		s += y * wa[p] * wb[q]; gx += y * da[p] * wb[q]; gz += y * wa[p] * db[q];
 	}
 	if (n) *n = V(-gx / step, 1, -gz / step).unit();
+	if (ref > -1e8 && !deck.empty()) {
+		auto it = cell.find(key(x, z));
+		if (it != cell.end()) for (int id : it->second) {
+			const Deck &q = deck[id];
+			const R dx = q.bx - q.ax, dz = q.bz - q.az, l2 = std::max(dx * dx + dz * dz, 1e-4), l = std::sqrt(l2);
+			const R t = ((x - q.ax) * dx + (z - q.az) * dz) / l2, e = 0.35 / l;
+			if (t < -e || t > 1 + e || std::fabs((x - q.ax) * dz - (z - q.az) * dx) / l > q.hw + 0.5) continue;
+			const R y = q.ay + (q.by - q.ay) * t;
+			if (y > ref + 0.9 || y <= s) continue;
+			s = y; if (n) { const R k = (q.by - q.ay) / l2; *n = V(-dx * k, 1, -dz * k).unit(); }
+		}
+	}
 	return s;
 }
 
 void World::contacts(Body &o, R dt) {
 	const R mk = o.mass / std::max<size_t>(o.pts.size(), 1);
 	const R k = 1.5e5 * std::max(mk, 2.0), c = 420.0 * std::max(mk, 2.0);
-	const R here = land.at(o.c.x, o.c.z);
+	const R here = land.at(o.c.x, o.c.z, nullptr, o.c.y);
 	const bool low = o.alo.y < here + (land.on() ? 0.9 : 0.12);
 	for (Point &q : o.pts) {
 		q.p = blend(o, q.b, &Node::p);
 		V gn(0, 1, 0);
-		const R gy = !land.on() ? 0.0 : (low && q.p.y < here + 0.9 ? land.at(q.p.x, q.p.z, &gn) : -1e9);
+		const R gy = !land.on() ? 0.0 : (low && q.p.y < here + 0.9 ? land.at(q.p.x, q.p.z, &gn, q.p.y) : -1e9);
 		const bool gr = low && q.p.y < gy;
 		if (!gr && o.near_box.empty()) continue;
 		V f; bool any = false;
@@ -428,7 +452,7 @@ void World::wheels(Body &o, R dt, V &tq) {
 			if (fz > worst) { worst = fz; w.slip = s; w.alpha = al; }
 			w.fz += fz; w.contact = true;
 		};
-		V gn; R gy = land.at(w.p.x, w.p.z, &gn);
+		V gn; R gy = land.at(w.p.x, w.p.z, &gn, w.p.y);
 		if (w.p.y - gy < w.radius * 1.4) {
 			R b = 0;
 			if (uneven > 0) {
@@ -619,7 +643,7 @@ void World::panels(Body &o, R dt) {
 		const R pk = 4.0e4, pc = 170;
 		for (const V &q : p.q) {
 			const V arm = p.rot * q, at = p.p + arm;
-			{ V gn; R gy = land.at(at.x, at.z, &gn); if (at.y < gy) push(arm, contact_force(p.v + p.om.cross(arm), gn, gy - at.y, pk, pc, 0.42)); }
+			{ V gn; R gy = land.at(at.x, at.z, &gn, at.y); if (at.y < gy) push(arm, contact_force(p.v + p.om.cross(arm), gn, gy - at.y, pk, pc, 0.42)); }
 			for (int i : p.near_box) { V nn; R pen; if (hit_box(box[i], at, 0.015, nn, pen)) push(arm, contact_force(p.v + p.om.cross(arm) - box[i].v, nn, std::min(pen, 0.10), pk, pc, box[i].mu)); }
 		}
 		p.v += f * (dt / p.mass);

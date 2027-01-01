@@ -1,8 +1,11 @@
 """Passants de la ville : assets/reims/pietons.bin. Corps et poids de MakeHuman (fichiers graphiques sous CC0), habillés par décalage de la peau,
 allégés, puis animés ici : un cycle de marche de 16 images et une image debout, rangés en texture (positions puis normales).
-Usage : pietons.py DOSSIER (base.obj, default.mhskel, default_weights.mhw, caucasian-*-young.target). Dépendances : numpy scipy fast-simplification zstandard."""
+Avec --pc : silhouettes fines et plus nombreuses, pour assets/pc/ville/pietons.bin.
+Usage : pietons.py DOSSIER [--pc] [planche.png] (base.obj, default.mhskel, default_weights.mhw, caucasian-*-young.target). Dépendances : numpy scipy fast-simplification zstandard."""
 import sys, json, struct, math, numpy as np, fast_simplification as fs, zstandard
 from scipy.spatial import cKDTree
+PC = '--pc' in sys.argv
+if PC: sys.argv.remove('--pc')
 D = sys.argv[1]
 V, F = [], {}; g = ''
 for l in open(D + '/base.obj'):
@@ -19,6 +22,26 @@ def target(n):
     return o
 sk = json.load(open(D + '/default.mhskel')); wt = json.load(open(D + '/default_weights.mhw'))['weights']
 OS = ['root', 'buste', 'tete', 'cuisse.L', 'cuisse.R', 'jambe.L', 'jambe.R', 'pied.L', 'pied.R', 'bras.L', 'bras.R', 'avant.L', 'avant.R']
+def soulier(F_, haut):
+    """Chaussure lacée autour d'un pied (décimètres) : semelle débordante, empeigne bombée, tige jusqu'à la cheville."""
+    y0 = F_[:, 1].min() - .06; z0, z1 = F_[:, 2].min() - .09, F_[:, 2].max() + .16; S = []; n = 20; che = F_[F_[:, 1] > F_[:, 1].max() - .25]; zc, xc = che[:, 2].mean(), che[:, 0].mean(); rz = np.ptp(che[:, 2]) / 2 + .10; rx = np.ptp(che[:, 0]) / 2 + .09
+    for i in range(n):
+        a = i / (n - 1); z = z0 + (z1 - z0) * (.5 - .5 * np.cos(np.pi * a)); g = F_[(np.abs(F_[:, 2] - np.clip(z, F_[:, 2].min() + .12, F_[:, 2].max() - .22)) < .22) & (F_[:, 1] < y0 + .9)]
+        x = (g[:, 0].min() + g[:, 0].max()) / 2; w = np.ptp(g[:, 0]) / 2 + .07; r = max(1 - abs(2 * a - 1) ** (5 if a > .5 else 4), 0) ** .5; w = w * max(r, .28)
+        bout = y0 + .30 + (.48 + .10 * np.sin(np.pi * min(a * 1.2, 1))) * max(r, .35); d = (z - zc) / rz; tige = haut if abs(d) < 1 else 0; cou = y0 + .78 + (haut - y0 - .78) * np.clip(1 - (z - zc - rz * .7) / (.45 * (z1 - zc)), 0, 1) ** 1.6 if d > .7 else haut if d > -1 else y0 + .9
+        S.append((z, x, w, max(bout, cou if d > -1 and a < .80 else bout), np.sqrt(max(1 - min(abs(d), 1) ** 2, 0)) * rx if tige else .12))
+    V_ = []; c = [(-.93, 0), (-.35, 0), (.35, 0), (.93, 0), (1.03, .06), (1.03, .25), (.96, .28)]; m = 9
+    for z, x, w, h, wa in S:
+        for a, b in c: V_.append((x + a * w, y0 + b, z))
+        for j in range(1, m + 1):
+            t = np.pi * j / (m + 1); e = np.sin(t) ** .62; yy = y0 + .28 + (h - y0 - .28) * e; q = np.clip((yy - y0 - .75) / max(haut - y0 - .75, .1), 0, 1); q = q * q * (3 - 2 * q); ww = w * .96 * (1 - q) + max(wa, .12) * q; V_.append(((x * (1 - q) + xc * q) + np.sign(np.cos(t)) * abs(np.cos(t)) ** .75 * ww, yy, z))
+        V_.append((x - .96 * w, y0 + .28, z)); V_.append((x - 1.03 * w, y0 + .25, z)); V_.append((x - 1.03 * w, y0 + .06, z))
+    V_ = np.array(V_); k = len(V_) // n; T_ = [f for i in range(n - 1) for j in range(k) for f in ((i * k + j, i * k + (j + 1) % k, (i + 1) * k + j), (i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j))]
+    for i in (0, n - 1): T_ += [(i * k, i * k + j, i * k + j + 1) if i else (i * k, i * k + j + 1, i * k + j) for j in range(1, k - 1)]
+    T_ = np.array(T_); v = V_ - V_.mean(0)
+    if np.einsum('ij,ij->i', v[T_[:, 0]], np.cross(v[T_[:, 1]], v[T_[:, 2]])).sum() < 0: T_ = T_[:, ::-1]
+    return V_, T_
+
 def os_(b):
     while b:
         s = b[-2:] if b[-2:] in ('.L', '.R') else ''; n = b[:-2] if s else b
@@ -47,26 +70,44 @@ def modele(tg, jupe, manteau, n_):
     J = {k: head(P, b) for k, b in {'cuisse': 'upperleg01.L', 'jambe': 'lowerleg01.L', 'pied': 'foot.L', 'bras': 'upperarm01.L', 'avant': 'lowerarm01.L', 'tete': 'neck02', 'buste': 'spine03'}.items()}
     hip, neck = J['cuisse'][1], J['tete'][1]; wr = head(P, 'wrist.L'); ank = J['pied'][1]; kn = J['jambe'][1]; u = (hip - ank)
     c = P[T].mean(1); d = dom[T[:, 0]]; arm = np.isin(d, (9, 10, 11, 12)); hand = arm & (np.abs(c[:, 0]) > abs(wr[0]) * .985); leg = np.isin(d, (3, 4, 5, 6, 7, 8))
-    low = hip - (.42 * u if manteau else -.02 * u)      # bas de la veste
+    low = hip - (.42 * u if manteau else .09 * u if PC else -.02 * u)      # bas de la veste
     zones = {'peau': hand | (d == 2) & (c[:, 1] > neck - .1 * 0) | jupe & leg & (c[:, 1] < kn + .1 * u) & (c[:, 1] > ank + .06 * u),
              'haut': ~hand & (c[:, 1] > low - .05 * u) & ~((d == 2) & (c[:, 1] > neck + .18)) & ~(leg & (c[:, 1] < low)),
              'bas': (c[:, 1] < hip + .16 * u) & ~arm & (c[:, 1] > ank + .03 * u) & ((not jupe) | (c[:, 1] > kn)),
              'pied': (c[:, 1] < ank + .07 * u) & leg}
+    if PC:
+        zones['haut'] = ~hand & (P[T].max(1)[:, 1] > low) & ~((d == 2) & (c[:, 1] > neck + .18))
+        # le tissu tombe : il ne suit ni les creux du dos ni ceux du corps
+        from scipy.sparse import coo_matrix, diags
+        e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); M = coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(P),) * 2).tocsr(); M.data[:] = 1; M = diags(1 / np.maximum(np.asarray(M.sum(1)).ravel(), 1)) @ M; drap = P.copy()
+        for _ in range(60): drap = .4 * drap + .6 * (M @ drap)
+        nd = normals(drap, T)
+        def ample(o): Q = drap + nd * o; d_ = ((Q - P) * nd).sum(1); return Q + nd * np.maximum(o - d_, 0)[:, None]
     H = F['helper-hair']; out = []
-    off = {'peau': 0, 'haut': .26 if manteau else .20, 'bas': .13, 'pied': .07}; Z = {'peau': 0, 'haut': 1, 'bas': 2, 'pied': 3, 'cheveux': 4}; part = {'peau': .30, 'haut': .30, 'bas': .17, 'pied': .10, 'cheveux': .13}
+    off = {'peau': 0, 'haut': .26 if manteau else .17 if PC else .20, 'bas': .13, 'pied': .07}; Z = {'yeux': 5, 'peau': 0, 'haut': 1, 'bas': 2, 'pied': 3, 'cheveux': 4}; part = {'peau': .30, 'haut': .30, 'bas': .17, 'pied': .10, 'cheveux': .13}
+    if PC: part = {'peau': 1.2, 'haut': .55, 'bas': .35, 'pied': .12, 'cheveux': .20, 'yeux': .05}
     for k, m in zones.items():
         t = T[m]
         if len(t) == 0: continue
         Q = P + N * off[k]
+        if PC and k in ('haut', 'bas'):       # plis du tissu, plus serrés aux coudes, aux genoux et à la taille
+            X = Q = ample(off[k]); w_ = .35 + np.exp(-((X[:, 1] - kn) / (.16 * u)) ** 2) + np.exp(-((X[:, 1] - hip - .1 * u) / (.14 * u)) ** 2) + np.isin(dom, (9, 10, 11, 12)) * .7
+            a_ = np.sin(X[:, 1] * 5.1 + 2.2 * np.sin(X[:, 0] * 2.3 + X[:, 2] * 1.7)) + .6 * np.sin(X[:, 1] * 9.3 + X[:, 0] * 4.1 - 2 * np.sin(X[:, 2] * 3.1)); Q = Q + N * (.030 * np.clip(w_, 0, 1.5) * a_)[:, None]
+        if PC and k == 'haut': tr = ~np.isin(dom, (9, 10, 11, 12)); s = np.clip(1 - (Q[:, 1] - low) / (.35 * u), 0, 1) * tr; Q = Q + N * (s * .10)[:, None]; Q[:, 1] = np.where(tr, np.maximum(Q[:, 1], low + .02 * np.sin(Q[:, 0] * 2.1)), Q[:, 1])
         if k == 'haut' and manteau: s = np.clip((hip - P[:, 1]) / u, 0, 1)[:, None]; Q = Q + N * s * .35
         if k == 'bas': s = np.clip((kn + .2 * u - P[:, 1]) / u, 0, 1)[:, None]; Q = Q + N * s * .30
-        if k == 'pied': Q[:, 1] = np.maximum(Q[:, 1], P[body, 1].min() - .05)
+        if k == 'pied':
+            Q[:, 1] = np.maximum(Q[:, 1], P[body, 1].min() - .05)
+            if PC: out += [(k, soulier(P[np.unique(t[c[m][:, 0] * s > 0])], ank + .09 * u), np.unique(t[c[m][:, 0] * s > 0])) for s in (-1, 1)]; continue
         out.append((k, Q, t))
     if jupe: t = tris(F['helper-skirt']); t = t[P[t].mean(1)[:, 1] > kn + .05 * u]; out.append(('bas', P + normals(P, t) * .1, t))
     t = tris(H); c_ = P[t].mean(1); top = P[body, 1].max(); fz = P[body][P[body, 1] > top - 2, 2]; zf = fz.min() + .60 * np.ptp(fz); homme = 'female' not in tg
     t = t[~((c_[:, 2] > zf) & (c_[:, 1] < top - .62) & (np.abs(c_[:, 0]) < .78)) & (c_[:, 1] > top - (1.55 if homme else 3.3))]; P = P + (normals(P, t) * (.03 if homme else 0)); out.append(('cheveux', P, t))
+    if PC: out.append(('yeux', target(tg), tris(F['helper-l-eye'] + F['helper-r-eye'])))
     A, B, K, Wt = [], [], [], []
     for k, Q, t in out:
+        if isinstance(Q, tuple):      # chaussure modelée : elle suit les os du pied qu'elle habille
+            b = sum(map(len, A)); A.append(Q[0]); B.append(Q[1] + b); K += [Z[k]] * len(Q[0]); Wt.append(W[t][cKDTree(P[t]).query(Q[0], 4)[1]].mean(1)); continue
         us, inv = np.unique(t, return_inverse=True); q, t = Q[us], inv.reshape(-1, 3); goal = int(n_ * part[k])
         if len(t) > goal: q2, t2 = fs.simplify(q.astype(np.float32), t.astype(np.int32), target_count=goal); q2 = np.asarray(q2, float)
         else: q2, t2 = q, t
@@ -104,15 +145,16 @@ def modele(tg, jupe, manteau, n_):
     st = np.array(fr); gy = st[:16, :, 1].min(1); k = [normals(q, B) for q in st]
     st[:, :, 2] -= st[16, :, 2].mean(); print(tg, jupe, manteau, len(A), len(B), 'taille', round(st[16, :, 1].max(), 2))
     return st, np.array(k), B, K
-M = [modele('caucasian-male-young', False, False, 1700), modele('caucasian-female-young', False, False, 1700), modele('caucasian-female-young', True, False, 1700), modele('caucasian-male-young', False, True, 1700)]
+if PC: M = [modele(a, b, c, 15000) for a, b, c in (('caucasian-male-young', False, False), ('caucasian-female-young', False, False), ('caucasian-female-young', True, False), ('caucasian-male-young', False, True), ('african-male-young', False, False), ('asian-female-young', False, True), ('caucasian-male-old', False, True), ('caucasian-female-old', True, False), ('african-female-young', False, False), ('asian-male-young', False, False))]
+else: M = [modele('caucasian-male-young', False, False, 1700), modele('caucasian-female-young', False, False, 1700), modele('caucasian-female-young', True, False, 1700), modele('caucasian-male-young', False, True, 1700)]
 blob = struct.pack('<i', len(M))
 for st, n, B, K in M:
     nv = st.shape[1]; tex = np.ones((34, nv, 4), np.float16); tex[:17, :, :3] = st; tex[17:, :, :3] = n
     blob += struct.pack('<2i', nv, len(B) * 3) + st[16].astype('<f4').tobytes() + np.array([(i, z) for i, z in enumerate(K)], '<f4').tobytes() + B[:, [0, 2, 1]].astype('<i4').tobytes() + tex.tobytes()
-z = zstandard.ZstdCompressor(level=19).compress(blob); open('assets/reims/pietons.bin', 'wb').write(struct.pack('<i', len(blob)) + z); print('ko', len(z) // 1000)
+z = zstandard.ZstdCompressor(level=19).compress(blob); open('assets/pc/ville/pietons.bin' if PC else 'assets/reims/pietons.bin', 'wb').write(struct.pack('<i', len(blob)) + z); print('ko', len(z) // 1000)
 if len(sys.argv) > 2:
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; from matplotlib.collections import PolyCollection
-    f, ax = plt.subplots(2, 8, figsize=(20, 11)); C = np.array([(.85, .65, .5), (.25, .35, .5), (.2, .2, .22), (.1, .1, .1), (.3, .2, .1)])
+    f, ax = plt.subplots(2, 8, figsize=(20, 11)); C = np.array([(.85, .65, .5), (.25, .35, .5), (.2, .2, .22), (.1, .1, .1), (.3, .2, .1), (.9, .9, .9)])
     for r, view in enumerate((2, 0)):
         for i in range(8):
             st, n, B, K = M[i % 4] if i >= 4 else M[1]; q = st[i * 4 if i < 4 else 16 if r else 0]; a = ax[r][i]; z = q[B].mean(1)[:, view]; o = np.argsort(z); h = 0 if view == 2 else 2

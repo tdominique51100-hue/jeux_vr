@@ -23,6 +23,7 @@ func run(tt) -> void:
 	await t.process_frame; await t.process_frame
 	if t.mine(0): data(); await streets()
 	if t.mine(1): await traffic(); await life()
+	if t.mine(2): await bridges()
 	if t.mine(2): await trips(["Basilique Saint-Remi", "Reims Arena"]); await walls()
 	if t.mine(3): await trips(["Gare de Reims", "Parc de Champagne"]); await screen()
 	g.go("menu")
@@ -62,13 +63,21 @@ func data() -> void:
 		for j in int(v.head.nz):
 			if (i + j) % 7 == 0 and v.tile(Vector2i(i, j)).is_empty(): bad += 1
 	t.ok(bad == 0, "tuiles lisibles")
+	# aucun sommet ne s'échappe de sa tuile : un triangle fou barrerait toute la ville
+	var out := 0
+	for i in int(v.head.nx):
+		for j in int(v.head.nz):
+			if (i * 3 + j) % 11 != 0: continue
+			var q := v.tile(Vector2i(i, j))
+			if q.has("sol") and (q.sol.get_aabb().size.x > v.head.t + 40.0 or q.sol.get_aabb().size.z > v.head.t + 40.0): out += 1
+	t.ok(out == 0, "tuiles débordantes : %d" % out)
 	v.relief()
 	var lo := INF; var hi := -INF; var steep := 0.0
 	for i in 90:
 		for j in 90:
 			var p := Vector2(-4300 + i * 96, -4300 + j * 96)
 			lo = minf(lo, Relief.h(p)); hi = maxf(hi, Relief.h(p)); steep = maxf(steep, 1.0 - Relief.normal(p).y)
-	t.ok(lo > -60.0 and hi < 120.0 and hi - lo > 25.0 and steep < 0.05, "relief de %.0f à %.0f m, pente %.3f" % [lo, hi, steep])
+	t.ok(lo > -60.0 and hi < 120.0 and hi - lo > 25.0 and steep < 0.35, "relief de %.0f à %.0f m, pente %.3f" % [lo, hi, steep])
 	Relief.off()
 
 ## Les chaussées sont libres : ni mur ni poteau dans la voie, et du bitume sous les roues.
@@ -78,6 +87,7 @@ func streets() -> void:
 	var c: Cite = d.town.city
 	var soil := 0; var wall := 0; var post := 0; var n := 0
 	var worst := ""
+	var off := ""
 	for q in [Vector2(-200, 100), Vector2(-500, -500), Vector2(600, 1100), Vector2(-1500, 900), Vector2(1700, -1200), Vector2(900, -2400), Vector2(-2300, -900)]:
 		c.prime(q, 260.0)
 		var seen := {}
@@ -89,13 +99,14 @@ func streets() -> void:
 					var s := 1.0
 					while s < v.len_[e]:
 						var p: Vector2 = v.along(e, s)[0]
+						var y := v.level(e, s)
 						s += 4.0
 						if p.distance_to(q) > 250.0: continue
 						n += 1
-						if not c.ground(p) in [Ville.AS, Ville.PK]: soil += 1
-						if not c.walls(p, 0.95).is_empty(): wall += 1; worst = "%s %s" % [v.name_(e), p]
-						if not c.posts(p, 1.0).filter(func(x): return x[0].distance_to(p) < 0.95).is_empty(): post += 1
-	t.ok(n > 2500 and soil < n * 0.002, "bitume au milieu des rues : %d défauts sur %d" % [soil, n])
+						if y <= -Relief.HAUT and not c.ground(p) in [Ville.AS, Ville.PK]: soil += 1; off = "%s %s sol %d" % [v.name_(e), p, c.ground(p)]; if OS.has_environment("DBG"): print(off)
+						if not c.walls(p, 0.95, y).is_empty(): wall += 1; worst = "%s %s" % [v.name_(e), p]
+						if not c.posts(p, 1.0, y).filter(func(x): return x[0].distance_to(p) < 0.95).is_empty(): post += 1
+	t.ok(n > 2500 and soil < n * 0.002, "bitume au milieu des rues : %d défauts sur %d, %s" % [soil, n, off])
 	t.ok(wall < n * 0.002, "aucun mur dans les rues : %d sur %d, %s" % [wall, n, worst])
 	t.ok(post < n * 0.004, "aucun poteau au milieu des rues : %d sur %d" % [post, n])
 
@@ -115,7 +126,7 @@ func traffic() -> void:
 			if i % 10: continue
 			n += 1
 			if c.v.nearest(a.at, Callable(), 12.0).get("d", 99.0) > 5.5: far += 1
-			if not c.walls(a.at, 0.6).is_empty(): in_wall += 1
+			if not c.walls(a.at, 0.6, a.y).is_empty(): in_wall += 1
 			for b in c.cars:
 				if b != a and b.e >= 0 and not Crash.overlap(Ville.plan(a.at), a.yaw, a.half * 0.9, Ville.plan(b.at), b.yaw, b.half * 0.9).is_empty(): touch += 1
 			# feu franchi au rouge ?
@@ -178,18 +189,43 @@ func life() -> void:
 	var inside := 0
 	var road := 0
 	var walked := 0.0
-	for i in 900:
-		c.tick(DT, q, 0.0, 0.0)
-		if i % 20: continue
-		for p in r.peds:
-			if p.e < 0: continue
-			n += 1; walked += p.go
-			if not c.walls(p.at, 0.12).is_empty(): inside += 1
-			if not Cite.raised(c.ground(p.at)): road += 1
-	t.ok(n > 300 and walked / n > 0.7, "passants : %d relevés, %.1f m/s" % [n, walked / maxf(n, 1)])
-	t.ok(inside < n * 0.02 and road < n * 0.25, "sur les trottoirs : %d dans un mur, %d en train de traverser, sur %d" % [inside, road, n])
+	var cross := 0
+	var jump := 0
+	var g: Passants = r.gens
+	# dans sept quartiers : jamais dans un immeuble ni contre un mur, sur la chaussée seulement pour traverser
+	for place in [q, Vector2(-500, -260), Vector2(-700, -560), Vector2(600, 1100), Vector2(-1500, 900), Vector2(1700, -1200), Vector2(-2300, -900)]:
+		c.prime(place, 250.0)
+		for p in g.peds: p.e = -1
+		var was := {}
+		for i in 420:
+			c.tick(DT, place, 0.0, 0.0)
+			if i % 14: continue
+			if i % 84 == 0: await t.process_frame
+			for k in g.peds.size():
+				var p: Dictionary = g.peds[k]
+				if p.e < 0: was.erase(k); continue
+				n += 1; walked += p.go
+				if was.has(k) and was[k].distance_to(p.at) > 1.2 and was[k].distance_to(p.at) < 20.0: jump += 1
+				was[k] = p.at
+				if c.ground(p.at) == Ville.BT or not c.walls(p.at, 0.10, p.y).is_empty(): inside += 1
+				if g.kind(p.e) == Passants.TRAVERSEE: cross += 1
+				elif p.ref <= -Relief.HAUT and g.kind(p.e) == Passants.TROTTOIR and c.ground(p.at) == Ville.AS:
+					# au pied d'une traversée, on a déjà un pied sur la chaussée
+					var near := false
+					for m in range(g.near_d[p.a], g.near_d[p.a + 1]): near = near or g.kind(g.near_l[m]) == Passants.TRAVERSEE
+					for m in range(g.near_d[p.b], g.near_d[p.b + 1]): near = near or g.kind(g.near_l[m]) == Passants.TRAVERSEE
+					if not near:
+						road += 1
+						if OS.has_environment("DBG"): print(p.at, " ", g.pts[p.a], g.pts[p.b], " marge ", g.room(p.e), " off ", p.off, " fuite ", p.flee)
+	t.ok(n > 4000 and walked / n > 0.7, "passants : %d relevés, %.1f m/s" % [n, walked / maxf(n, 1)])
+	t.ok(inside <= n * 0.001, "aucun passant dans un immeuble ou un mur : %d sur %d" % [inside, n])
+	t.ok(road <= n * 0.003 and cross > 0, "chaussée traversée aux passages seulement : %d écarts, %d traversées, sur %d" % [road, cross, n])
+	t.ok(jump == 0, "les passants marchent sans sauter : %d" % jump)
+	c.prime(q, 250.0)
+	for p in g.peds: p.e = -1
+	for i in 60: c.tick(DT, q, 0.0, 0.0)
 	var hit := 0
-	for p in r.peds.filter(func(x): return x.e >= 0).slice(0, 8):
+	for p in g.peds.filter(func(x): return x.e >= 0).slice(0, 8):
 		var f := Vector2.RIGHT
 		var at: Vector2 = p.at - f * 22.0
 		var close := 99.0
@@ -200,6 +236,51 @@ func life() -> void:
 			if absf(rel.dot(f)) < 2.1: close = minf(close, absf(rel.cross(f)))
 		if close < 0.9: hit += 1
 	t.ok(hit <= 1, "les passants s'écartent d'une voiture à 43 km/h : %d touché(s) sur 8" % hit)
+
+## Les ponts : on passe dessus et dessous, aux deux étages, sans se heurter au tablier.
+func bridges() -> void:
+	await open(false)
+	var v: Ville = d.town.v
+	var c: Cite = d.town.city
+	var best := []
+	var n := 0
+	var low := 0
+	for e in v.edges():
+		if not v.drivable(e): continue
+		var s := 3.0
+		while s < v.len_[e] - 3.0:
+			var y := v.level(e, s)
+			var p := Ville.plan(v.along(e, s)[0])
+			s += 6.0
+			if y <= -Relief.HAUT:
+				# sous un tablier, la rue garde de la hauteur libre
+				var dk := Relief.tablier(p)
+				if not dk.is_empty() and dk[0] - Relief.h(p) > 1.0:
+					n += 1
+					if dk[0] - Relief.h(p) < 3.6: low += 1
+				continue
+			if y - Relief.h(p) > 4.5: best.append([y - Relief.h(p), e, s - 6.0])
+	t.ok(best.size() > 60 and Relief.deck.size() / 9 > 800, "ponts routiers : %d points à plus de 4,5 m, %d pièces de tablier" % [best.size(), Relief.deck.size() / 9])
+	t.ok(n > 60 and low < n * 0.06, "hauteur libre sous les ponts : %d points, %d trop bas" % [n, low])
+	# la voiture tient sur le tablier, puis passe dessous au même endroit
+	best.sort_custom(func(a, b): return a[0] > b[0])
+	var up := 0; var down := 0; var tried := 0
+	var used := []
+	for b in best:
+		var a: Array = v.along(b[1], b[2])
+		if tried >= 6 or used.any(func(u): return u.distance_to(a[0]) < 200.0): continue
+		used.append(a[0]); tried += 1
+		c.prime(a[0], 200.0)
+		var p := Ville.plan(a[0])
+		var y := v.level(b[1], b[2])
+		d.town._put(p, Ville.plan(a[1]).angle(), y)
+		for i in 40: d.town.drive(DT); d.town.height(DT)
+		if absf(d.town.alt() - Relief.h(d.sim.pos, y)) < 0.4 and d.town.alt() > Relief.h(p) + 3.0: up += 1
+		d.town._put(p, Ville.plan(a[1]).angle())
+		for i in 10: d.town.drive(DT); d.town.height(DT)
+		if absf(d.town.alt() - Relief.h(d.sim.pos)) < 0.9: down += 1
+		elif OS.has_environment("DBG"): print(p, " alt ", d.town.alt(), " sol ", Relief.h(d.sim.pos), " pont ", y, " pos ", d.sim.pos, " v ", d.sim.vx)
+	t.ok(tried >= 4 and up == tried and down == tried, "sur et sous %d ponts : %d dessus, %d dessous" % [tried, up, down])
 
 ## Conduit l'itinéraire jusqu'au bout. Rend {ok, time, hits, off}.
 func pilot(goal: String, limit := 260.0) -> Dictionary:

@@ -142,8 +142,8 @@ func _materials(mi: MeshInstance3D, ghost: bool) -> void:
 			m.metallic = 0.4
 			m.roughness = 0.28
 			m.clearcoat_enabled = true
-			m.clearcoat = 0.7
-			m.clearcoat_roughness = 0.06
+			m.clearcoat = 1.0 if Gfx.on else 0.7
+			m.clearcoat_roughness = 0.03 if Gfx.on else 0.06
 		if glass:
 			m.roughness = minf(m.roughness, 0.08)
 			m.metallic_specular = 0.8

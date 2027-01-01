@@ -27,6 +27,7 @@ var map_view: Control
 var veil: Control
 var town: Town               ## Reims
 var shake := 0.0
+var foot: Pied                ## le joueur descendu de voiture, à Reims
 var pc: DrivePc              ## habillage et commandes de l'édition PC, nul sur téléphone
 
 func _ready() -> void:
@@ -67,6 +68,9 @@ func _ready() -> void:
 	_hud()
 	if pc:
 		pc.fx(); pc.hud()
+		if town:
+			foot = Pied.new(self)
+			add_child(foot)
 		rpm.hide(); lbl_speed.get_parent().get_parent().hide()
 	restart()
 
@@ -98,16 +102,24 @@ func _rescue_any() -> void:
 
 func _tree_lights() -> void: _tree()
 
-func restart() -> void:
-	if pc and not pc.soft and car and sim and Crash.total(sim) > 0.0: rebuild_car()
-	if veil: veil.queue_free(); veil = null
-	sim = pc.new_sim() if pc and pc.soft else CarSim.new(Game.build)
+## Règle la voiture neuve d'après les préférences du joueur.
+func tune_sim() -> void:
 	sim.ready_to_go()
 	sim.traction = Game.data.tc
 	sim.stability = Game.data.tc
 	if Game.data.tc: sim.abs_on = true
 	sim.auto_shift = Game.data.auto
 	sim.event.connect(func(t): fell = t; UI.toast(self, t, UI.BAD, 5.0))
+	var o := Game.car_of((get_meta("args", {}) as Dictionary).get("own", ""))
+	if not o.is_empty():
+		for f in o.faults: if f.id != "distribution_rompue": sim.eng.add_fault(f.id, int(f.cyl), f.sev)
+
+func restart() -> void:
+	if foot: foot.back_in()
+	if pc and not pc.soft and car and sim and Crash.total(sim) > 0.0: rebuild_car()
+	if veil: veil.queue_free(); veil = null
+	sim = pc.new_sim() if pc and pc.soft else CarSim.new(Game.build)
+	tune_sim()
 	fell = ""
 	res = {"t100": -1.0, "t400": -1.0, "v400": 0.0, "vmax": 0.0}
 	clock = 0.0
@@ -129,9 +141,6 @@ func restart() -> void:
 		sim.yaw = track.dirs[0].angle()
 	if pc:
 		if mode == "zone": sim.pos = Vector2(-60, -10); sim.yaw = 0.0
-		var o := Game.car_of((get_meta("args", {}) as Dictionary).get("own", ""))
-		if not o.is_empty():
-			for f in o.faults: if f.id != "distribution_rompue": sim.eng.add_fault(f.id, int(f.cyl), f.sev)
 		pc.restart()
 	if town: town.restart()
 	cam_yaw = sim.yaw
@@ -492,6 +501,7 @@ func _rescue() -> void:
 
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.1)
+	if foot and foot.on: foot.walk(dt); pc.collide(dt); _show(dt); return
 	var gas: float = pads.gas.value
 	var brk: float = pads.brake.value
 	if pc:
@@ -635,7 +645,7 @@ func _lap(dt: float, gas: float, brk: float) -> void:
 static func lap_text(t: float) -> String: return "%d:%05.2f" % [int(t / 60.0), fmod(t, 60.0)]
 
 func _show(dt: float) -> void:
-	car.transform = Transform3D(Relief.seat(sim.pos, sim.yaw), Scenery.on(sim.pos) if town == null else to3(sim.pos, town.height(dt)))
+	car.transform = Transform3D(Relief.seat(sim.pos, sim.yaw, Relief.moi), Scenery.on(sim.pos, 0.0, Relief.moi) if town == null else to3(sim.pos, town.height(dt)))
 	var st := sim.wheel_angle()
 	car.animate(st, sim.wf, sim.wr, dt, clampf(sim.ax * 0.0035, -0.045, 0.045), clampf(sim.ay * 0.0045, -0.06, 0.06), sim.brake)
 	if pc and pc.soft: pc.show_soft()
@@ -643,12 +653,13 @@ func _show(dt: float) -> void:
 	var k := clampf(sim.vx / 60.0, 0.0, 1.0)
 	var d := Vector2.from_angle(cam_yaw)
 	var side := d.orthogonal() * (0.0 if mode != "drag" else -1.6 * (1.0 - k))
-	if pc: pc.show(dt)
+	if foot and foot.on: foot.look(dt); pc.show_left(dt)
+	elif pc: pc.show(dt)
 	else:
 		var y := car.position.y
 		var at := to3(sim.pos - d * (5.6 + k * 0.8) + side, 1.85 + y)
 		if town:
-			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z)) + 0.9)
+			at.y = maxf(at.y, Relief.h(Vector2(-at.x, at.z), Relief.moi) + 0.9)
 			at = town.clear(to3(sim.pos, y + 1.3), at)
 			shake = lerpf(shake, 0.0, clampf(dt * 5.0, 0.0, 1.0))
 			at += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake
@@ -666,7 +677,7 @@ func _show(dt: float) -> void:
 	elif q <= 0.02 and squeal.playing: squeal.stop()
 	var back_ := absf(sim.slip_r) >= absf(sim.slip_f)
 	var wb: float = Game.build.car().wb
-	smoke.position = Scenery.on(sim.pos + Vector2.from_angle(sim.yaw) * (-0.5 if back_ else 0.5) * wb, 0.12)
+	smoke.position = Scenery.on(sim.pos + Vector2.from_angle(sim.yaw) * (-0.5 if back_ else 0.5) * wb, 0.12, Relief.moi)
 	smoke.rotation.y = sim.yaw
 	smoke.emitting = q > 0.35 and sim.surface > 0.65
 	rpm.set_value(sim.eng.rpm)
@@ -678,6 +689,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if pc: pc.input(e)
 
 func back() -> void:
+	if foot and foot.menu: foot._close(); return
 	if town and town.big: town.close_map(); return
 	if (get_meta("args", {}) as Dictionary).get("own", "") != "": Game.go("market", {"tab": "Mon parc"})
 	else: Game.go("garage" if not Game.walking or not Gfx.on else "atelier")

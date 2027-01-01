@@ -11,13 +11,10 @@ var fonts: Array = []
 var trams: Array = []          ## {line, s, v, wait, next, rake}
 var rakes: Array = []          ## rames affichées : {node, mods, mat, car}
 var lines: Array = []          ## {p, cum, stops}
-var peds: Array = []
-var flock: Array = []          ## un MultiMesh par silhouette
+var gens: Passants
 var _night := false
-var far := 72.0               ## rayon peuplé de passants
 const HUES := ["c4122f", "1d5fa8", "e07a12", "5a2d82", "0e8a5f", "d3a511", "b0267a", "2a9fb8"]
 const MOD := 6.5
-const WALK := {"primary": 2.6, "secondary": 2.4, "tertiary": 2.1, "unclassified": 1.8, "residential": 1.7, "living_street": 1.2, "pedestrian": 0.0}
 const TXT := {1: "ffffff", 2: "ffffff", 3: "f6e3b4", 4: "f4ead2"}
 const DEV := ["101113", "12301f", "4a0c10", "0f1d3c", "c9c2b2", "3a2415", "47494c", "173c41", "b8ab90", "2c1020"]
 
@@ -39,7 +36,10 @@ func setup(city: Cite) -> void:
 		l.font_size = 64; l.outline_size = 0
 		l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		add_child(l); labels.append(l)
-	_trams(); _people()
+	_trams()
+	gens = Passants.new()
+	add_child(gens)
+	gens.setup(c)
 
 # --- enseignes et plaques
 
@@ -228,7 +228,7 @@ func _trams() -> void:
 		if p.size() < 2: continue
 		var cum := PackedFloat32Array([0.0])
 		for k in range(1, p.size()): cum.append(cum[k - 1] + p[k].distance_to(p[k - 1]))
-		var l := {"p": p, "cum": cum, "stops": v.table("arrets%d" % i), "len": cum[cum.size() - 1]}
+		var l := {"p": p, "cum": cum, "up": v.blob("tram%dh" % i).to_float32_array(), "stops": v.table("arrets%d" % i), "len": cum[cum.size() - 1]}
 		lines.append(l)
 		var n := int(l.len / 1000.0)
 		for k in n: trams.append({"l": l, "s": 60.0 + (l.len - 80.0) * k / n, "v": 8.0, "wait": 0.0, "done": -1.0, "rake": null})
@@ -238,6 +238,7 @@ func _rake() -> Dictionary:
 	var n := Node3D.new()
 	add_child(n)
 	n.visible = false
+	if Mobilier.maille("tram_cabine", c.when): return _rame(n)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://view/tram.gdshader")
 	m.set_shader_parameter("night", {"nuit": 1.0, "soir": 0.6}.get(c.when, 0.0))
@@ -251,7 +252,32 @@ func _rake() -> Dictionary:
 		if i < 4: Kit.add(g, Kit.box(Vector3(0.5, 2.7, 2.1), 0.0), Gfx.flat(Color(0.03, 0.03, 0.03), 0.9), Vector3(MOD * 0.5, 1.75, 0))
 		if i in [0, 2, 4]: for x in [-0.9, 0.9]: for z in [-0.72, 0.72]: Kit.add(g, Geo.cyl(0.29, 0.13, 16), Gfx.flat(Color(0.10, 0.10, 0.10), 0.5, 0.6), Vector3(x, 0.29, z), Vector3(PI / 2, 0, 0))
 		mods.append(g)
-	return {"node": n, "mods": mods, "mat": m, "tram": null, "cars": mods.map(func(g): return {"car": g, "tram": true, "at": Vector2(1e6, 1e6), "yaw": 0.0, "half": Vector2(MOD * 0.5 - 0.05, 1.2), "vel": Vector2.ZERO})}
+	return {"node": n, "mods": mods, "mat": m, "tram": null, "cars": mods.map(func(g): return {"car": g, "tram": true, "at": Vector2(1e6, 1e6), "yaw": 0.0, "y": 0.0, "half": Vector2(MOD * 0.5 - 0.05, 1.2), "vel": Vector2.ZERO})}
+
+## Rame modélisée de l'édition PC : caisses vitrées, intérieur, bogies et soufflets.
+func _rame(n: Node3D) -> Dictionary:
+	var peint := StandardMaterial3D.new()
+	peint.vertex_color_use_as_albedo = true
+	peint.roughness = 0.22
+	peint.clearcoat_enabled = true; peint.clearcoat_roughness = 0.04
+	var feu := StandardMaterial3D.new()
+	feu.albedo_color = Color(0.45, 0.01, 0.01); feu.emission_enabled = true; feu.emission = Color(1.0, 0.03, 0.02); feu.emission_energy_multiplier = 2.5
+	var mods := []
+	for i in 5:
+		var g := Node3D.new()
+		n.add_child(g)
+		var mi := MeshInstance3D.new()
+		mi.mesh = Mobilier.maille(["tram_cabine", "tram_porte", "tram_bogie", "tram_porte", "tram_cabine"][i], c.when)
+		mi.set_surface_override_material(Mobilier.surface(mi.mesh, "caisse"), peint)
+		if i == 4: mi.rotation.y = PI; mi.set_surface_override_material(Mobilier.surface(mi.mesh, "phare"), feu)
+		g.add_child(mi)
+		if i < 4:
+			var s := MeshInstance3D.new()
+			s.mesh = Mobilier.maille("tram_soufflet", c.when)
+			s.position.x = MOD * 0.5
+			g.add_child(s)
+		mods.append(g)
+	return {"node": n, "mods": mods, "mat": peint, "tram": null, "cars": mods.map(func(g): return {"car": g, "tram": true, "at": Vector2(1e6, 1e6), "yaw": 0.0, "y": 0.0, "half": Vector2(MOD * 0.5 - 0.05, 1.2), "vel": Vector2.ZERO})}
 
 static var _shell := {}
 ## Caisse du tramway ; le nez s'évase vers le haut comme une flûte à champagne.
@@ -291,6 +317,13 @@ static func _at(l: Dictionary, s: float) -> Vector2:
 	var k := clampi((l.cum as PackedFloat32Array).bsearch(s), 1, l.p.size() - 1)
 	return (l.p[k - 1] as Vector2).lerp(l.p[k], (s - l.cum[k - 1]) / maxf(l.cum[k] - l.cum[k - 1], 0.001))
 
+## Altitude du tablier sous la voie, -Relief.HAUT au sol.
+static func _lvl(l: Dictionary, s: float) -> float:
+	if l.up.is_empty(): return -Relief.HAUT
+	var k := clampi((l.cum as PackedFloat32Array).bsearch(clampf(s, 0.0, l.len)), 1, l.p.size() - 1)
+	var y := maxf(l.up[k - 1], l.up[k])
+	return y if y > -900.0 else -Relief.HAUT
+
 func _run(dt: float) -> void:
 	for t in trams:
 		var l: Dictionary = t.l
@@ -308,8 +341,8 @@ func _run(dt: float) -> void:
 			var f := (_at(l, t.s + 2.0) - head).normalized()
 			# la courbe se prend au pas ; le rail est partagé avec les voitures
 			want = minf(want, 11.0 / (1.0 + 9.0 * absf(f.angle_to((_at(l, t.s + 16.0) - _at(l, t.s + 14.0)).normalized()))))
-			for o in c.cars + c.parked.filter(func(p): return p.get("hit", 0.0) > 0.0 or c.knocked.has(p.get("home", Vector2.INF))) + [{"at": c.here, "half": Vector2(2.1, 0.9)}]:
-				if o.at.distance_squared_to(head) > 1600.0: continue
+			for o in c.cars + c.parked.filter(func(p): return p.get("hit", 0.0) > 0.0 or c.knocked.has(p.get("home", Vector2.INF))) + [{"at": c.here, "half": Vector2(2.1, 0.9), "y": c.here_y}]:
+				if o.at.distance_squared_to(head) > 1600.0 or absf(o.y - (t.rake.cars[0].y if t.rake != null else o.y)) > 3.0: continue
 				for g in range(0, 32, 3):
 					if _at(l, t.s + g).distance_to(o.at) < 2.3: want = minf(want, sqrt(maxf(2.0 * 2.2 * (g - 4.0), 0.0))); break
 		for o in trams: if o != t and o.l == l and o.s > t.s and o.s - t.s < 75.0: want = minf(want, sqrt(maxf(2.2 * (o.s - t.s - 45.0), 0.0)))
@@ -321,7 +354,9 @@ func _run(dt: float) -> void:
 			for r in rakes:
 				if r.tram != null: continue
 				r.tram = t; t.rake = r; r.node.visible = true
-				r.mat.set_shader_parameter("teinte", Color(HUES[trams.find(t) % HUES.size()]))
+				var hue := Color(HUES[trams.find(t) % HUES.size()])
+				if r.mat is ShaderMaterial: r.mat.set_shader_parameter("teinte", hue)
+				else: r.mat.albedo_color = hue
 				break
 		if t.rake != null: _pose(t)
 
@@ -332,13 +367,13 @@ func _pose(t: Dictionary) -> void:
 		var b := _at(t.l, s - MOD + 1.0 - i * MOD)
 		var m := (a + b) * 0.5
 		var d := (a - b).normalized()
-		var ya := Relief.h(Vector2(-a.x, a.y))
-		var yb := Relief.h(Vector2(-b.x, b.y))
+		var ya := Relief.h(Vector2(-a.x, a.y), _lvl(t.l, s - 1.0 - i * MOD))
+		var yb := Relief.h(Vector2(-b.x, b.y), _lvl(t.l, s - MOD + 1.0 - i * MOD))
 		var x := Vector3(-d.x, (yb - ya) / maxf(a.distance_to(b), 0.1), -d.y).normalized()
 		var z := x.cross(Vector3.UP).normalized()
 		t.rake.mods[i].transform = Transform3D(Basis(x, z.cross(x), z), Vector3(m.x, (ya + yb) * 0.5 + 0.12, m.y))
 		var o: Dictionary = t.rake.cars[i]
-		o.at = m; o.yaw = Cite._yaw(d); o.vel = d * t.v
+		o.y = (ya + yb) * 0.5; o.at = m; o.yaw = Cite._yaw(d); o.vel = d * t.v
 
 func hulls(q: Vector2, r: float) -> Array:
 	var o := []
@@ -351,140 +386,12 @@ func hulls(q: Vector2, r: float) -> Array:
 func around(q: Vector2) -> Array:
 	var o := []
 	for h in hulls(q, 40.0): o.append(h[4])
-	for p in peds: if p.low and p.at.distance_squared_to(q) < 900.0: o.append(p)
+	for p in gens.peds: if p.e >= 0 and p.low and p.at.distance_squared_to(q) < 900.0: o.append(p)
 	return o
-
-# --- passants
-
-func _people() -> void:
-	var raw := FileAccess.get_file_as_bytes("res://assets/reims/pietons.bin")
-	if raw.size() < 8: return
-	var b := raw.slice(4).decompress(raw.decode_s32(0), FileAccess.COMPRESSION_ZSTD)
-	var at := 4
-	var want := 24
-	far = 110.0 if Gfx.on else 72.0
-	if Gfx.on: want = [24, 40, 64, 90][Gfx.level]
-	if c.when in ["nuit", "pluie"]: want /= 2
-	for i in b.decode_s32(0):
-		var nv := b.decode_s32(at)
-		var ni := b.decode_s32(at + 4)
-		at += 8
-		var r := []
-		for n: int in [nv * 12, nv * 8, ni * 4, nv * 34 * 8]: r.append(b.slice(at, at + n)); at += n
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = Ville.mesh(r[0].to_vector3_array(), r[1].to_vector2_array(), PackedVector2Array(), r[2].to_int32_array())
-		mm.instance_count = want
-		mm.visible_instance_count = 0
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		var m := ShaderMaterial.new()
-		m.shader = load("res://view/pieton.gdshader")
-		m.set_shader_parameter("poses", ImageTexture.create_from_image(Image.create_from_data(nv, 34, false, Image.FORMAT_RGBAH, r[3])))
-		mi.material_override = m
-		mi.custom_aabb = AABB(Vector3(-5000, -400, -5000), Vector3(10000, 800, 10000))
-		if not Gfx.on: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		flock.append(mm)
-	for i in want: peds.append({"e": -1, "at": Vector2(1e6, 1e6), "half": Vector2(0.3, 0.3), "yaw": 0.0, "f": Vector2.RIGHT, "ph": randf(), "go": 0.0, "k": i % flock.size(), "seed": randf(), "fat": randf_range(0.94, 1.12), "pace": randf_range(1.05, 1.55), "low": false, "flee": 0.0, "y": 0.0})
-
-func _walkable(e: int) -> bool: return WALK.has(v.kind(e))
-## Place d'un passant sur le trottoir, du côté side, à la distance s dans le sens dir.
-func _foot(e: int, s: float, dir: int, side: float) -> Vector2:
-	var a := v.along(e, s, dir)
-	var o: float = v.width(e) * 0.5 + WALK[v.kind(e)] * 0.55
-	if v.kind(e) == "pedestrian": o = 5.4 if _railed(e) else o * 0.5
-	return a[0] + Vector2(-a[1].y, a[1].x) * side * o
-
-func _born(p: Dictionary, first: bool) -> void:
-	p.e = -1; p.at = Vector2(1e6, 1e6)
-	var q := c.here + Vector2.from_angle(randf() * TAU) * (randf_range(12.0, far) if first else randf_range(far * 0.62, far * 1.05))
-	var n := v.nearest(q, _walkable, 25.0)
-	if n.is_empty() or v.len_[n.e] < 8.0: return
-	p.dir = 1 if randf() < 0.5 else -1
-	p.side = 1.0 if randf() < 0.5 else -1.0
-	p.s = n.s if p.dir > 0 else v.len_[n.e] - n.s
-	var at := _foot(n.e, p.s, p.dir, p.side)
-	if at.distance_to(c.here) < 10.0 or not Cite.raised(c.ground(at)) or not c.walls(at, 0.35).is_empty() or not c.posts(at, 0.4).is_empty(): return
-	p.e = n.e; p.at = at; p.f = v.along(n.e, p.s, p.dir)[1]; p.flee = 0.0; p.low = false
-	p.y = Relief.h(Vector2(-at.x, at.y)) + 0.11
-
-func _turn(p: Dictionary) -> void:
-	var node: int = v.e_i[p.e * 7 + (1 if p.dir > 0 else 0)]
-	var best := []
-	for q in v.out_[node] + _into(node):
-		if q[0] == p.e or not _walkable(q[0]) or v.len_[q[0]] < 6.0: continue
-		for sd in [-1.0, 1.0]:
-			var d := _foot(q[0], minf(v.width(p.e) * 0.5 + 2.0, v.len_[q[0]] * 0.5), q[1], sd).distance_to(p.at) + randf() * 9.0
-			if best.is_empty() or d < best[0]: best = [d, q[0], q[1], sd]
-	if best.is_empty(): p.dir = -p.dir; p.side = -p.side; p.s = 0.5; return
-	p.s = minf(v.width(p.e) * 0.5 + 2.0, v.len_[best[1]] * 0.5); p.e = best[1]; p.dir = best[2]; p.side = best[3]
-
-var _rail := {}
-## Rue piétonne parcourue par le tramway : on marche le long des façades.
-func _railed(e: int) -> bool:
-	if not _rail.has(e):
-		var q: Vector2 = v.along(e, v.len_[e] * 0.5)[0]
-		_rail[e] = lines.any(func(l): return Array(l.p).any(func(p): return p.distance_squared_to(q) < 900.0))
-	return _rail[e]
-
-var _in := {}
-## Rues à sens unique qui arrivent au carrefour : un piéton peut les remonter.
-func _into(node: int) -> Array:
-	if _in.is_empty(): for e in v.edges(): if v.one_way(e): _in.get_or_add(v.e_i[e * 7 + 1], []).append([e, -1])
-	return _in.get(node, [])
-
-func _stroll(dt: float) -> void:
-	var first: bool = peds.size() > 0 and peds[0].e < 0 and peds.all(func(p): return p.e < 0)
-	var n := []
-	n.resize(flock.size()); n.fill(0)
-	var me_f := Vector2(-cos(c.me_yaw), sin(c.me_yaw))
-	var tries := 40 if first else 3
-	for p in peds:
-		if p.e < 0 or p.at.distance_to(c.here) > far * 1.2:
-			if tries <= 0: continue
-			tries -= 1
-			_born(p, first)
-			if p.e < 0: continue
-		var tgt := _foot(p.e, p.s + 1.3, p.dir, p.side)
-		var to: Vector2 = tgt - p.at
-		var want: float = p.pace
-		var rel: Vector2 = p.at - c.here
-		var ahead := rel.dot(me_f)
-		# la voiture du joueur : on attend au bord du trottoir, on s'écarte si elle fonce
-		if c.me_v > 1.5 and ahead > -2.0 and ahead < c.me_v * 1.6 + 4.0 and absf(rel.cross(me_f)) < 2.6:
-			if p.flee <= 0.0: p.esc = me_f.orthogonal() * (1.0 if rel.dot(me_f.orthogonal()) > 0.0 else -1.0)
-			p.flee = 0.7
-		if p.flee > 0.0: p.flee -= dt; to = p.esc * 2.0; want = 4.4
-		elif not p.low and c.me_v > 1.0 and rel.length() < 24.0 and not Cite.raised(c.ground(p.at + to.normalized() * 1.1)): want = 0.0
-		elif not p.low and not Cite.raised(c.ground(p.at + to.normalized() * 1.1)):
-			for o in c.cars: if o.at.distance_squared_to(p.at) < 200.0 and o.v > 1.0: want = 0.0; break
-		if to.length() > 0.05: p.f = p.f.slerp(to.normalized(), minf(dt * (12.0 if p.flee > 0.0 else 5.0), 1.0)) if absf(p.f.angle_to(to)) < 3.0 else to.normalized()
-		p.go = move_toward(p.go, want, 4.0 * dt if p.flee <= 0.0 else 20.0 * dt)
-		var nxt: Vector2 = p.at + p.f * p.go * dt
-		if (Engine.get_process_frames() + int(p.seed * 97.0)) % 5 == 0:
-			for w in c.walls(nxt, 0.34): nxt += (nxt - w[3]).normalized() * (0.34 - w[2])
-			for w in c.posts(nxt, 0.9): if w[0].distance_to(nxt) < w[1] + 0.3: nxt += (nxt - w[0]).normalized() * (w[1] + 0.3 - w[0].distance_to(nxt)) + p.f.orthogonal() * 0.03
-			p.low = not Cite.raised(c.ground(nxt))
-		p.at = nxt
-		if p.flee <= 0.0:
-			p.s += p.go * dt * clampf(1.6 - to.length() * 0.4, 0.0, 1.0)
-			if to.length() > 9.0 and p.at.distance_squared_to(c.here) > 1600.0: p.e = -1; continue
-			if p.s > v.len_[p.e] - v.width(p.e) * 0.5 - 1.5: _turn(p)
-		p.ph += p.go * dt / 1.42
-		p.y = move_toward(p.y, Relief.h(Vector2(-p.at.x, p.at.y)) + (0.0 if p.low else 0.11), 0.8 * dt)
-		var mm: MultiMesh = flock[p.k]
-		var i: int = n[p.k]
-		n[p.k] = i + 1
-		var h := 0.95 + 0.10 * fposmod(p.seed * 5.3, 1.0)
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, atan2(p.f.x, p.f.y)).scaled(Vector3(h, h, h)), Vector3(p.at.x, p.y, p.at.y)))
-		mm.set_instance_custom_data(i, Color(p.seed, fposmod(p.ph, 1.0), clampf(p.go / 0.8, 0.0, 1.0), p.fat))
-	for i in flock.size(): flock[i].visible_instance_count = n[i]
 
 func tick(dt: float) -> void:
 	if c.quiet:
 		for r in rakes: if r.tram != null: r.tram.rake = null; r.tram = null; r.node.visible = false
 		return
 	_run(minf(dt, 0.1))
-	_stroll(minf(dt, 0.1))
+	gens.tick(minf(dt, 0.1))

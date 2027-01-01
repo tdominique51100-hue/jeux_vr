@@ -20,14 +20,19 @@ static func defaults() -> Dictionary:
 		"volume": 0.8, "tilt": false, "auto": true, "tc": true, "quality": 1, "gfx": 2, "render_scale": 1.0, "vsync": true, "fullscreen": true, "mouse": 1.0, "seen_help": false,
 		"cars": [], "lieux": {}, "ads": [], "day": 1, "engines": {}, "tunes": {}, "briefs": {}, "lessons": {}, "when": "jour", "camera": 0, "real_bolts": true, "soft": true, "blur": true, "hud": 1, "view": {}, "recenter": true, "tex4k": true, "photo": 1}
 
-## Grandes textures de l'édition PC : second paquet posé à côté du jeu, ou laissé dans le dossier de la deuxième archive.
+## Grands paquets de l'édition PC, posés à côté du jeu ou laissés dans le dossier de leur archive : textures, puis ville de Reims.
 func _init() -> void:
 	if not OS.has_feature("template") or not OS.has_feature("pc"): return
 	var dir := OS.get_executable_path().get_base_dir()
-	for p in [dir.path_join("textures.pck"), dir.path_join("../../MecanoSimulateur-2/MecanoSimulateur/textures.pck"), dir.path_join("../MecanoSimulateur-2/MecanoSimulateur/textures.pck")]:
-		if FileAccess.file_exists(p) and ProjectSettings.load_resource_pack(p, false): _load_4k(dir); return
-	OS.alert("Le fichier textures.pck est introuvable.\nDécompresse aussi MecanoSimulateur-2.zip et place textures.pck à côté de MecanoSimulateur.exe.", "Mécano Simulateur")
-	OS.kill(OS.get_process_id())
+	for x in [["textures.pck", 2], ["ville.pck", 3]]:
+		var ok := false
+		for d in ["", "../../MecanoSimulateur-%d/MecanoSimulateur" % x[1], "../MecanoSimulateur-%d/MecanoSimulateur" % x[1]]:
+			var p := dir.path_join(d).path_join(x[0])
+			if FileAccess.file_exists(p) and ProjectSettings.load_resource_pack(p, false): ok = true; break
+		if ok: continue
+		OS.alert("Le fichier %s est introuvable.\nDécompresse aussi MecanoSimulateur-%d.zip et place %s à côté de MecanoSimulateur.exe." % [x[0], x[1], x[0]], "Mécano Simulateur")
+		OS.kill(OS.get_process_id())
+	_load_4k(dir)
 
 ## Textures 4K, facultatives : des paquets textures_4k_*.pck qui remplacent les images du jeu, au même chemin.
 func _load_4k(dir: String) -> void:

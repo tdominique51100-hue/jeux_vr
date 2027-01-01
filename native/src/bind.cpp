@@ -32,7 +32,7 @@ protected:
 		D(corps, "sommets", "reglages"); D(roue, "corps", "reglages"); D(boite, "place", "demi", "mu"); D(bouge_boite, "id", "place", "vitesse"); D(boite_forme, "id", "place", "demi");
 		D(place, "corps", "place", "vitesse"); D(commande, "corps", "roue", "couple", "frein", "braquage", "bloquee"); D(avance, "dt");
 		D(repere, "corps"); D(roue_place, "corps", "roue"); D(roue_etat, "corps", "roue"); D(etat, "corps"); D(chocs, "corps"); D(ecrasement, "corps");
-		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(asperites, "k"); D(relief, "hauteurs", "colonnes", "x", "z", "pas"); D(hauteur, "x", "z"); D(pente, "x", "z"); D(sol_roue, "corps", "roue", "adherence", "rugosite", "trainee", "vibreur"); D(antiblocage, "corps", "oui"); D(gomme, "corps", "temperature", "ideale");
+		D(peau, "corps", "sommets", "normales"); D(peau_octets, "corps", "peau"); D(sale, "corps"); D(sol, "mu"); D(lacet, "corps", "couple"); D(asperites, "k"); D(relief, "hauteurs", "colonnes", "x", "z", "pas"); D(hauteur, "x", "z"); D(ponts, "segments"); D(hauteur_sous, "x", "z", "y"); D(pente, "x", "z"); D(sol_roue, "corps", "roue", "adherence", "rugosite", "trainee", "vibreur"); D(antiblocage, "corps", "oui"); D(gomme, "corps", "temperature", "ideale");
 		D(aero, "corps", "trainee", "avant", "arriere");
 		D(adherence, "corps", "roue", "k"); D(travers, "corps", "k"); D(pousse, "corps", "vitesse", "rotation"); D(dort, "corps", "oui"); D(infos, "corps"); D(energie, "corps"); D(repare, "corps"); D(coeurs, "n"); D(decoupe, "tableaux", "maximum"); D(tranche, "tableaux", "plans"); D(rebord, "tableaux", "plans", "sens", "fond"); D(deplacement, "corps", "point"); D(ouvrant, "corps", "reglages"); D(ouvrant_etat, "corps", "ouvrant"); D(ouvre, "corps", "ouvrant", "arrache");
 #undef D
@@ -93,6 +93,8 @@ public:
 		l.nx = nx; l.nz = nx > 0 ? h.size() / nx : 0; l.x0 = x0; l.z0 = z0; l.step = pas;
 		l.h.assign(h.ptr(), h.ptr() + h.size());
 	}
+	void ponts(const PackedFloat32Array &d) { w.land.bridge(d.ptr(), d.size()); }
+	double hauteur_sous(double x, double z, double y) const { return w.land.at(x, z, nullptr, y); }
 	double hauteur(double x, double z) const { return w.land.at(x, z); }
 	Vector3 pente(double x, double z) const { V n; w.land.at(x, z, &n); return g(n); }
 	void sol_roue(int c, int k, double mu, double rough, double drag, double kerb) { if (okw(c, k)) { soft::Wheel &r = w.b[c].w[k]; r.smu = mu; r.rough = rough; r.drag = drag; r.kerb = kerb; } }

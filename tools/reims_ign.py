@@ -128,7 +128,8 @@ def bdnb():
 def main():
     what = sys.argv[2:] or ['relief', 'arbres', 'bati', 'bdnb']
     if 'relief' in what:
-        g = np.load(D + 'mnt.npy'); s = gaussian_filter(g, 7.0); lin = np.arange(R.RX) * R.RS + R.RX0; c = np.clip((lin + HALF) / 2 - .5, 0, 4399); from scipy.ndimage import map_coordinates
+        g = np.load(D + 'mnt.npy'); s = gaussian_filter(g, 7.0); e = gaussian_filter(g, 1.3) - s; s = gaussian_filter(s + np.sign(e) * np.maximum(np.abs(e) - .22, 0), 1.0);      # lisse là où c'est plat, précis sur les talus, les quais et les tranchées
+        lin = np.arange(R.RX) * R.RS + R.RX0; c = np.clip((lin + HALF) / 2 - .5, 0, 4399); from scipy.ndimage import map_coordinates
         x, z = np.meshgrid(c, c); np.save(D + 'relief.npy', map_coordinates(s, [z, x], order=1)); v = np.load(D + 'ndvi.npy').astype(np.float32); v = gaussian_filter(v, 1.0)[::2, ::2]; np.save(D + 'vert.npy', np.clip(v, 0, 255).astype(np.uint8)); print('relief ok')
     if 'arbres' in what: trees()
     if 'bdnb' in what: bdnb()

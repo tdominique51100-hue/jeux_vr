@@ -4,7 +4,7 @@ Dépendances : pyarrow shapely numpy scipy zstandard. Données dérivées sous l
 import sys, gzip, json, struct, math, zlib
 from multiprocessing import Pool
 import numpy as np, shapely, shapely.geometry, zstandard
-import reims_monuments as Mo
+import reims_monuments as Mo, reims_ponts as Po, reims_pietons as Pi
 import pyarrow.parquet as pq
 from shapely import STRtree, Point, LineString, Polygon, box
 from scipy.ndimage import gaussian_filter, map_coordinates, distance_transform_edt
@@ -13,7 +13,7 @@ D = sys.argv[1] if len(sys.argv) > 1 else '/tmp/reims'
 LON, LAT = 4.0341, 49.2539
 KX, KY = 111320 * math.cos(math.radians(LAT)), 111200.0
 T = 200.0; NX = 44; NZ = 44; X0 = -T * NX / 2; Z0 = -T * NZ / 2; CELL = 20.0; KERB = 0.11
-RS = 25.0; RX = 361; RX0 = -4500.0          # grille de relief
+RS = 5.0; RX = 1801; RX0 = -4500.0          # grille de relief
 def geo(b):
     g = shapely.from_wkb(b)
     return shapely.transform(g, lambda a: np.stack([(a[:, 0] - LON) * KX, -(a[:, 1] - LAT) * KY], 1))
@@ -63,11 +63,11 @@ def roads(blds):
         fl = [f for r in s['road_flags'] or [] for f in r['values']]
         lv = [r['value'] for r in s['level_rules'] or []]
         if s['subtype'] == 'rail':
-            if c in ('standard_gauge', 'tram') and not any(l < 0 for l in lv): rails.append((c, g))
+            if c in ('standard_gauge', 'tram') and not any(l < 0 for l in lv): rails.append((c, g, Po.cut(s['rail_flags'], 0, 1, g.length, False)))
             continue
         if any(l < 0 for l in lv) or 'is_under_construction' in fl: continue
         if c in ('footway', 'cycleway', 'path', 'steps', 'bridleway'):
-            if s['subclass'] != 'crosswalk': paths.append(g)
+            if s['subclass'] != 'crosswalk': paths.append((g, Po.cut(s['road_flags'], 0, 1, g.length, False), c))
             continue
         if c not in WID: continue
         fwd = bwd = True
@@ -109,9 +109,21 @@ def roads(blds):
             for r in sp:
                 bt = r['between'] or [0, 1]
                 if bt[0] <= mid <= bt[1]: v = r['max_speed']['value']
-            edges.append((nid[a], nid[b], one, int(v), CID[c], w, nix[nm], p, c))
+            edges.append((nid[a], nid[b], one, int(v), CID[c], w, nix[nm], p, c, Po.cut(s['road_flags'], t0, t1, L, not fwd)))
     print('largeurs mesurées', wide)
     return nodes, edges, names, paths, rails
+
+def voies(edges, paths, rails):
+    """Toutes les voies, pour les ponts : demi-largeur hors tout, demi-chaussée, parties en tablier."""
+    o = []
+    for i, e in enumerate(edges): o.append(dict(l=LineString(e[7]), br=e[9], kind=Po.PIED if e[8] in ('pedestrian', 'track') else Po.ROUTE, hw=e[5] / 2 + (0 if e[8] == 'pedestrian' else max(WALK[e[8]], .75)), cw=e[5] / 2, cls=e[8], id=i))
+    rt = [w for w in o if w['br'] and w['kind'] == Po.ROUTE]; large = shapely.union_all([shapely.ops.substring(w['l'], *b).buffer(w['hw'] + 1.6) for w in rt for b in w['br']])
+    for g, br, c in paths:
+        br = [b for b in br if shapely.ops.substring(g, *b).intersection(large).length < .6 * (b[1] - b[0])]         # le trottoir d'un pont routier n'est pas une passerelle
+        o.append(dict(l=g, br=br, kind=Po.PIED, hw=1.5, cw=1.5, cls=c, id=-1))
+    for c, g, br in rails: o.append(dict(l=g, br=br, kind=Po.TRAM if c == 'tram' else Po.RAIL, hw=1.9 if c == 'tram' else 2.6, cw=1.5 if c == 'tram' else 2.0, cls=c, id=-1))
+    for w in o: c = w['l'].coords; w['e'] = (c[0], c[-1])
+    return [w for w in o if w['l'].length > .3]
 
 # --- bâtiments
 def buildings():
@@ -490,7 +502,7 @@ def gate(g, V, I, W):
     for a, b in zip(O, np.roll(O, -1, 0)): W.append((*a, *b))
 
 # --- pavage d'une tuile
-AS, SW, GR, PL, GV, BA, PK, WA, UR, FA, WH, ST, KE, SP = range(14)
+AS, SW, GR, PL, GV, BA, PK, WA, UR, FA, WH, ST, KE, SP, BT = range(15)
 def flat(gs): return shapely.union_all([g for g in gs if not g.is_empty]) if gs else Polygon()
 def polys(g): return [p for p in shapely.get_parts(g) if p.geom_type == 'Polygon' and p.area > .02] if g.geom_type != 'Polygon' else ([g] if g.area > .02 else [])
 G = {}
@@ -502,7 +514,7 @@ def tile(k):
     q = lambda n: [G[n][1][i] for i in G[n][0].query(big, 'intersects')]
     car = shapely.intersection(flat([g for g in q('car')]), bx).simplify(.04)
     sub = lambda a, b: moins(a, b) if not a.is_empty else a
-    taken = car; L = [(AS, car)]
+    hole = shapely.intersection(flat(q('trou')), bx); car = sub(car, hole) if not hole.is_empty else car; taken = car.union(hole); L = [(AS, car)]
     for c, n in ((PK, 'park'), (GV, 'trk'), (SW, 'walk'), (WA, 'water'), (BA, 'rail'), (PL, 'tpav'), (GR, 'tgaz'), (PL, 'plaza'), (SP, 'pitch'), (SW, 'path'), (GR, 'grass'), (FA, 'farm'), (PL, 'parvis')):
         g = sub(shapely.intersection(flat(q(n)).simplify(.04), bx), taken)
         if g.is_empty: continue
@@ -516,18 +528,24 @@ def tile(k):
     ur = bx.difference(taken); bits = [w for w in polys(ur) if w.area < 120 and w.buffer(-2.2).is_empty or w.area < 25] if G['front'] else []
     if bits and len(G['front'][0].query(bx, 'intersects')): L.append((SW, flat(bits))); ur = ur.difference(flat(bits))      # miettes entre deux trottoirs
     L.append((UR, ur))
-    lowu = shapely.union_all([g for c, g in L if c in (AS, PK, GV) and not g.is_empty]); ring = shapely.intersection(lowu.buffer(.15, join_style='mitre', mitre_limit=2).difference(lowu), bx) if not lowu.is_empty else lowu      # dessus des bordures
+    lowu = shapely.union_all([g for c, g in L if c in (AS, PK, GV) and not g.is_empty]); ring = shapely.intersection(lowu.buffer(.15, join_style='mitre', mitre_limit=2).difference(lowu), bx) if not lowu.is_empty else lowu; ring = sub(ring, hole)      # dessus des bordures
     if not ring.is_empty: L = [(c, g if c in (AS, PK, GV, WA) else moins(g, ring)) for c, g in L]; L.append((KE, shapely.intersection(ring, shapely.union_all([g for c, g in L if c == WA])) if 0 else ring))
     P, C, I, turn = [], [], [], []
     ras = np.full((400, 400), UR, np.uint8); rx, rz = np.meshgrid(x0 + .25 + np.arange(400) * .5, z0 + .25 + np.arange(400) * .5)
-    lowp = []
+    lowp = []; levee = []
     def add(tris, y, c):
         for t in tris:
             cc = np.array(t.exterior.coords)[:3]
             if (cc[1][0] - cc[0][0]) * (cc[2][1] - cc[0][1]) < (cc[1][1] - cc[0][1]) * (cc[2][0] - cc[0][0]): cc = cc[::-1]
             b = len(P); P.extend((x, y, z) for x, z in cc); C.extend([(c, 0)] * 3); I.extend((b, b + 1, b + 2))
             if c in (AS, PK, SW, PL, KE): turn.append((b, *cc.mean(0)))
-    cells = [box(x0 + i * CELL, z0 + j * CELL, x0 + (i + 1) * CELL, z0 + (j + 1) * CELL) for i in range(int(T / CELL)) for j in range(int(T / CELL))]
+    # mailles de 20 m, redécoupées jusqu'à 5 m là où le terrain se courbe
+    lx, lz = np.meshgrid(x0 + np.arange(81) * 2.5, z0 + np.arange(81) * 2.5); hl = hgt(lx, lz); cells = []
+    def part_(i, j, n):
+        h = hl[j:j + n + 1, i:i + n + 1]; u, v = np.meshgrid(np.linspace(0, 1, n + 1), np.linspace(0, 1, n + 1)); e = np.abs(h - (h[0, 0] * (1 - u) * (1 - v) + h[0, -1] * u * (1 - v) + h[-1, 0] * (1 - u) * v + h[-1, -1] * u * v)).max()
+        if n > 2 and e > .045: [part_(i + a, j + b, n // 2) for a in (0, n // 2) for b in (0, n // 2)]
+        else: cells.append(box(x0 + i * 2.5, z0 + j * 2.5, x0 + (i + n) * 2.5, z0 + (j + n) * 2.5))
+    [part_(i, j, 8) for i in range(0, 80, 8) for j in range(0, 80, 8)]
     for c, g in L:
         low = c in (AS, PK, GV)
         if low: lowp.append(g)
@@ -540,32 +558,76 @@ def tile(k):
                 if p.contains(e): add([Polygon([(e.bounds[0], e.bounds[1]), (e.bounds[2], e.bounds[1]), (e.bounds[2], e.bounds[3])]), Polygon([(e.bounds[0], e.bounds[1]), (e.bounds[2], e.bounds[3]), (e.bounds[0], e.bounds[3])])], y, c); continue
                 for s in polys(p.intersection(e)): add(shapely.constrained_delaunay_triangles(s).geoms, y, c)
             if c != UR: ras[shapely.contains_xy(p, rx, rz)] = c if c != KE else SW
+    nsol = len(I)
     # bordures de trottoir et murs de quai
     def skirt(g, y0_, y1_, c):
         for p in polys(g):
             for R in rings(p.simplify(.04)):
-                R = shapely.get_coordinates(LineString(R).segmentize(CELL))
+                R = shapely.get_coordinates(LineString(R).segmentize(6))
                 for a, b in zip(R[:-1], R[1:]):
                     m = (a + b) / 2
-                    if min(m[0] - x0, x0 + T - m[0], m[1] - z0, z0 + T - m[1]) < .01: continue
+                    if min(m[0] - x0, x0 + T - m[0], m[1] - z0, z0 + T - m[1]) < .01 or not hole.is_empty and hole.distance(Point(m)) < .04: continue
                     s = len(P); P.extend([(a[0], y0_, a[1]), (b[0], y0_, b[1]), (b[0], y1_, b[1]), (a[0], y1_, a[1])]); C.extend([(c, (math.atan2(b[1] - a[1], b[0] - a[0]) / (math.pi / 2)) % 2)] * 4); I.extend((s, s + 1, s + 2, s, s + 2, s + 3, s, s + 2, s + 1, s, s + 3, s + 2))
     low = flat(lowp)
     if not low.is_empty: skirt(low, 0, KERB, KE)
     w = [g for c, g in L if c == WA]
     if w: skirt(w[0], -.95, KERB, KE)
+    # tabliers : mêmes matières que le sol, à leur altitude
+    Pt = G['pont']; dal = [box(x0 + i * 5, z0 + j * 5, x0 + i * 5 + 5, z0 + j * 5 + 5) for i in range(40) for j in range(40)]
+    def leve(n0, g, up=0): levee.append((n0, len(P), g, up))
+    for i in G['tab'][0].query(bx, 'intersects'):
+        c, g, y, gi = G['tab'][1][i]; g = shapely.intersection(g, bx).simplify(.02); n0 = len(P)
+        for p in polys(g):
+            shapely.prepare(p)
+            for e in dal:
+                if p.intersects(e): [add(shapely.constrained_delaunay_triangles(s).geoms, y, c) for s in polys(p.intersection(e))]
+        if c == AS: skirt(g, 0, KERB, KE)
+        leve(n0, gi)
+    for p in polys(hole): ras[shapely.contains_xy(p, rx, rz)] = AS
+    for a_ in (-1, 0, 1):       # intérieur des bâtiments : on n'y marche pas
+        for c_ in (-1, 0, 1):
+            for b in G['bld'].get((ix + a_, iz + c_), []):
+                g = b[0][0]; e = g.bounds
+                if b[0][1] in (6, 14, 18) and g.area < 60 or e[2] < x0 or e[0] > x0 + T or e[3] < z0 or e[1] > z0 + T: continue
+                i0, i1, j0, j1 = (int(np.clip(v, 0, 400)) for v in ((e[0] - x0) * 2, (e[2] - x0) * 2 + 1, (e[1] - z0) * 2, (e[3] - z0) * 2 + 1)); m_ = shapely.contains_xy(g, rx[j0:j1, i0:i1], rz[j0:j1, i0:i1]); ras[j0:j1, i0:i1][m_] = BT
     if turn:       # les matières suivent la rue la plus proche
         t_ = np.array(turn); Q = shapely.points(t_[:, 1:]); tr, ln = G['axes']; near = np.zeros(len(t_), int); w_ = tr.query_nearest(Q, all_matches=False); near[w_[0]] = w_[1]; ln = ln[near]; d_ = shapely.line_locate_point(ln, Q)
         a_, b_ = (shapely.get_coordinates(shapely.line_interpolate_point(ln, np.maximum(d_ + e, 0))) for e in (-.6, .6)); an = np.arctan2(b_[:, 1] - a_[:, 1], b_[:, 0] - a_[:, 0]) / (math.pi / 2) % 2
         for (b, *_), e in zip(turn, an): C[b] = C[b + 1] = C[b + 2] = (C[b][0], e)
+    # entre deux mailles de finesse différente, et au bord du carreau, un liseré de 8 cm vers le bas : pas de fente
+    if nsol:
+        A_ = np.round(np.array(P), 2); t_ = np.array(I[:nsol]).reshape(-1, 3); e_ = np.vstack([t_[:, [0, 1]], t_[:, [1, 2]], t_[:, [2, 0]]]); p_, q_ = A_[e_[:, 0]], A_[e_[:, 1]]
+        sur = lambda k_: (np.abs(p_[:, k_] - q_[:, k_]) < .006) & (np.abs(p_[:, k_] / 2.5 - np.round(p_[:, k_] / 2.5)) < .003); m_ = np.flatnonzero(sur(0) | sur(2)); p_, q_ = p_[m_], q_[m_]; s_ = (p_[:, 0] > q_[:, 0]) | (p_[:, 0] == q_[:, 0]) & (p_[:, 2] > q_[:, 2]); K_ = np.where(s_[:, None], np.hstack([q_, p_]), np.hstack([p_, q_]))
+        _, f_, n_ = np.unique(K_, axis=0, return_index=True, return_counts=True)
+        for a, b in e_[m_[f_[n_ == 1]]]:
+            if C[a][0] == WA: continue
+            s = len(P); u_, v_ = P[a], P[b]; P.extend([u_, v_, (v_[0], v_[1] - .08, v_[2]), (u_[0], u_[1] - .08, u_[2])]); C.extend([C[a], C[b], C[b], C[a]]); I.extend((s, s + 1, s + 2, s, s + 2, s + 3, s, s + 2, s + 1, s, s + 3, s + 2))
     # peinture : bandes, pointues pour les flèches
-    for a, b, wd, c, y in G['paint'].get(k, []):
+    for a, b, wd, c, y, hp in G['paint'].get(k, []):
         d = np.array(b) - a; L_ = math.hypot(*d); n = np.array([-d[1], d[0]]) / max(L_, .01) / 2; n0, n1 = (n * wd[0], n * wd[1]) if isinstance(wd, tuple) else (n * wd, n * wd)
-        m = max(1, math.ceil(L_ / 12))
+        m = max(1, math.ceil(L_ / 5)); s0 = len(P)
         for i in range(m):
             p, q_ = np.array(a) + d * i / m, np.array(a) + d * (i + 1) / m
             s = len(P); P.extend([(*r_[:1], y, *r_[1:]) for r_ in (p - n0, q_ - n1, q_ + n1, p + n0)]); C.extend([(c, 0)] * 4); I.extend((s, s + 1, s + 2, s, s + 2, s + 3))
-    P = np.array(P); P[:, 1] += hgt(P[:, 0], P[:, 2])
-    V, J, W = ([], [], []), [], []; Gr = (([], [], []), [])
+        if hp: leve(s0, hp - 1, .004)
+    P = np.array(P); yr = P[:, 1].copy(); P[:, 1] += hgt(P[:, 0], P[:, 2])
+    for a, b, g, u in levee:
+        if b > a: P[a:b, 1] = yr[a:b] + Pt.y(P[a:b, 0], P[a:b, 2], g) + u
+    far_ = np.abs(P[:, [0, 2]] - [x0 + T / 2, z0 + T / 2]).max(); assert far_ < T / 2 + 20, ('sommet hors de la tuile', k, far_)
+    V, J, W = ([], [], []), [], []; Gr = (([], [], []), []); WD = []
+    for i in G['des'][0].query(bx, 'intersects'):        # dessous des tabliers
+        g, gi = G['des'][1][i]; ep = Po.EP[Pt.g[gi][0]['w']['kind']]
+        for p in polys(shapely.intersection(g, bx)):
+            for e in dal:
+                if not p.intersects(e): continue
+                for s_ in polys(p.intersection(e)):
+                    for t in shapely.constrained_delaunay_triangles(s_).geoms:
+                        c_ = np.array(t.exterior.coords)[:3]; y_ = Pt.y(c_[:, 0], c_[:, 1], gi) - ep; n0 = len(V[0]); V[0].extend((a[0], h, a[1]) for a, h in zip(c_, y_)); V[1].extend((a[0], a[1]) for a in c_); V[2].extend([(28.5, 1)] * 3); J += [n0, n0 + 1, n0 + 2] if (c_[1][0] - c_[0][0]) * (c_[2][1] - c_[0][1]) > (c_[1][1] - c_[0][1]) * (c_[2][0] - c_[0][0]) else [n0, n0 + 2, n0 + 1]
+    for MV, MI, RV, RI, MW, MD in G['ouv'].get(k, []):
+        for T_, I_, V_, N_ in ((V, J, MV, MI), (*Gr, RV, RI)):
+            n0 = len(T_[0]); I_ += [i + n0 for i in N_]
+            for a, b in zip(T_, V_): a.extend(b)
+        W += MW; WD += MD
     for b, rd in G['bld'].get(k, []):
         if b[1] == 18: gate(b[0], V, J, W); continue
         mesh(b, rd, V, J, W, True, Gr)
@@ -593,30 +655,43 @@ def tile(k):
     vp = f(V[0], 3); ix_ = np.array(J, int).reshape(-1, 3); nm_ = np.zeros((len(vp), 4)); 
     if len(ix_): fn = np.cross(vp[ix_[:, 1]] - vp[ix_[:, 0]], vp[ix_[:, 2]] - vp[ix_[:, 0]]); fn /= np.maximum(np.linalg.norm(fn, axis=1), 1e-9)[:, None]; [nm_.__setitem__((ix_[:, e], slice(0, 3)), fn) for e in range(3)]
     nb = np.round(nm_ * 127).astype('i1').tobytes()
-    raw = struct.pack('<8i', len(P), len(I), len(V[0]), len(J), len(ww), len(pts), len(Gr[0][0]), len(Gr[1])) + qz(P) + q2(C) + np.array(I, '<i4').tobytes() + qz(V[0]) + q2(V[1]) + q2(V[2]) + nb + np.array(J, '<i4').tobytes() + ww.tobytes() + pts.tobytes() + ras.tobytes() + qz(Gr[0][0]) + q2(Gr[0][1]) + q2(Gr[0][2]) + np.array(Gr[1], '<i4').tobytes()
+    wd = np.array(WD, dtype='<f4').reshape(-1, 5); raw = struct.pack('<9i', len(P), len(I), len(V[0]), len(J), len(ww), len(pts), len(Gr[0][0]), len(Gr[1]), len(wd)) + qz(P) + q2(C) + np.array(I, '<i4').tobytes() + qz(V[0]) + q2(V[1]) + q2(V[2]) + nb + np.array(J, '<i4').tobytes() + ww.tobytes() + pts.tobytes() + ras.tobytes() + qz(Gr[0][0]) + q2(Gr[0][1]) + q2(Gr[0][2]) + np.array(Gr[1], '<i4').tobytes() + wd.tobytes()
     return k, len(raw), zstandard.ZstdCompressor(level=19).compress(raw), (len(P), len(V[0]), len(pts))
 
 def main():
     B = buildings(); print('bâtiments', len(B))
     nodes, edges, names, paths, rails = roads([b[0] for b in B]); print('rues', len(edges), 'noeuds', len(nodes))
+    ways = voies(edges, paths, rails); eau = [shapely.make_valid(geo(x['geometry'])) for x in load('water') if 'olygon' in geo(x['geometry']).geom_type]
+    pont = Po.Ponts(D, H, hgt, BASE, RS, RX0, geo); pont.sculpte([w for w in ways if w['kind'] in (Po.ROUTE, Po.RAIL)]); pont.batir(ways, eau); print('ponts', len(pont.g))
+    lay2, dessous, trous = pont.surfaces(KERB, AS, SW, BA, PL, KE); tab = shapely.union_all([p['poly'] for p in pont.p]); tabt = STRtree([p['poly'].buffer(.6) for p in pont.p]); part = {}
+    for p in pont.p: part.setdefault(id(p['w']), []).append(p['poly'].buffer(.05))
+    de = {w['id']: w for w in ways if w['id'] >= 0}
+    def sol(w, g): return g.difference(shapely.union_all(part[id(w)])) if id(w) in part else g          # ce qui est sur un tablier quitte le sol
+    def up(i, s_): return 0 if i not in de or id(de[i]) not in part else (lambda q: 0 if q is None else q + 1)(pont.sur(de[i], s_))
     lines = [LineString(e[7]) for e in edges]; drv = [i for i, e in enumerate(edges) if e[8] not in ('service', 'track')]
     et = STRtree(lines); dt = STRtree([lines[i] for i in drv])
-    car = [l.buffer(e[5] / 2, quad_segs=3) for l, e in zip(lines, edges) if e[8] not in ('pedestrian', 'track')]
-    walk = [l.buffer(e[5] / 2 + WALK[e[8]], quad_segs=3) for l, e in zip(lines, edges) if WALK[e[8]]]
+    car = [q for q in (sol(de[i], l.buffer(e[5] / 2, quad_segs=3)) if i in de else l.buffer(e[5] / 2, quad_segs=3) for i, (l, e) in enumerate(zip(lines, edges)) if e[8] not in ('pedestrian', 'track')) if not q.is_empty]
+    walk = [sol(de[i], l.buffer(e[5] / 2 + WALK[e[8]], quad_segs=3)) for i, (l, e) in enumerate(zip(lines, edges)) if WALK[e[8]] and i in de]
     lay = {'car': car, 'walk': walk, 'trk': [l.buffer(e[5] / 2, quad_segs=2) for l, e in zip(lines, edges) if e[8] == 'track'],
-        'path': [p.buffer(1.0, quad_segs=2) for p in paths], 'park': [], 'plaza': [l.buffer(e[5] / 2, quad_segs=3) for l, e in zip(lines, edges) if e[8] == 'pedestrian'],
-        'rail': [g.buffer(2.0, cap_style='flat') for c, g in rails if c != 'tram'], 'tpav': [], 'tgaz': [], 'water': [], 'grass': [], 'farm': [], 'pitch': []}
-    tv = shapely.union_all([g.buffer(1.5, cap_style='flat') for c, g in rails if c == 'tram']); pv = shapely.union_all([g.buffer(5.5) for g, e in zip(lines, edges) if e[8] == 'pedestrian'])
-    lay['parvis'] = [g.buffer(11, cap_style='flat') for g, e in zip(lines, edges) if e[8] == 'pedestrian']       # rues piétonnes pavées de façade à façade
+        'path': [sol(w, w['l'].buffer(1.0, quad_segs=2)) for w in ways if w['kind'] == Po.PIED and w['id'] < 0], 'park': [], 'plaza': [sol(de[i], l.buffer(e[5] / 2, quad_segs=3)) for i, (l, e) in enumerate(zip(lines, edges)) if e[8] == 'pedestrian' and i in de],
+        'rail': [sol(w, w['l'].buffer(2.0, cap_style='flat')) for w in ways if w['kind'] == Po.RAIL], 'tpav': [], 'tgaz': [], 'water': [], 'grass': [], 'farm': [], 'pitch': []}
+    tv = shapely.union_all([sol(w, w['l'].buffer(1.5, cap_style='flat')) for w in ways if w['kind'] == Po.TRAM]); pv = shapely.union_all([g.buffer(5.5) for g, e in zip(lines, edges) if e[8] == 'pedestrian'])
+    lay['parvis'] = [(lambda q: q.difference(tab) if q.intersects(tab) else q)(g.buffer(11, cap_style='flat')) for g, e in zip(lines, edges) if e[8] == 'pedestrian']       # rues piétonnes pavées de façade à façade
     lay['tpav'] = list(shapely.get_parts(shapely.intersection(tv, pv))); lay['tgaz'] = list(shapely.get_parts(shapely.difference(tv, pv)))      # plate-forme du tramway : pavée dans les rues piétonnes, engazonnée ailleurs
     pts, paint, fence = {}, {}, {}
     key = lambda p: (int((p[0] - X0) // T), int((p[1] - Z0) // T))
     ok = lambda k: 0 <= k[0] < NX and 0 <= k[1] < NZ
     def pt(t, x, z, a=0.0):
-        if ok(key((x, z))): pts.setdefault(key((x, z)), []).append((t, x, z, a))
-    def band(a, b, w, c=WH, y=.014):
+        if not ok(key((x, z))): return
+        q = tabt.query(Point(x, z), 'within')
+        if len(q):       # sur un pont : lampadaires et signaux montent sur le tablier, arbres et voitures garées disparaissent
+            k_ = {pont.p[i]['w']['kind'] for i in q}
+            if t in (4, 5, 19) or t == 10 and Po.TRAM not in k_ or k_ == {Po.RAIL}: return
+            t += 100
+        pts.setdefault(key((x, z)), []).append((t, x, z, a))
+    def band(a, b, w, c=WH, y=.014, h=0):
         k = key(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
-        if ok(k): paint.setdefault(k, []).append((np.array(a), np.array(b), w, c, y))
+        if ok(k): paint.setdefault(k, []).append((np.array(a), np.array(b), w, c, y, h))
     cartree = STRtree(car); btree = STRtree([b[0] for b in B])
     free = lambda p, m=.5: not len(cartree.query(p, 'dwithin', m)) and not len(btree.query(p, 'dwithin', m))
     marks = {}
@@ -669,7 +744,7 @@ def main():
             s = snap(g, 2)
             if s:
                 i, p, d, _ = s; n = np.array([-d[1], d[0]]); w = edges[i][5]; m = max(2, int((w - .4) / 1.0))
-                for q in range(m): o = p + n * ((q + .5) * w / m - w / 2); band(o - d * 1.4, o + d * 1.4, .5)
+                for q in range(m): o = p + n * ((q + .5) * w / m - w / 2); band(o - d * 1.4, o + d * 1.4, .5, h=up(i, s[3]))
                 marks.setdefault(i, []).append(s[3])
                 if edges[i][8] in ('primary', 'secondary', 'tertiary', 'residential') and rnd('z%d' % i) < .55: panel(3, p, d, 1, 2.0, w); edges[i][2] or panel(3, p, -d, 1, 2.0, w)
         elif c in ('traffic_signals', 'stop', 'give_way'):
@@ -690,8 +765,8 @@ def main():
                 l0, l1 = (p - n * w / 2, p + n * w / 2) if e[2] else (p, p + n * w / 2)
                 if c == 'give_way':
                     m = max(2, int(np.hypot(*(l1 - l0)) / .8))
-                    for q in range(m): z = l0 + (l1 - l0) * (q + .25) / m; band(z, z + (l1 - l0) / m * .5, .3)
-                else: band(l0, l1, .45 if c == 'stop' else .3)
+                    for q in range(m): z = l0 + (l1 - l0) * (q + .25) / m; band(z, z + (l1 - l0) / m * .5, .3, h=up(i, s[3]))
+                else: band(l0, l1, .45 if c == 'stop' else .3, h=up(i, s[3]))
                 if c == 'traffic_signals':
                     sig.append((*p, a, i))
                     for m in range(1 if w / (1 if e[2] else 2) < 5 else 2):        # flèches directionnelles avant la ligne
@@ -699,6 +774,7 @@ def main():
                         for back in (11.0, 27.0):
                             if s[3] < 30 and lines[i].length < 30: break
                             z = o - d * back
+                            if up(i, s[3]) or up(i, min(lines[i].length, s[3] + 20)) or up(i, max(0, s[3] - 30)): break
                             if not car[0].is_empty and not len(cartree.query(Point(z), 'dwithin', 0.0)): break
                             band(z, z + d * 2.6, .16); band(z + d * 2.5, z + d * 3.9, (.62, .02))
                             if m == 0 and w > 5.5: g1 = z + d * .9; g2 = g1 + n * .75 + d * .8; band(g1, g2, .16); band(g2 - (g2 - g1) * .05, g2 + n * .55 + d * .45, (.55, .02))
@@ -728,9 +804,10 @@ def main():
             l = LineString(g.exterior.coords) if g.geom_type == 'Polygon' else g
             l = l.simplify(.3)
             for i in cartree.query(l, 'intersects'): l = l.difference(car[i].buffer(1.2))
+            if l.intersects(tab): l = l.difference(tab.buffer(1.0))
             for s in shapely.get_parts(l):
                 if s.geom_type == 'LineString' and s.length > 1:
-                    r = s.segmentize(25).coords[:]
+                    r = s.segmentize(8).coords[:]
                     if ok(key(r[0])): fence.setdefault(key(r[0]), []).append((r, {'fence': 1.25, 'wall': 1.9, 'hedge': 1.35}[c], c))
     # éclairage : les rues sans lampadaire relevé en reçoivent, un tous les 28 m, en quinconce
     lamps = [Point(q[1], q[2]) for v_ in pts.values() for q in v_ if q[0] == 0]; lt = STRtree(lamps); extra = 0
@@ -744,23 +821,6 @@ def main():
             if len(lt.query(P, 'dwithin', 32)) or not free(P, .35) or e[8] == 'pedestrian' and tv.distance(P) < 1.2: continue
             pt(0, *o, math.atan2(n[1], n[0])); extra += 1
     print('lampadaires ajoutés', extra)
-    # garde-corps des ponts routiers
-    nb = 0
-    for x in load('segment'):
-        if x['subtype'] != 'road' or x['class'] not in WID or x['class'] == 'track': continue
-        for f in x['road_flags'] or []:
-            if 'is_bridge' not in (f['values'] or []): continue
-            g = geo(x['geometry']); bt = f['between'] or [0, 1]; g = shapely.ops.substring(g, bt[0], bt[1], True)
-            if g.length < 8: continue
-            i = dt.query_nearest(g.interpolate(.5, normalized=True), max_distance=4)
-            if not len(i): continue
-            e = edges[drv[i[0]]]
-            for sd in (-1, 1):
-                l = g.offset_curve(sd * (e[5] / 2 + max(WALK[e[8]], .5)))
-                for i in cartree.query(l, 'intersects'): l = l.difference(car[i].buffer(.3))
-                for q in shapely.get_parts(l):
-                    if q.geom_type == 'LineString' and q.length > 3 and ok(key(q.coords[0])): fence.setdefault(key(q.coords[0]), []).append((q.simplify(.1).segmentize(25).coords[:], 1.1, 'pont')); nb += 1
-    print('garde-corps de pont', nb)
     # sens uniques, sens interdits, zones 30, stationnement
     seen = []
     def once(p, k_, r_): 
@@ -781,6 +841,7 @@ def main():
         if e[8] in ('residential', 'tertiary', 'unclassified') and l.length > 34 and rnd('s%d' % i) < .75:
             side = 1 if rnd('c%d' % i) < .5 or e[2] else -1; bays = []
             for s in np.arange(11, l.length - 13, 5.6):
+                if up(i, s) or up(i, s + 5.4): continue
                 a, b = l.interpolate(s), l.interpolate(s + 5.4); d = np.array([b.x - a.x, b.y - a.y]); q = np.hypot(*d)
                 if q < 5.3: continue
                 d /= q; n = np.array([-d[1], d[0]]) * side; o = np.array([a.x, a.y]) + d * 2.7 + n * (e[5] / 2 + 1.0)
@@ -795,18 +856,19 @@ def main():
             a = 13 if e[0] in jn else 0; b = l.length - (13 if e[1] in jn else 0); fast = e[8] in ('motorway', 'trunk')
             for s in np.arange(a, b - 3, 13.0 if fast else 7.0):
                 p, q = l.interpolate(s), l.interpolate(s + 3)
-                if not any(abs(s - m) < 4 for m in marks.get(i, [])): band((p.x, p.y), (q.x, q.y), .13)
+                if not any(abs(s - m) < 4 for m in marks.get(i, [])): band((p.x, p.y), (q.x, q.y), .13, h=up(i, s + 1.5))
             if fast and b - a > 4:
                 for o in (e[5] / 2 - .3, -e[5] / 2 + .3):
                     r = shapely.ops.substring(l, a, b).offset_curve(o) if hasattr(shapely, 'ops') else l.offset_curve(o)
                     for r in shapely.get_parts(r):
-                        r = np.array(r.coords)
-                        for p, q in zip(r[:-1], r[1:]): band(p, q, .18)
-    for c, g in rails:
+                        r = np.array(r.segmentize(5 if i in de and id(de[i]) in part else 40).coords)
+                        for p, q in zip(r[:-1], r[1:]): band(p, q, .18, h=up(i, lines[i].project(Point((p + q) / 2))))
+    for w in ways:
+        if w['kind'] not in (Po.RAIL, Po.TRAM): continue
         for o in (-.72, .72):
-            for r in shapely.get_parts(g.offset_curve(o)):
-                r = shapely.get_coordinates(r.segmentize(40))
-                for p, q in zip(r[:-1], r[1:]): band(p, q, .07, ST, KERB + .13 if c != 'tram' else KERB + .01)
+            for r in shapely.get_parts(w['l'].offset_curve(o)):
+                r = shapely.get_coordinates(r.segmentize(5 if id(w) in part else 40))
+                for p, q in zip(r[:-1], r[1:]): gp = pont.sur(w, w['l'].project(Point((p + q) / 2))) if id(w) in part else None; band(p, q, .07, ST, KERB + .13 if w['kind'] == Po.RAIL else KERB + .01, 0 if gp is None else gp + 1)
     SH = ('store', 'shop', 'restaurant', 'eatery', 'bakery', 'bank', 'cafe', 'coffee', 'bar', 'pharmacy', 'salon', 'beauty', 'market', 'boutique', 'hotel', 'florist', 'flowers', 'laundry', 'optic', 'real_estate', 'travel_service', 'winery', 'auto_dealer', 'gym')
     PL_ = [p for p in load('place') if (p['confidence'] or 0) > .5 and any(k in str(p.get('basic_category')) + str(p.get('taxonomy')) for k in SH)]; shops = [geo(p['geometry']) for p in PL_]
     DB = dress(B, shops)
@@ -875,7 +937,7 @@ def main():
                 c = c + o * .06; plaq.setdefault('%d_%d' % key(c), []).append([round(float(c[0]), 2), round(float(c[1]), 2), 3.0 if DB[j][4] == 0 else 3.9, round(math.atan2(o[0], o[1]), 3), names[e[6]]]); npq += 1
     print('plaques', npq)
     # tramway : les deux voies mises bout à bout, arrêts, quais et ligne aérienne
-    tm = [np.array(g.coords) for g in shapely.get_parts(shapely.line_merge(shapely.union_all([g for c, g in rails if c == 'tram']))) if g.length > 20]; tram = []
+    tm = [np.array(g.coords) for g in shapely.get_parts(shapely.line_merge(shapely.union_all([r_[1] for r_ in rails if r_[0] == 'tram']))) if g.length > 20]; tram = []
     def suite(i):
         e_ = tm[i][-1]; d = e_ - tm[i][-2]; d /= np.hypot(*d); r = []
         for j, t in enumerate(tm):
@@ -939,9 +1001,14 @@ def main():
             n0 = len(V[0]); J += [i + n0 for i in MI]; c = tuple(np.mean(MV[0], 0)[[0, 2]]); CC += [c] * len(MV[0])
             for a, b in zip(V, MV): a.extend(b)
     print('lointains', len(far), len(V[0]), 'chutes', skip)
+    lower = STRtree([q for k_ in ('car', 'rail', 'tpav', 'tgaz') for q in lay[k_] if not q.is_empty]); ouv = pont.ouvrages(KERB, quad, cartree, lower); G['ouv'] = {}
+    for V_, J_, GV_, GJ_, W_, WD_ in ouv:
+        m_ = (V_[0] or GV_[0])
+        if m_ and ok(key((m_[0][0], m_[0][2]))): G['ouv'].setdefault(key((m_[0][0], m_[0][2])), []).append((V_, J_, GV_, GJ_, W_, WD_))
+    G['tab'] = (STRtree([q[1] for q in lay2]), lay2); G['des'] = (STRtree([q[0] for q in dessous]), dessous); q_ = [q for q in trous if not q.is_empty]; G['trou'] = (STRtree(q_), q_); G['pont'] = pont
     lay = {k: [q for q in v if not q.is_empty] for k, v in lay.items()}
     for k, v in lay.items(): G[k] = (STRtree(v), v)
-    v = [w for w, e in ((l.buffer(e[5] / 2, quad_segs=2), e) for l, e in zip(lines, edges)) if WALK[e[8]]]; G['front'] = (STRtree(v), v)
+    v = [w for w, e in ((l.buffer(e[5] / 2, quad_segs=2), e) for l, e in zip(lines, edges)) if WALK[e[8]]]; v = [q.difference(tab) if q.intersects(tab) else q for q in v]; v = [q for q in v if not q.is_empty]; G['front'] = (STRtree(v), v)
     G['axes'] = (STRtree([lines[i] for i in drv]), np.array([lines[i] for i in drv], dtype=object)); G.update(fil=fil, mon=mon, bld=bld, pts=pts, paint=paint, fence=fence)
     # monuments et destinations
     want = {'Cathédrale Notre-Dame': None, 'Basilique Saint-Remi': None, 'Porte de Mars': None, 'Gare de Reims': 'Gare de Reims', 'Hôtel de Ville de Reims': 'Hôtel de ville', 'Halles du Boulingrin': None, 'Opéra de Reims': None, 'Palais du Tau': None, 'Reims Arena': None}
@@ -953,7 +1020,14 @@ def main():
         for a, b in (('Cathédrale Notre-Dame', 'Cathédrale'), ('Halles du Boulingrin', 'Halles du Boulingrin'), ('Stade Auguste', 'Stade Auguste-Delaune'), ('Place Drouet', 'Place Drouet-d’Erlon'), ('Parc Léo', 'Parc Léo-Lagrange'), ('Parc de Champagne', 'Parc de Champagne'), ('Moulin de la Housse', 'Moulin de la Housse')):
             if nm.startswith(a) and not any(d[0].startswith(b) for d in dest): dest.append((b, *geo(x['geometry']).centroid.coords[0]))
     dest = [d for d in dest if abs(d[1]) < 4300 and abs(d[2]) < 4300]
-    print([(d[0], round(d[1]), round(d[2])) for d in dest])
+    print([(d[0], round(d[1]), round(d[2])) for d in dest]); haut = []
+    for i, e in enumerate(edges):         # profil en long : altitude du tablier, -999 au sol
+        w = de.get(i); ps = [p for p in pont.p if p['w'] is w] if w is not None and id(w) in part else []
+        if not ps: haut.append(np.full(len(e[7]), -999.)); continue
+        c = e[7]; cum = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; d = sorted({round(float(v), 2) for v in cum} | {round(float(v), 2) for p in ps for v in np.linspace(p['a'], p['b'], max(2, int((p['b'] - p['a']) / 5) + 1))}); d = np.array([v for k_, v in enumerate(d) if k_ == 0 or v - d[k_ - 1] > .05])
+        edges[i] = e[:7] + (np.c_[np.interp(d, cum, c[:, 0]), np.interp(d, cum, c[:, 1])],) + e[8:]; h = np.full(len(d), -999.)
+        for p in ps: m = (d >= p['a'] - .02) & (d <= p['b'] + .02); q = np.array([lines[i].interpolate(v).coords[0] for v in d[m]]); h[m] = np.interp([p['l'].project(Point(v)) for v in q], p['d'], p['y'])
+        haut.append(h)
     blobs, idx = [], {}
     def put(n, raw, z=None):
         z = z or zstandard.ZstdCompressor(level=19).compress(raw); idx[n] = [sum(map(len, blobs)), len(z), len(raw)]; blobs.append(z)
@@ -967,10 +1041,12 @@ def main():
     put('loin_v', (np.round(np.array(V[0]) * 16) / 16).astype('<f4').tobytes()); put('loin_uv', q2(V[1]).astype('<f4').tobytes()); put('loin_uv2', q2(V[2]).astype('<f4').tobytes()); put('loin_i', np.array(J, '<i4').tobytes()); put('loin_c', np.array(CC, '<f4').tobytes())
     put('noeuds', np.array(nodes, '<f4').tobytes())
     put('aretes', np.array([e[:3] + (e[3], e[4], round(e[5] * 100), e[6]) for e in edges], '<i4').tobytes())
-    off = np.cumsum([0] + [len(e[7]) for e in edges]); put('debut', off.astype('<i4').tobytes()); put('traces', np.vstack([e[7] for e in edges]).astype('<f4').tobytes())
+    off = np.cumsum([0] + [len(e[7]) for e in edges]); put('debut', off.astype('<i4').tobytes()); put('traces', np.vstack([e[7] for e in edges]).astype('<f4').tobytes()); put('ponts', pont.bloc().tobytes()); put('hauts', np.concatenate(haut).astype('<f4').tobytes())
+    bt = [b[0][0] for v_ in bld.values() for b in v_ if b[0][1] not in (6, 14) or b[0][0].area > 20]
+    for k_, v_ in Pi.reseau(edges, [LineString(e[7]) for e in edges], WALK, marks, jn, nodes, up, pont, [w for w in ways if w['kind'] == Po.PIED and w['id'] < 0], [w['l'] for w in ways if w['kind'] == Po.TRAM], X0, Z0, NX, NZ, bt, lay['water'], car, [LineString(f_[0]) for v_ in fence.values() for f_ in v_] + [LineString([w_[:2], w_[2:]]) for v_ in mon.values() for m_ in v_ for w_ in m_[2] if w_[:2] != w_[2:]], [q[:3] for v_ in pts.values() for q in v_ if q[0] < 100]).items(): put(k_, v_)
     put('feux', np.array(sig, '<f4').reshape(-1, 4).tobytes())
     put('enseignes', json.dumps(signs, ensure_ascii=False, separators=(',', ':')).encode()); put('plaques', json.dumps(plaq, ensure_ascii=False, separators=(',', ':')).encode())
-    for i, w_ in enumerate(tram): put('tram%d' % i, shapely.get_coordinates(w_.simplify(.05)).astype('<f4').tobytes()); put('arrets%d' % i, json.dumps(sorted(stops[i]), ensure_ascii=False).encode())
+    for i, w_ in enumerate(tram): q_ = shapely.get_coordinates(w_.simplify(.05)); tp_ = [p for p in pont.p if p['w']['kind'] == Po.TRAM]; q_ = np.vstack([np.array(w_.interpolate(v).coords[0]) for v in sorted({round(w_.project(Point(p)), 2) for p in q_} | {round(float(w_.project(Point(c_))), 2) for p in tp_ for c_ in p['c'] if w_.distance(Point(c_)) < .5})]); put('tram%d' % i, q_.astype('<f4').tobytes()); put('tram%dh' % i, np.array([max([-999.] + [float(np.interp(p['l'].project(Point(c_)), p['d'], p['y'])) for p in tp_ if p['l'].distance(Point(c_)) < .5]) for c_ in q_], '<f4').tobytes()); put('arrets%d' % i, json.dumps(sorted(stops[i]), ensure_ascii=False).encode())
     cs = 100.0; n = int(T * NX / cs); cell = [[] for _ in range(n * n)]
     for i, l in enumerate(lines):
         x0, z0, x1, z1 = l.buffer(12).bounds
@@ -982,8 +1058,11 @@ def main():
     with Pool(4) as p:
         for k, n, z, st in p.imap_unordered(tile, [(i, j) for i in range(NX) for j in range(NZ)], 4): put('%d_%d' % k, b'\0' * n, z); tot += st
     print('sommets sol, murs, objets', tot)
-    head = json.dumps({'idx': idx, 'names': names, 'dest': dest, 'nx': NX, 'nz': NZ, 't': T, 'x0': X0, 'z0': Z0, 'rx': RX, 'rx0': RX0, 'rs': RS, 'cs': cs, 'base': BASE, 'classes': list(WID), 'sources': '© contributeurs OpenStreetMap (ODbL), Overture Maps 2026-12-16.0, Microsoft ML Buildings (ODbL) ; IGN LiDAR HD, BD ORTHO, BD TOPO et CSTB BDNB (Licence Ouverte 2.0)'}, ensure_ascii=False).encode()
-    with open('assets/reims/ville.bin', 'wb') as f: f.write(b'VIL1' + struct.pack('<i', len(head)) + head); [f.write(b) for b in blobs]
+    cm = np.cumsum([len(b) for b in blobs]); mid = int(np.searchsorted(cm, cm[-1] / 2))
+    head = json.dumps({'cut': int(cm[mid - 1]), 'idx': idx, 'names': names, 'dest': dest, 'nx': NX, 'nz': NZ, 't': T, 'x0': X0, 'z0': Z0, 'rx': RX, 'rx0': RX0, 'rs': RS, 'cs': cs, 'base': BASE, 'classes': list(WID), 'sources': '© contributeurs OpenStreetMap (ODbL), Overture Maps 2026-12-16.0, Microsoft ML Buildings (ODbL) ; IGN LiDAR HD, BD ORTHO, BD TOPO et CSTB BDNB (Licence Ouverte 2.0)'}, ensure_ascii=False).encode()
+    # deux fichiers : aucun ne dépasse la taille admise par GitHub
+    with open('assets/reims/ville.bin', 'wb') as f: f.write(b'VIL1' + struct.pack('<i', len(head)) + head); [f.write(b) for b in blobs[:mid]]
+    with open('assets/reims/ville2.bin', 'wb') as f: [f.write(b) for b in blobs[mid:]]
     print('Mo', round((len(head) + sum(map(len, blobs))) / 1e6, 1))
 import shapely.ops
 if __name__ == '__main__': main()

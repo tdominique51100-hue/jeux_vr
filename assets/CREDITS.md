@@ -11,8 +11,8 @@ Relief, hauteurs et formes de toits, position et taille des arbres : IGN, LiDAR 
 Année de construction, matériaux et nombre de niveaux : CSTB, Base de données nationale des bâtiments (BDNB), Licence Ouverte Etalab 2.0.
 Noms des commerces : Overture Maps Places (CDLA Permissive 2.0), posés en toutes lettres, sans logo ; ils datent du relevé et certains commerces ont pu changer.
 Silhouettes des passants : corps et articulations de MakeHuman (fichiers graphiques sous CC0), habillés et animés par tools/pietons.py. Panneaux routiers dessinés par tools/panneaux.py.
-Le fichier assets/reims/ville.bin est une base dérivée, distribuée elle aussi sous licence ODbL 1.0. Il est fabriqué par tools/reims.py, tools/reims_ign.py (mesures IGN) et tools/reims_monuments.py (monuments).
-Hauteurs estimées quand aucun relevé ne les donne ; façades imaginées par le jeu dans le style de leur époque ; monuments simplifiés ; ponts et tunnels ramenés au niveau du sol.
+Les fichiers assets/reims/ville.bin et ville2.bin forment une base dérivée, distribuée elle aussi sous licence ODbL 1.0. Elle est fabriquée par tools/reims.py, tools/reims_ign.py (mesures IGN), tools/reims_monuments.py (monuments), tools/reims_ponts.py (ponts) et tools/reims_pietons.py (trottoirs et traversées).
+Hauteurs estimées quand aucun relevé ne les donne ; façades imaginées par le jeu dans le style de leur époque ; monuments simplifiés ; forme et hauteur des ponts déduites du croisement des voies et du relief, avec un dessin de garde-corps et de piles imaginé ; tunnels non représentés.
 Matières : brick_wall_10, clay_roof_tiles_02, roof_slates_02, white_plaster_02 (Poly Haven, CC0).
 
 ## Édition PC
@@ -21,6 +21,7 @@ Poly Haven, licence CC0. Forêts : images tirées de « Fir Tree 01 », « Tree 
 
 - Objets : Barrel_01, Drill_01, Sofa_01, adjustable_wrench, bench_vice_01, cardboard_box_01, classic_laptop, cleaner_tin_01, coffee_table_round_01, concrete_road_barrier, covered_car, cross_pein_hammer, desk_lamp_arm_01, grass_medium_02, hand_truck, industrial_storage_cart, island_tree_02, ladder_sectioned_01, lubricant_spray, metal_jerrycan_green, metal_office_desk, metal_stool_01, metal_trash_can, oil_tin, old_military_compressor, pipe_wrench, plastic_crate_01, plastic_crate_02, plastic_crate_03, pliers, power_box_01, retro_multimeter, rusted_wheel_rim_01, screwdriver, security_camera_01, shrub_03, small_oil_can_01, spray_paint_bottles, steel_frame_shelves_03, tool_cart, wooden_crate_02, worn_metal_rack.
 - Matières : asphalt_track, box_profile_metal_sheet, brushed_concrete, concrete_wall_008, large_red_bricks, leafy_grass.
+- Ville de Reims (assets/pc/ville) : asphalt_02, asphalt_04, concrete_tiles_02, square_cobblestone, concrete_pavement_02, gravel_concrete_03, roof_09, grey_roof_01, sandstone_blocks_08, red_brick_03, white_stucco_02, painted_plaster_wall ; ciels kloofendal_48d_partly_cloudy_puresky et evening_road_01_puresky en 8K ; arbres tree_small_02, jacaranda_tree et island_tree_01 recomposés feuille par feuille par `tools/arbres.py`.
 - Ciels : autoshop_01.hdr, kloofendal_48d_partly_cloudy_puresky.hdr, kloofendal_overcast_puresky.hdr, rogland_clear_night.hdr, zwartkops_straight_afternoon.hdr, zwartkops_straight_sunset.hdr.
 
 ## Voitures 3D
@@ -46,3 +47,7 @@ Modifiés pour ce jeu : échelle, roues séparées, maillages fusionnés, textur
 - c4 : « Citroen C4 3D model » par ziedarchi, https://sketchfab.com/3d-models/citroen-c4-3d-model-1d14eaf9cfcb4bed8fcb3b3ce32f9091
 - c1 : « Citroen C1 » par 3DDomino, https://sketchfab.com/3d-models/citroen-c1-334053c217c749c2ab12f664050c9435
 - p5008 (Peugeot 5008 II) et cmax2 (Ford C-Max II) : modèles du projet, sculptés par tools/modele_5008.py et tools/modele_cmax.py d'après les cotes publiées, sans modèle tiers.
+
+## Modèles originaux faits avec Blender
+
+Le mobilier de rue et le tramway (`tools/mobilier.py`, `assets/pc/ville/mobilier/`) et la cathédrale Notre-Dame (`tools/cathedrale.py`, `assets/pc/ville/cathedrale.glb`) sont modelés pour ce jeu par des scripts Blender. La cathédrale suit l'emprise OpenStreetMap et les dimensions connues du monument ; ses sculptures sont une interprétation, pas un relevé.

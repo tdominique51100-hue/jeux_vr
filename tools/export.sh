@@ -13,12 +13,14 @@ pc)
   if [ -n "$DISPLAY" ]; then $E; else xvfb-run -a $E; fi
   grep -aq 'shader_cache/SceneForwardClustered' build/pc/MecanoSimulateur.pck || { echo "shaders non précalculés"; exit 1; }
   godot --headless --path . --export-pack Textures build/pc/textures.pck
+  godot --headless --path . --export-pack Ville build/pc/ville.pck
   cp docs/LISEZMOI.txt build/pc/
   rm -rf build/zip build/MecanoSimulateur-[12W]*.zip; mkdir -p build/zip/MecanoSimulateur
   for f in build/pc/*; do case $f in *textures_4k*) ;; *) ln "$f" build/zip/MecanoSimulateur/ ;; esac; done
-  (cd build/zip && zip -q -6 ../MecanoSimulateur-Windows.zip MecanoSimulateur/*
-   # les mêmes fichiers en deux parties, pour les envois limités en taille
-   zip -q -6 ../MecanoSimulateur-1.zip MecanoSimulateur/* -x '*textures.pck' && zip -q -6 ../MecanoSimulateur-2.zip MecanoSimulateur/textures.pck)
+  # en trois parties, pour les envois limités en taille
+  (cd build/zip && zip -q -6 ../MecanoSimulateur-1.zip MecanoSimulateur/* -x '*textures.pck' -x '*ville.pck' &
+   cd build/zip && zip -q -6 ../MecanoSimulateur-2.zip MecanoSimulateur/textures.pck &
+   cd build/zip && zip -q -6 ../MecanoSimulateur-3.zip MecanoSimulateur/ville.pck & wait)
   rm -r build/zip ;;
 4k)
   # textures 4K : sources téléchargées par tools/textures_4k.py, importées dans une copie, rien dans le dépôt

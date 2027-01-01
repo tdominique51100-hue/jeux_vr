@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8v3y70g2y0ls"
 path.s3tc="res://.godot/imported/old_military_compressor_arm_1k.jpg-84c9c80c1042c4a949079b6c3191ed58.s3tc.ctex"
-path.etc2="res://.godot/imported/old_military_compressor_arm_1k.jpg-84c9c80c1042c4a949079b6c3191ed58.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/pc/models/old_military_compressor/textures/old_military_compressor_arm_1k.jpg"
-dest_files=["res://.godot/imported/old_military_compressor_arm_1k.jpg-84c9c80c1042c4a949079b6c3191ed58.s3tc.ctex", "res://.godot/imported/old_military_compressor_arm_1k.jpg-84c9c80c1042c4a949079b6c3191ed58.etc2.ctex"]
+dest_files=["res://.godot/imported/old_military_compressor_arm_1k.jpg-84c9c80c1042c4a949079b6c3191ed58.s3tc.ctex"]
 
 [params]
 
@@ -38,5 +37,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=0

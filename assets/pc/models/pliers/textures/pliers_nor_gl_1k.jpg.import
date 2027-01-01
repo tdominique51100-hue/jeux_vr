@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d4gdpvkttdipn"
 path.s3tc="res://.godot/imported/pliers_nor_gl_1k.jpg-2bfb5a7abbf0ba60e3550fdaba78cb51.s3tc.ctex"
-path.etc2="res://.godot/imported/pliers_nor_gl_1k.jpg-2bfb5a7abbf0ba60e3550fdaba78cb51.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/pc/models/pliers/textures/pliers_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/pliers_nor_gl_1k.jpg-2bfb5a7abbf0ba60e3550fdaba78cb51.s3tc.ctex", "res://.godot/imported/pliers_nor_gl_1k.jpg-2bfb5a7abbf0ba60e3550fdaba78cb51.etc2.ctex"]
+dest_files=["res://.godot/imported/pliers_nor_gl_1k.jpg-2bfb5a7abbf0ba60e3550fdaba78cb51.s3tc.ctex"]
 
 [params]
 
@@ -38,5 +37,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=0

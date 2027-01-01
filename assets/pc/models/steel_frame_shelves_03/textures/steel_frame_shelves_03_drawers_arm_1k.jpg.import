@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgnodl2qd4fcv"
 path.s3tc="res://.godot/imported/steel_frame_shelves_03_drawers_arm_1k.jpg-68a08bc8419471542c9b23232314bd70.s3tc.ctex"
-path.etc2="res://.godot/imported/steel_frame_shelves_03_drawers_arm_1k.jpg-68a08bc8419471542c9b23232314bd70.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/pc/models/steel_frame_shelves_03/textures/steel_frame_shelves_03_drawers_arm_1k.jpg"
-dest_files=["res://.godot/imported/steel_frame_shelves_03_drawers_arm_1k.jpg-68a08bc8419471542c9b23232314bd70.s3tc.ctex", "res://.godot/imported/steel_frame_shelves_03_drawers_arm_1k.jpg-68a08bc8419471542c9b23232314bd70.etc2.ctex"]
+dest_files=["res://.godot/imported/steel_frame_shelves_03_drawers_arm_1k.jpg-68a08bc8419471542c9b23232314bd70.s3tc.ctex"]
 
 [params]
 
@@ -38,5 +37,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=0

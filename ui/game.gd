@@ -24,7 +24,7 @@ static func defaults() -> Dictionary:
 func _init() -> void:
 	if not OS.has_feature("template") or not OS.has_feature("pc"): return
 	var dir := OS.get_executable_path().get_base_dir()
-	for x in [["textures.pck", 2], ["ville.pck", 3]]:
+	for x in [["textures.pck", 2], ["ville.pck", 3], ["mobilier.pck", 4]]:
 		var ok := false
 		for d in ["", "../../MecanoSimulateur-%d/MecanoSimulateur" % x[1], "../MecanoSimulateur-%d/MecanoSimulateur" % x[1]]:
 			var p := dir.path_join(d).path_join(x[0])

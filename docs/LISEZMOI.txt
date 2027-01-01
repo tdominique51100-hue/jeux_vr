@@ -1,6 +1,6 @@
 MÉCANO SIMULATEUR 2.10, ÉDITION PC
 
-Décompresser MecanoSimulateur-1.zip, -2.zip et -3.zip au même endroit,
+Décompresser MecanoSimulateur-1.zip, -2.zip, -3.zip et -4.zip au même endroit,
 puis lancer MecanoSimulateur.exe.
 Les fichiers .pck et .dll doivent rester à côté du .exe.
 Windows peut afficher « Windows a protégé votre PC », car le jeu n'est pas signé :

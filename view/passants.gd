@@ -17,6 +17,7 @@ var cell_d := PackedInt32Array()
 var cell_l := PackedInt32Array()
 var _hash := {}
 var _n := 0
+var life := 1.0                ## animation du quartier : peu de monde en banlieue, presque personne près d'une voie rapide
 
 const FIN := "res://assets/pc/ville/pietons.bin"      ## silhouettes détaillées de l'édition PC
 const LOIN := [0, 1, 2, 3, 0, 1, 3, 2, 1, 0]           ## silhouette allégée qui remplace chacune d'elles au loin
@@ -80,7 +81,7 @@ func setup(city: Cite) -> void:
 	cell_d = v.blob("pas_cd").to_int32_array()
 	cell_l = v.blob("pas_c").to_int32_array()
 	far = 130.0 if Gfx.on else 72.0
-	var want: int = [50, 90, 140, 200][Gfx.level] if Gfx.on else 24
+	var want: int = [24, 40, 60, 80][Gfx.level] if Gfx.on else 14
 	if c.when in ["nuit", "pluie"]: want = int(want * 0.4)
 	var base := meshes()
 	var fine := meshes(true) if Gfx.on and FileAccess.file_exists(FIN) else []
@@ -153,6 +154,15 @@ func _born(p: Dictionary, first: bool) -> void:
 	_level(p)
 	p.y = _ground(p)
 
+## Densité du réseau piéton autour d'un point : serré au centre, presque vide en zone industrielle.
+func _life(q: Vector2) -> float:
+	var n := int(v.head.t * v.head.nx / 40.0)
+	var i := int((q.x - v.head.x0) / 40.0)
+	var j := int((q.y - v.head.z0) / 40.0)
+	var s := 0
+	for b in range(maxi(j - 2, 0), mini(j + 3, n)): for a in range(maxi(i - 2, 0), mini(i + 3, n)): s += cell_d[b * n + a + 1] - cell_d[b * n + a]
+	return clampf(s / 1400.0, 0.12, 1.0)
+
 func _level(p: Dictionary) -> void:
 	var ya := pts[p.a].z
 	var yb := pts[p.b].z
@@ -195,8 +205,10 @@ func tick(dt: float) -> void:
 	if _n % 4 == 0:
 		_hash.clear()
 		for p in peds: if p.e >= 0: _hash.get_or_add(Vector2i((p.at * 0.4).floor()), []).append(p)
+	if _n % 60 == 1: life = _life(c.here)
 	for idx in peds.size():
 		var p: Dictionary = peds[idx]
+		if p.e < 0 and idx >= ceili(peds.size() * life): continue
 		if p.e < 0 or p.at.distance_to(c.here) > far * 1.2:
 			if tries <= 0: continue
 			tries -= 1
@@ -287,7 +299,7 @@ func _escape(p: Dictionary, dt: float) -> void:
 	p.go = move_toward(p.go, 4.6, 22.0 * dt)
 	p.f = p.f.slerp(p.esc, minf(dt * 14.0, 1.0)) if absf(p.f.angle_to(p.esc)) < 3.0 else p.esc
 	var nxt: Vector2 = p.at + p.esc * p.go * dt
-	if c.ground(nxt) != Ville.BT and c.ground(nxt) != Ville.WA and c.walls(nxt, 0.32, p.y).is_empty(): p.at = nxt
+	if not c.ground(nxt) in [Ville.BT, Ville.WA, Ville.BA] and c.walls(nxt, 0.32, p.y).is_empty(): p.at = nxt
 	p.ph += p.go * dt / 1.9
 	p.y = move_toward(p.y, _ground(p), 2.0 * dt)
 	if p.flee <= 0.0:

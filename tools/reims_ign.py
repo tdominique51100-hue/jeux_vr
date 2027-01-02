@@ -56,6 +56,27 @@ def split(g):
             i = int(np.argmax(d)); z = res[i].union(w.buffer(.03, join_style='mitre')).intersection(g)
             if z.geom_type == 'Polygon': res[i] = z
     return [(shapely.to_wkb(r.simplify(.15)), fit_(shapely.make_valid(r.simplify(.15)), False)) for r in res if r.simplify(.15).geom_type == 'Polygon']
+def plat(g, h, X, Z, o):
+    """Toit-terrasse : reconnu à ses surfaces horizontales, même encombrées ; rend son vrai niveau et les volumes posés dessus (édicules, machines, lanterneaux)."""
+    if g.area < 60: return {}
+    h = median_filter(h, 3); gz, gx = np.gradient(h, .5); inn = shapely.contains_xy(g.buffer(-1.0), X.ravel(), Z.ravel()).reshape(X.shape)
+    if inn.sum() < 60: return {}
+    f = inn & (np.hypot(gx, gz) < .10); part = f.sum() / inn.sum()
+    if part < (.30 if o['kind'] == 'flat' else .48): return {}
+    y = h[f]; b = np.arange(y.min() - .3, y.max() + .6, .3); c = np.histogram(y, b)[0] if len(b) > 1 else np.array([1]); c = np.convolve(c, [1, 1, 1], 'same'); i = int(c.argmax()); k = np.abs(y - b[i] - .15) < .5; lev = float(np.median(y[k])) if k.any() else float(np.median(y))
+    if lev < 2.4: return {}
+    u = dict(kind='flat', med=lev, e=lev, sur_plat=1, obj=[]); O = R.obb(g)
+    if O is None: return u
+    a = (O[1] - O[0]) / np.hypot(*(O[1] - O[0])); v = np.array([-a[1], a[0]]); cc, n = label(inn & (h > lev + .8)); q = []
+    for z in range(1, n + 1):
+        m = cc == z; ar = m.sum() * .25
+        if not 1.5 <= ar < .5 * g.area: continue
+        t = h[m]; top = float(np.percentile(t, 70)) - lev
+        if top < .8 or top > 9 or np.percentile(t, 85) - np.percentile(t, 35) > 1.3: continue       # feuillage
+        P = np.c_[X[m], Z[m]]; p, w = P @ a, P @ v; p0, p1, w0, w1 = p.min() - .25, p.max() + .25, w.min() - .25, w.max() + .25
+        if ar < .5 * (p1 - p0) * (w1 - w0): continue
+        q.append((ar, [*(a * (p0 + p1) / 2 + v * (w0 + w1) / 2), (p1 - p0) / 2, (w1 - w0) / 2, *a, min(top, 6.)]))
+    u['obj'] = [[round(float(e), 2) for e in w] for _, w in sorted(q, key=lambda z: -z[0])[:16]]; return u
 def fit(a):
     i, g = a
     try: return i, fit_(g)
@@ -93,6 +114,8 @@ def fit_(g, cut=True):
     if e > .6 and nm in ('flat', 'shed', 'hip') and g.area > 38:      # comble brisé, croupes, lucarnes : égout au bord, faîte au percentile haut
         s = y[d < 1.9]; lo, hi = float(np.percentile(s if len(s) > 5 else y, 30)), float(np.percentile(y, 88))
         if hi - lo > 1.3 and lo > 2: out.pop('pl', None); out.update(kind='mans', e=lo, rise=min(hi - lo, 7.0), ext=2.2)
+    out.update(plat(g, h, X, Z, out))
+    if out.get('sur_plat'): e = out['err'] = min(e, .74) if g.area < 400 else e
     if cut and (g.area > 90 and e > .75 or g.area > 900 and e > .5):
         t = split(g)
         if t: out['parts'] = t

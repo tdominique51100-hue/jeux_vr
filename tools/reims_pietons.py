@@ -1,7 +1,7 @@
 """Réseau des piétons de Reims, pour tools/reims.py : trottoirs, angles de rue, traversées, rues piétonnes et allées.
 Chaque lien est vérifié tous les 25 cm : jamais dans un bâtiment ni contre un mur, et hors des traversées jamais sur la chaussée."""
 import math, heapq
-import numpy as np, shapely
+import numpy as np, shapely, shapely.ops
 from multiprocessing import Pool
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt
@@ -39,7 +39,7 @@ def mesure(P):
         for k, a, c in p.imap_unordered(lit, list(g), 8): A[g[k]] = a; C[g[k]] = c
     return A, C
 
-def reseau(edges, lines, WALK, marks, jn, nodes, up, pont, paths, tram, x0, z0, nx, nz, bat, eau, car, clo, obj):
+def reseau(edges, lines, WALK, marks, jn, nodes, up, pont, paths, tram, x0, z0, nx, nz, bat, eau, car, clo, obj, ways=()):
     S.update(x0=x0, z0=z0, nx=nx, nz=nz, bat=(STRtree(bat), bat), eau=(STRtree(eau), eau), car=(STRtree(car), car), clo=(STRtree(clo), clo), obj=(STRtree([Point(q[1], q[2]) for q in obj]), obj))
     tv = shapely.union_all([t.buffer(1.75) for t in tram]); shapely.prepare(tv)
     lim = -x0 - 40
@@ -160,7 +160,17 @@ def reseau(edges, lines, WALK, marks, jn, nodes, up, pont, paths, tram, x0, z0, 
     # --- contrôle de chaque lien
     N_, Y_ = np.array(N), np.array(Y); L = np.array(sorted({(min(a, b), max(a, b), t) for a, b, t in L if a != b}), int); _, k = np.unique(L[:, :2], axis=0, return_index=True); L = L[k]; A, C = libre(N_[L[:, 0]], N_[L[:, 1]], .25); haut = (Y_[L[:, 0]] > -900) | (Y_[L[:, 1]] > -900); t = L[:, 2].copy()
     t[(t == 3) & (C < .05)] = 1; t[t == 3] = 0; rue = t == 1; lg = np.hypot(*(N_[L[:, 0]] - N_[L[:, 1]]).T)
-    ok = haut | (A >= .30) & np.where(rue, lg < 24, np.where(t == 2, True, C >= .2)); print('liens', len(L), 'refusés', int((~ok).sum()))
+    # voies ferrées et voies rapides : personne, ni le long ni en travers ; on ne les passe que sur un pont ou dessous
+    def sol(w):
+        o, q = [], 0.
+        for a, b in sorted(w['br']) + [(w['l'].length, w['l'].length)]:
+            if a - q > .5: o.append(shapely.ops.substring(w['l'], q, a))
+            q = max(q, b)
+        return o
+    lim_ = shapely.box(x0, z0, x0 + 200 * nx, z0 + 200 * nz); inter = [l.intersection(lim_).buffer(w['hw'] + (1.2 if w['kind'] == 2 else 2.)) for w in ways if w['kind'] == 2 or w['cls'] in ('motorway', 'trunk') for l in sol(w)]; rails_ = [l.buffer(1.3) for w in ways if w['kind'] == 3 for l in sol(w)]
+    seg = shapely.linestrings(np.stack([N_[L[:, 0]], N_[L[:, 1]]], 1)); mal, tr = np.zeros(len(L), bool), np.zeros(len(L), bool); mal[STRtree(inter).query(seg, 'intersects')[0]] = True; tr[STRtree(rails_).query(seg, 'intersects')[0]] = True
+    sur_ = (Y_[L[:, 0]] > -900) & (Y_[L[:, 1]] > -900); mal &= ~sur_; t[tr & ~haut & (t == 0)] = 1; rue = t == 1; print('liens retirés des voies ferrées et rapides', int(mal.sum()))
+    ok = ~mal & (haut | (A >= .30) & np.where(rue, lg < 24, np.where(t == 2, True, C >= .2))); print('liens', len(L), 'refusés', int((~ok).sum()))
     marge = np.where(haut, .35, np.clip(np.minimum(A, np.where(rue | (t == 2), 9, C + .1)) - .3, 0, 1.3)); L, t, marge, lg = L[ok], t[ok], marge[ok], lg[ok]
     # composantes trop petites : on y tournerait en rond
     pa = np.arange(len(N_))

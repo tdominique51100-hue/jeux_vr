@@ -145,7 +145,8 @@ void fragment() {
 		} else if (era > 3.5) {
 			// grand ensemble : panneaux de béton préfabriqués, allèges de couleur
 			col = mix(vec3(0.70, 0.69, 0.66), vec3(0.78, 0.74, 0.66), fract(r * 3.0)) * (0.66 + 0.36 * pl);
-			vec3 ac = fract(r * 17.0) > 0.7 ? vec3(0.62, 0.34, 0.22) : fract(r * 17.0) > 0.4 ? vec3(0.36, 0.48, 0.55) : vec3(0.80, 0.78, 0.72);
+			if (r < 0.34) col = vec3(0.84, 0.83, 0.80) * (0.70 + 0.32 * pl);       // façade repeinte en blanc, courante à Reims
+			vec3 ac = r < 0.34 ? vec3(0.80, 0.79, 0.77) : r > 0.85 ? vec3(0.60, 0.34, 0.24) * (0.8 + 0.5 * BRIQUE(m)) : fract(r * 17.0) > 0.7 ? vec3(0.62, 0.34, 0.22) : fract(r * 17.0) > 0.4 ? vec3(0.36, 0.48, 0.55) : vec3(0.80, 0.78, 0.72);
 			col = mix(col, ac * (0.70 + 0.30 * pl), box(g, vec2(0.05, 0.04), vec2(0.95, 0.33), w) * step(0.5, fl));
 			col *= 1.0 - 0.30 * seen * max(smoothstep(0.985, 0.995, g.x), smoothstep(0.98, 0.99, g.y));
 		}

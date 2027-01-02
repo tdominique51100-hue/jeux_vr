@@ -221,7 +221,7 @@ func life() -> void:
 					if not near:
 						road += 1
 						if OS.has_environment("DBG"): print(p.at, " ", g.pts[p.a], g.pts[p.b], " marge ", g.room(p.e), " off ", p.off, " fuite ", p.flee)
-	t.ok(n > 4000 and walked / n > 0.7, "passants : %d relevés, %.1f m/s" % [n, walked / maxf(n, 1)])
+	t.ok(n > 1500 and walked / n > 0.7, "passants : %d relevés, %.1f m/s" % [n, walked / maxf(n, 1)])
 	t.ok(inside <= n * 0.001, "aucun passant dans un immeuble ou un mur : %d sur %d" % [inside, n])
 	t.ok(road <= n * 0.003 and cross > 0, "chaussée traversée aux passages seulement : %d écarts, %d traversées, sur %d" % [road, cross, n])
 	t.ok(jump == 0, "les passants marchent sans sauter : %d" % jump)
@@ -266,6 +266,48 @@ func bridges() -> void:
 			if y - Relief.h(p) > 4.5: best.append([y - Relief.h(p), e, s - 6.0])
 	t.ok(best.size() > 60 and Relief.deck.size() / 9 > 800, "ponts routiers : %d points à plus de 4,5 m, %d pièces de tablier" % [best.size(), Relief.deck.size() / 9])
 	t.ok(n > 60 and low < n * 0.06, "hauteur libre sous les ponts : %d points, %d trop bas" % [n, low])
+	# rouler sur les grands axes, tous les 2 m : aucune bosse ni marche, ni sur les ponts ni dessous
+	var road := 0
+	var bump := 0
+	var worst := [0.0, Vector2.ZERO, ""]
+	for e in v.edges():
+		if not v.kind(e) in ["motorway", "trunk", "primary", "secondary", "tertiary"] or v.len_[e] < 8.0: continue
+		var y := v.level(e, 0.0)
+		var p := Ville.plan(v.along(e, 0.0)[0])
+		if absf(p.x) > 4250.0 or absf(p.y) > 4250.0: continue
+		y = Relief.h(p, y) if y > -Relief.HAUT else Relief.h(p)
+		var s := 2.0
+		while s < v.len_[e]:
+			p = Ville.plan(v.along(e, s)[0])
+			var z := Relief.h(p, y)
+			road += 1
+			if absf(z - y) > 0.36:
+				bump += 1
+				if absf(z - y) > worst[0]: worst = [absf(z - y), v.along(e, s)[0], v.kind(e)]
+				if OS.has_environment("DBG"): print("bosse %.2f m " % (z - y), v.along(e, s)[0], " ", v.kind(e), " ", v.name_(e))
+			y = z
+			s += 2.0
+	t.ok(road > 60000 and bump < road * 0.0006 and worst[0] < 1.6, "grands axes sans bosse : %d relevés, %d secousses, la pire %.2f m en %s (%s)" % [road, bump, worst[0], worst[1], worst[2]])
+	# aucun piéton possible sur une voie ferrée ni une voie rapide
+	var g: Passants = c.rue.gens
+	var fast := 0
+	var rails := 0
+	for l in g.link.size() / 3:
+		var a := g.pts[g.link[l * 3]]
+		var b := g.pts[g.link[l * 3 + 1]]
+		if a.z > -900.0 or b.z > -900.0: continue
+		var m := Vector2(a.x + b.x, a.y + b.y) * 0.5
+		if l % 4 == 0 and absf(m.x) < 900.0 and absf(m.y) < 900.0 and c.tiles.has(v.key(m)) and c.ground(m) == Ville.BA: rails += 1
+	for e in v.edges():
+		if not v.kind(e) in ["motorway", "trunk"]: continue
+		var s := 4.0
+		while s < v.len_[e]:
+			var q: Vector2 = v.along(e, s)[0]
+			if v.level(e, s) <= -Relief.HAUT:
+				var l := g.nearest(q, v.width(e) * 0.5, Relief.h(Ville.plan(q)))
+				if l >= 0 and g.pts[g.link[l * 3]].z < -900.0: fast += 1
+			s += 12.0
+	t.ok(fast == 0 and rails == 0, "piétons tenus à l'écart : %d points sur voie rapide, %d sur ballast" % [fast, rails])
 	# la voiture tient sur le tablier, puis passe dessous au même endroit
 	best.sort_custom(func(a, b): return a[0] > b[0])
 	var up := 0; var down := 0; var tried := 0

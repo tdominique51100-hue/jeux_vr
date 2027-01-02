@@ -3,7 +3,7 @@ Altitudes des tabliers : BD TOPO de l'IGN (tronçons « au-dessus du sol ») ; s
 import json, math
 import numpy as np, shapely, shapely.geometry, shapely.ops
 from shapely import STRtree, Point, LineString, Polygon
-from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates, grey_opening, grey_closing
 from scipy.spatial import cKDTree
 CREUX = .8                              # au-dessous de ce vide, le tablier repose sur du remblai
 ROUTE, PIED, RAIL, TRAM = range(4)
@@ -22,6 +22,7 @@ class Ponts:
     def __init__(s, D, H, hgt, base, rs, rx0, geo):
         s.H, s.hgt, s.base, s.rs, s.rx0 = H, hgt, base, rs, rx0
         s.mnt = gaussian_filter(np.load(D + '/ign/mnt.npy'), 1.0)
+        s.nu, s.sur_sol = np.load(D + '/ign/mnt.npy', mmap_mode='r'), np.load(D + '/ign/mnh.npy', mmap_mode='r')
         s.tl, s.tz = [], []
         for x in json.load(open(D + '/ign/topo_troncon_de_route.json')):
             if x['properties'].get('position_par_rapport_au_sol') not in ('1', '2', '3'): continue
@@ -38,18 +39,141 @@ class Ponts:
         if not len(i): return None
         l = s.tl[i[0]]; c = np.array(l.coords); d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
         return float(np.interp(l.project(q), d, s.tz[i[0]]))
+    def laser(s, l, t, hw):
+        """Surface vue par le laser (tablier compris) le long de la ligne l, aux abscisses t ; nan sous les arbres et là où elle est confuse."""
+        t = np.asarray(t, float); pt = lambda d: shapely.get_coordinates(shapely.line_interpolate_point(l, np.clip(d, 0, l.length))); c, u = pt(t), pt(t + .6) - pt(t - .6)
+        u /= np.maximum(np.hypot(*u.T), 1e-6)[:, None]; q = c[:, None] + np.c_[-u[:, 1], u[:, 0]][:, None] * np.linspace(-.6 * hw, .6 * hw, 9)[None, :, None]
+        ix = lambda v, k, n: np.clip(((v + 4400) * k).astype(int), 0, n - 1); a, b = s.nu.shape[0], s.sur_sol.shape[0]
+        z = s.nu[ix(q[..., 1], a / 8800, a), ix(q[..., 0], a / 8800, a)] + s.sur_sol[ix(q[..., 1], b / 8800, b), ix(q[..., 0], b / 8800, b)] * .01 - s.base
+        m = np.percentile(z, 35, axis=1); return np.where(np.percentile(z, 75, axis=1) - np.percentile(z, 15, axis=1) < .7, m, np.nan)
+    def profil(s, l, t, hw, topo=None):
+        """Profil mesuré, débarrassé des sauts (camions, caténaires, feuillage) ; None si le relevé ne suffit pas."""
+        z = s.laser(l, t, hw)
+        if topo is not None: z = np.where(np.abs(z - topo) > 4.5, np.nan, z)
+        ok = np.isfinite(z); n = len(t)
+        for _ in range(6):
+            if ok.sum() < max(2, .4 * n): return None
+            y = np.interp(t, t[ok], z[ok]); g = np.array([np.median(y[max(0, i - 3):i + 4]) for i in range(n)]) if n > 4 else y; k = ok & (np.abs(y - g) < .5)
+            if (k == ok).all(): break
+            ok = k
+        y = np.interp(t, t[ok], z[ok])
+        if n > 2 and np.abs(np.diff(y) / np.maximum(np.diff(t), .5)).max() > .2: return None
+        return gaussian_filter1d(y, 1., mode='nearest') if n > 4 else y
+    def corrige(s, ways, eau=()):
+        """Passages absents de la carte. Une bosse étroite sous une autre voie est un passage inférieur : la voie du dessous garde son niveau, celle du dessus devient un pont.
+        Un creux que la surface vue par le laser enjambe est un pont oublié. Un « pont » posé sur le sol, sans rien dessous, n'en est pas un."""
+        V = [w for w in ways if w['kind'] != PIED]; bt = {}
+        for w in V:
+            for e, sg in ((0, 1), (w['l'].length, -1)): bt.setdefault((round(w['e'][0 if sg > 0 else 1][0], 1), round(w['e'][0 if sg > 0 else 1][1], 1), w['kind']), []).append((w, e, sg))
+        sens = lambda w, e, sg: (lambda a, b: (b - a) / max(np.hypot(*(b - a)), .01))(np.array(w['l'].interpolate(e).coords[0]), np.array(w['l'].interpolate(e + sg * min(4, w['l'].length)).coords[0]))
+        def suite(w, sg, reste):
+            """Points au-delà d'un bout de la voie, tout droit, sur « reste » mètres."""
+            o = []; vu = {id(w)}
+            while reste > 0:
+                e = w['l'].length if sg > 0 else 0; c = w['l'].interpolate(e).coords[0]; u = -sens(w, e, -sg); best = None
+                for v, e2, g2 in bt.get((round(c[0], 1), round(c[1], 1), w['kind']), []):
+                    if id(v) in vu: continue
+                    x = float(sens(v, e2, g2) @ u)
+                    if x > .6 and (best is None or x > best[0]): best = (x, v, e2, g2)
+                if not best: break
+                _, w, e2, sg = best; vu.add(id(w)); t = np.arange(2, min(reste, w['l'].length) + .01, 2.); o += [(w, e2 + sg * q) for q in t]; reste -= w['l'].length
+            return o
+        st = []
+        for w in V:       # d'abord les seules voies au relief brutal
+            n = max(2, int(w['l'].length / 3) + 1); c = shapely.get_coordinates(shapely.line_interpolate_point(w['l'], np.linspace(0, w['l'].length, n))); z = s.brut(c[:, 0], c[:, 1]); k = np.abs(np.diff(z)) / max(w['l'].length / (n - 1), .5) > .14
+            k &= np.abs(c[:-1]).max(1) < 4330
+            if k.any(): st.append(c[:-1][k])
+        P = shapely.points(np.vstack(st)); T = STRtree([w['l'] for w in V]); cand = sorted({int(i) for i in T.query(P, 'dwithin', 75.)[1]}); bas, neuf = [], 0
+        for i in cand:
+            w = V[i]; L = w['l'].length; av, ap = suite(w, -1, 70)[::-1], suite(w, 1, 70); t = np.linspace(0, L, max(2, int(L / 2) + 1)); X = av + [(w, q) for q in t] + ap; m = len(av); k = np.arange(len(X))
+            c = np.array([v['l'].interpolate(q).coords[0] for v, q in X]); R = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; z = s.brut(c[:, 0], c[:, 1]); las = np.empty(len(X)); a = 0
+            while a < len(X):
+                b = a
+                while b < len(X) and X[b][0] is X[a][0]: b += 1
+                las[a:b] = s.laser(X[a][0]['l'], [q for _, q in X[a:b]], X[a][0]['hw']); a = b
+            pe = np.abs(np.gradient(z, np.maximum(R, R + k * 1e-6))) > .13
+            for haut in (1, 0):
+                d = z - grey_opening(z, 33, mode='nearest') if haut else grey_closing(z, 33, mode='nearest') - z; g = d > .6; a = 0
+                while a < len(X):
+                    if not g[a]: a += 1; continue
+                    b = a
+                    while b + 1 < len(X) and g[b + 1]: b += 1
+                    i0, i1 = a, b; a = b + 1
+                    while i0 > 0 and (pe[i0 - 1] or pe[max(i0 - 2, 0)]): i0 -= 1
+                    while i1 < len(X) - 1 and (pe[i1 + 1] or pe[min(i1 + 2, len(X) - 1)]): i1 += 1
+                    a = max(a, i1 + 1); i0, i1 = max(i0 - 1, 0), min(i1 + 1, len(X) - 1)
+                    if d[i0:i1 + 1].max() < (.8 if haut and np.nanmax(np.r_[las[i0:i1 + 1] - z[i0:i1 + 1], 0]) > 2.5 else 1.5) or i0 == 0 or i1 == len(X) - 1 or not pe[i0:i0 + 9].any() or not pe[max(i1 - 8, 0):i1 + 1].any(): continue
+                    x0, x1 = max(i0, m), min(i1, m + len(t) - 1)
+                    if x1 <= x0: continue
+                    y = np.interp(R, [R[i0], R[i1]], [z[i0], z[i1]]); q0, q1 = X[x0][1], X[x1][1]
+                    if abs(z[i1] - z[i0]) / max(R[i1] - R[i0], 1) > .11: continue
+                    if haut: w.setdefault('bas', []).append((q0, q1, float(y[x0]), float(y[x1]))); bas.append((w, q0, q1))
+                    else:
+                        v = np.abs(las[i0:i1 + 1] - y[i0:i1 + 1]); ok = np.isfinite(v)
+                        if ok.sum() < .3 * len(v) or np.median(v[ok]) > 1.3: continue
+                        if not any(u < q1 and v_ > q0 for u, v_ in w['br']): w['br'].append((q0, q1)); w['br'].sort(); neuf += 1
+        # au-dessus d'un passage inférieur, toute voie qui le croise est un pont
+        TT = STRtree([w['l'] for w in ways]); ids = {id(w): i for i, w in enumerate(ways)}; dess = 0; zone = s.zone = []
+        for w, a, b in bas:
+            if b - a < .5: continue
+            l = sub(w['l'], a, b); Z = l.buffer(w['hw'] + 2.2, cap_style='flat'); zone.append(Z); u0, u1 = next((u, v) for p, q, u, v in w['bas'] if p == a and q == b)
+            for i in TT.query(Z, 'intersects'):
+                v = ways[i]
+                if v is w: continue
+                for g in shapely.get_parts(v['l'].intersection(Z)):
+                    if g.geom_type != 'LineString' or not .3 < g.length < 70: continue
+                    q = sorted(v['l'].project(Point(c)) for c in (g.coords[0], g.coords[-1])); e = (q[0] + q[1]) / 2; x = v['l'].interpolate(e)
+                    if any(p - 1 < e < q_ + 1 for p, q_, *_ in v.get('bas', [])) or any(p - 1 < e < q_ + 1 for p, q_ in v['br']): continue
+                    if float(s.brut(x.x, x.y)[0]) - np.interp(w['l'].project(x), [a, b], [u0, u1]) < 1.6: continue
+                    v['br'].append((q[0], q[1])); v['br'].sort(); dess += 1
+        faux = 0; E = STRtree(list(eau)) if len(eau) else None; ZT = STRtree(zone) if zone else None
+        for w in ways:
+            for a, b in w['br'][:]:
+                l = sub(w['l'], a, b); t = np.linspace(a, b, max(3, int((b - a) / 2))); z = s.laser(w['l'], t, w['hw']); c = shapely.get_coordinates(shapely.line_interpolate_point(w['l'], t)); ok = np.isfinite(z)
+                if ok.sum() < .7 * len(t) or np.abs(z - s.brut(c[:, 0], c[:, 1]))[ok].max() > .7 or ZT is not None and len(ZT.query(l, 'intersects')) or E is not None and len(E.query(l, 'dwithin', 2.)): continue
+                w['br'].remove((a, b)); faux += 1
+        R_ = [w for w in ways if w['kind'] == RAIL]; RT = STRtree([w['l'] for w in R_])
+        for w in ways:       # une passerelle franchit toutes les voies du faisceau, pas seulement les premières
+            if w['kind'] != PIED: continue
+            for i in RT.query(w['l'], 'intersects'):
+                for x in shapely.get_parts(w['l'].intersection(R_[i]['l'])):
+                    if x.geom_type != 'Point': continue
+                    e = w['l'].project(x); z = s.laser(w['l'], [e - 1, e, e + 1], 1.5) - s.brut(x.x, x.y)
+                    if np.isfinite(z).any() and 3.5 < np.nanmedian(z) < 11: w['br'].append((max(e - 4, 0), min(e + 4, w['l'].length)))
+        for w in ways:       # deux tabliers voisins n'en font qu'un
+            o = []
+            for a, b in sorted(w['br']):
+                if o and a - o[-1][1] < 45: o[-1] = (o[-1][0], max(b, o[-1][1]))
+                else: o.append((a, b))
+            w['br'][:] = o
+        print('passages inférieurs', len(bas), 'ponts ajoutés au-dessus', dess, 'ponts oubliés', neuf, 'faux ponts', faux)
+    def dedans(s, c):
+        if not s.zone: return np.zeros(len(c), bool)
+        if not hasattr(s, 'zt'): s.zt = STRtree([z.buffer(-1.5) for z in s.zone])
+        o = np.zeros(len(c), bool); o[s.zt.query(shapely.points(c), 'intersects')[0]] = True; return o
     def sculpte(s, ways):
         """Chaque rue au sol reçoit un profil en travers plat, au niveau relevé sur son axe."""
         P, Z, W = [], [], []
         for w in ways:
             l = w['l']; n = max(2, int(l.length / 4) + 1); d = np.linspace(0, l.length, n); c = shapely.get_coordinates(shapely.line_interpolate_point(l, d)); z = gaussian_filter1d(s.brut(c[:, 0], c[:, 1]), 1.5, mode='nearest')
+            for a, b, u, v in w.get('bas', []): k = (d >= a) & (d <= b); z[k] = np.interp(d[k], [a, b], [u, v])
             k = np.ones(n, bool)
             for a, b in w['br']: k &= (d < a) | (d > b)
+            if not w.get('bas'): k &= ~s.dedans(c)
             P.append(c[k]); Z.append(z[k]); W.append(np.full(k.sum(), w['hw']))
         P, Z, W = np.vstack(P), np.concatenate(Z), np.concatenate(W); n = s.H.shape[0]; lin = np.arange(n) * s.rs + s.rx0
         x, z = np.meshgrid(lin, lin); Q = np.c_[x.ravel(), z.ravel()]; d, i = cKDTree(P).query(Q, k=5, distance_upper_bound=22)
         ok = np.isfinite(d); e = np.where(ok, d - W[np.where(ok, i, 0)], 99.); j = e.argmin(1); r = np.arange(len(Q)); e = e[r, j]; i = np.where(ok, i, 0)[r, j]
-        t = np.clip((9.0 - e) / 6.5, 0, 1); t = t * t * (3 - 2 * t); h = s.H.ravel(); s.H[:] = (h * (1 - t) + Z[i] * t).reshape(n, n)
+        t = np.clip((9.0 - e) / 6.5, 0, 1); t = t * t * (3 - 2 * t); h = s.H.ravel(); s.H[:] = (h * (1 - t) + Z[i] * t).reshape(n, n); s.tranche(ways)
+    def tranche(s, ways):
+        """Passage inférieur : le terrain reste au niveau de la voie du dessous sur toute sa largeur."""
+        for w in ways:
+            for a, b, u, v in w.get('bas', []):
+                l = sub(w['l'], a, b)
+                if l.length < .5 or max(map(abs, l.bounds)) > 4330: continue
+                R = w['hw'] + 5.5; x0, y0, x1, y1 = l.bounds; i0, i1, j0, j1 = (int((q - s.rx0) / s.rs) + e for q, e in ((x0 - R, 0), (x1 + R, 2), (y0 - R, 0), (y1 + R, 2)))
+                X, Z = np.meshgrid(np.arange(i0, i1) * s.rs + s.rx0, np.arange(j0, j1) * s.rs + s.rx0); P = shapely.points(X, Z); k = shapely.distance(P, l) < R; y = np.interp(shapely.line_locate_point(l, P) / l.length, [0, 1], [u, v])
+                h = s.H[j0:j1, i0:i1]; h[k] = np.minimum(h[k], y[k])
     def batir(s, ways, eau=()):
         """ways : {l, br, kind, hw, cw, id}. Calcule les profils, creuse les passages trop bas, prolonge les abords."""
         s.ways = ways; ends = []
@@ -67,17 +191,19 @@ class Ponts:
             if s.p[ends[i][0]]['w']['kind'] == s.p[ends[j][0]]['w']['kind']: pa[rac(i)] = rac(j)
         nd = {}
         for i in range(len(ends)): nd.setdefault(rac(i), []).append(ends[i])
-        corr, lib = {}, {}
+        for p in s.p:      # profil mesuré, tous les 4 m environ
+            L = p['b'] - p['a']; p['d'] = np.linspace(0, L, max(2, int(L / 4) + 1)); c = [s.p and pt(p['w']['l'], p['a'] + d) for d in p['d']]; z = [s.ign(Point(q)) for q in c]; ok = [i for i, v in enumerate(z) if v is not None]
+            p['c'] = np.array(c); p['m'] = np.interp(p['d'], p['d'][ok], [z[i] for i in ok]) if len(ok) > len(z) / 2 and p['w']['kind'] != RAIL else None
+            m = s.profil(p['w']['l'], p['a'] + p['d'], p['w']['hw'], p['m']); p['laser'] = m is not None and (p['m'] is not None or p['w']['kind'] != PIED or L > 12)
+            if p['laser']: p['m'] = m
+        lib = {}
         for n, q in nd.items():
             i, k = q[0]; p = s.p[i]; l = p['w']['l']; d = p['b' if k else 'a']; o = pt(l, d)
             if len(q) == 1:
                 e = pt(l, max(d - 2, 0)) if k else pt(l, min(d + 2, l.length)); u = (o - e) / max(np.hypot(*(o - e)), .01)
-                zs = [float(s.brut(*(o + u * r))[0]) for r in (2., 4., 6., 9.)]; g = s.ign(Point(o)); z = min(zs, key=lambda v: abs(v - g)) if g is not None else max(zs)
-                lib[n] = z; p['fin%d' % k] = True
+                zs = [float(s.brut(*(o + u * r))[0]) for r in (2., 4., 6., 9.)]; g = s.ign(Point(o)) if p['m'] is None else float(p['m'][-1 if k else 0]); z = min(zs, key=lambda v: abs(v - g)) if g is not None else max(zs)
+                lib[n] = g if p['laser'] and abs(z - g) > .6 else z; p['fin%d' % k] = True
             for i, k in q: s.p[i]['n%d' % k] = n
-        for p in s.p:      # profil mesuré, tous les 4 m environ
-            L = p['b'] - p['a']; p['d'] = np.linspace(0, L, max(2, int(L / 4) + 1)); c = [s.p and pt(p['w']['l'], p['a'] + d) for d in p['d']]; z = [s.ign(Point(q)) for q in c]; ok = [i for i, v in enumerate(z) if v is not None]
-            p['c'] = np.array(c); p['m'] = np.interp(p['d'], p['d'][ok], [z[i] for i in ok]) if len(ok) > len(z) / 2 and p['w']['kind'] != RAIL else None
         hau = dict(lib)
         for n, q in nd.items():
             if n in lib: continue
@@ -103,14 +229,16 @@ class Ponts:
                 if len(y) < 3 or np.abs(np.diff(y) / np.maximum(np.diff(d), .1)).max() < max(.085, abs(y[-1] - y[0]) / d[-1] * 1.25): break
                 y[1:-1] = y[:-2] * .25 + y[1:-1] * .5 + y[2:] * .25
         s.creuse(ways); s.noie(eau)
-        s.abords()
+        s.abords(); C = np.array([p['c'][-1 if k else 0] for p in s.p for k in (0, 1)]); kd = cKDTree(C); K = [p['w']['kind'] for p in s.p for _ in (0, 1)]
+        for i, p in enumerate(s.p): p['l_'] = [bool(s.suites(C[2 * i + k], p['w']['kind'], ())) or (1 < p['b' if k else 'a'] < p['w']['l'].length - 1 and not any(j // 2 != i and K[j] == p['w']['kind'] for j in kd.query_ball_point(C[2 * i + k], .4))) for k in (0, 1)]
+        s.raccorde()
         for p in s.p:
             p['l'] = LineString(p['c']) if len(p['c']) > 1 else None
             p['sol'] = s.hgt(p['c'][:, 0], p['c'][:, 1]); p['plein'] = p['y'] - p['sol'] < CREUX
         s.p = [p for p in s.p if p['l'] is not None and p['l'].length > .3]; s.groupes()
     def creuse(s, ways):
         """Gabarit sous les ponts : 4,4 m pour une route, 5,2 m pour un train."""
-        T = STRtree([w['l'] for w in ways]); n = s.H.shape[0]; rap = []
+        T = STRtree([w['l'] for w in ways]); n = s.H.shape[0]; rap = []; trou = np.zeros_like(s.H)
         for p in s.p:
             l = LineString(p['c'])
             for i in T.query(l, 'intersects'):
@@ -118,14 +246,14 @@ class Ponts:
                 if w is p['w'] or w['kind'] == PIED: continue
                 x = w['l'].intersection(l); x = x if x.geom_type == 'Point' else x.centroid; t = w['l'].project(x); u = l.project(x)
                 if any(a - 1 < t < b + 1 for a, b in w['br']) or u < 1.5 or u > l.length - 1.5: continue
-                y = float(np.interp(u, p['d'], p['y'])); v = y - float(s.hgt(x.x, x.y)); need = (4.4 if w['kind'] == ROUTE else 5.2 if w['kind'] == RAIL else 4.8) + EP[p['w']['kind']]; rap.append(v)
+                y = float(np.interp(u, p['d'], p['y'])); v = y - float(s.hgt(x.x, x.y)); need = (4.4 if w['kind'] == ROUTE else 5.2 if w['kind'] == RAIL else 4.8) + EP[p['w']['kind']] - (.7 if p['laser'] else 0); rap.append(v)
                 if v >= need: continue
                 m = need - v
                 if v < 2.2 and p['w']['kind'] != RAIL or w['cls'] in ('service', 'track') and v < 3: continue      # relevé incertain : ruisseau busé, passage piéton
                 R = 45; i0, i1 = (int((q - s.rx0) / s.rs) for q in (x.x - R, x.x + R + s.rs)); j0, j1 = (int((q - s.rx0) / s.rs) for q in (x.y - R, x.y + R + s.rs))
                 X, Z = np.meshgrid(np.arange(i0, i1) * s.rs + s.rx0, np.arange(j0, j1) * s.rs + s.rx0); P = shapely.points(X, Z); d = shapely.distance(P, sub(w['l'], max(t - R, 0), t + R)); e = np.hypot(X - x.x, Z - x.y)
-                f = np.clip((w['hw'] + 7 - d) / 4, 0, 1) * np.clip((R - e) / (R - 12), 0, 1); f = f * f * (3 - 2 * f); s.H[j0:j1, i0:i1] -= (m * f).astype(np.float32)
-        print('croisements sous tablier', len(rap), 'hauteur libre médiane', round(float(np.median(rap)), 1))
+                f = np.clip((w['hw'] + 7 - d) / 4, 0, 1) * np.clip((R - e) / (R - 12), 0, 1); f = f * f * (3 - 2 * f); trou[j0:j1, i0:i1] = np.maximum(trou[j0:j1, i0:i1], m * f)
+        s.H -= trou; print('croisements sous tablier', len(rap), 'hauteur libre médiane', round(float(np.median(rap)), 1))
     def noie(s, eau):
         """Sous un pont, l'eau coule au moins 2,6 m plus bas que le tablier."""
         if not len(eau): return
@@ -174,11 +302,17 @@ class Ponts:
                     if x > .5 and (best is None or x > best[0]): best = (x, q)
                 v, d, sg = best[1] if best else (None, 0, 1)
             if not mor: continue
-            R = np.concatenate([t + o for _, _, _, t, _, o in mor]); C = np.vstack([m[4] for m in mor]); g = s.hgt(C[:, 0], C[:, 1]); q = s.brut(C[:, 0], C[:, 1]); f = np.abs(gaussian_filter1d(q, 1.5, mode='nearest') - g) < .07
+            R = np.concatenate([t + o for _, _, _, t, _, o in mor]); C = np.vstack([m[4] for m in mor]); g = s.hgt(C[:, 0], C[:, 1]); q = s.brut(C[:, 0], C[:, 1]); r_ = np.concatenate([s.laser(v['l'], d + sg * t_, v['hw']) for v, d, sg, t_, _, _ in mor]) if kind != PIED else q; r_ = np.where(np.isfinite(r_) & (np.abs(r_ - y0) < 1.5 + .13 * R), r_, np.where(np.abs(q - y0) < 1.5 + .13 * R, q, np.nan)); ok = np.isfinite(r_)
+            r_ = gaussian_filter1d(np.interp(R, R[ok], r_[ok]), 1.5, mode='nearest') if ok.any() else q; f = np.abs(r_ - g) < .1
             n = next((i for i in range(1, len(R)) if R[i] >= min(6, R[-1]) and f[i] and f[min(i + 1, len(R) - 1)] and abs(y0 - g[i]) < pente * R[i]), None)
             if n is None: n = next((i for i in range(1, len(R)) if R[i] >= 6 and abs(y0 - g[i]) < pente * R[i]), None)
             if n is None: n = int(np.argmin(np.abs(y0 - g[1:]) / np.maximum(R[1:], 12))) + 1       # nulle part assez doux : la pente la plus faible
-            t = np.clip(R / max(R[n], .1), 0, 1); t = t * t * (3 - 2 * t) * .35 + t * .65; Y = y0 * (1 - t) + g[n] * t; i = 0       # plus bas que le terrain, la voie passe en tranchée
+            t = np.clip(R / max(R[n], .1), 0, 1); t = t * t * (3 - 2 * t) * .35 + t * .65; Y = y0 * (1 - t) + g[n] * t; i = 0
+            fin_ = g[n] if f[n] or kind == PIED or abs(r_[n] - g[n]) < .25 else r_[n]; Y = y0 * (1 - t) + fin_ * t       # plus bas que le terrain, la voie passe en tranchée
+            if kind != PIED and n > 2:       # rampe mesurée, raccordée aux deux bouts
+                l_ = np.clip(R / max(R[n], .1), 0, 1); z_ = r_ + (y0 - r_[0]) * (1 - l_) + (fin_ - r_[n]) * l_; p_ = np.abs(np.diff(z_[:n + 1]) / np.maximum(np.diff(R[:n + 1]), .5))
+                if p_.max() < max(.11 if kind == ROUTE else pente, abs(y0 - fin_) / R[n] * 1.6): Y = z_
+            i = 0
             for v, d, sg, r, c, o in mor:
                 k = len(r); y = Y[i:i + k]; fin = min(n - i, k - 1)
                 if n <= i: break
@@ -188,6 +322,17 @@ class Ponts:
                     if sg < 0: z.update(d=(r[-1] - r)[::-1], c=c[::-1], y=y[::-1], fin0=bout, fin1=False)
                     s.p.append(z)
                 if n >= i and abs(y[-1] - float(s.hgt(*c[-1]))) > .08: file += [(w, e, h, float(y[-1]), c[-1] - c[-2]) for w, e, h in s.suites(c[-1], kind, {(id(v), -sg)})]      # rues latérales, à la hauteur du croisement
+    def raccorde(s):
+        """Le terrain monte ou descend jusqu'au bout du tablier : pas de marche au passage de l'un à l'autre."""
+        B = [(p['c'][-1 if k else 0], float(p['y'][-1 if k else 0]), p['w']['hw']) for p in s.p for k in (0, 1) if p['w']['kind'] != PIED and p['l_'][k]]
+        for _ in range(4):
+            N, D = np.zeros_like(s.H), np.zeros_like(s.H)
+            for o, y, hw in B:
+                dz = y - float(s.hgt(*o)); R = hw + 11
+                if not .03 < abs(dz) < 2.6: continue
+                i0, i1, j0, j1 = (int((q - s.rx0) / s.rs) + e for q, e in ((o[0] - R, 0), (o[0] + R, 2), (o[1] - R, 0), (o[1] + R, 2))); X, Z = np.meshgrid(np.arange(i0, i1) * s.rs + s.rx0, np.arange(j0, j1) * s.rs + s.rx0)
+                f = np.clip((R - np.hypot(X - o[0], Z - o[1])) / (R - 5), 0, 1); f = f * f * (3 - 2 * f); N[j0:j1, i0:i1] += dz * f * f; D[j0:j1, i0:i1] += f
+            s.H += (N / np.maximum(D, 1e-6)).astype(np.float32); s.tranche(s.ways)
     def groupes(s):
         P = [p['l'].buffer(p['w']['hw'], cap_style='flat') for p in s.p]; T = STRtree(P); pa = list(range(len(P)))
         def rac(i):

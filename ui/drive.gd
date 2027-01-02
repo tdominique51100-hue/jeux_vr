@@ -146,6 +146,42 @@ func restart() -> void:
 	cam_yaw = sim.yaw
 	_lamps(0)
 
+## Répare la voiture là où elle se trouve. Une voiture du parc se paie : le devis s'affiche d'abord. Les autres sont remises à neuf sans frais.
+func repair() -> void:
+	if veil or foot and (foot.on or foot.menu): return
+	var o := Game.car_of((get_meta("args", {}) as Dictionary).get("own", ""))
+	if o.is_empty():
+		if Crash.total(sim) < 0.005 and sim.eng.faults.is_empty() and not sim.dead and not sim.wheel_off and sim.eng.can_run() == "" and (not pc or not pc.soft or not sim.lost.has(true)):
+			UI.toast(self, "Rien à réparer.", UI.DIM, 1.6)
+			if pc and pc.soft: _mend()      # les petites bosses partent quand même
+			return
+		_mend()
+		UI.toast(self, "Voiture réparée.", UI.OK, 1.8)
+		return
+	var q := Market.bill(o, Crash.total(sim), sim.eng.faults)
+	if q.total <= 0: _mend(); UI.toast(self, "Rien à réparer.", UI.DIM, 1.6); return
+	_bill = Market.bill_dialog(self, o, q, func(): _mend(); UI.toast(self, "Voiture réparée.", UI.OK, 1.8))
+
+var _bill: Control
+
+func _mend() -> void:
+	var p := sim.pos
+	var yaw := sim.yaw
+	var lvl: float = town.alt() + 0.3 if town else 0.0
+	if mode == "drag": restart(); return
+	if not (pc and pc.soft) and (pc and Crash.total(sim) > 0.0): rebuild_car()
+	elif Game.car_of((get_meta("args", {}) as Dictionary).get("own", "")).size() > 0: _own_look()
+	sim = pc.new_sim() if pc and pc.soft else CarSim.new(Game.build)
+	tune_sim()
+	fell = ""
+	lbl_info.text = ""
+	sim.pos = p; sim.yaw = yaw
+	if pc: pc.mend()
+	if town: town._put(p, yaw, lvl)
+	elif pc and pc.soft: pc.put(p, yaw)
+	sim.gear = 1
+	cam_yaw = yaw
+
 # --- décor
 
 static func ground_mat(tex: String, scale: float, tint := Color.WHITE) -> StandardMaterial3D:
@@ -422,6 +458,7 @@ func _hud() -> void:
 	add_child(UI.place(top, [0, 0, 0, 0], [UI.MARGIN, 12, UI.MARGIN + 420, 60]))
 	top.add_child(UI.button("Retour", back, false, 46))
 	top.add_child(UI.button("Recommencer", restart, false, 46))
+	top.add_child(UI.button("Réparer", repair, false, 46))
 	if mode == "track": top.add_child(UI.button("Remettre en piste", _rescue, false, 46))
 	if town:
 		top.add_child(UI.button("Remettre sur la route", town.rescue, false, 46))
@@ -690,6 +727,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func back() -> void:
 	if foot and foot.menu: foot._close(); return
+	if is_instance_valid(_bill) and not _bill.is_queued_for_deletion(): _bill.queue_free(); return
 	if town and town.big: town.close_map(); return
 	load("res://ui/garage.gd").slot = (get_meta("args", {}) as Dictionary).get("gar", "")
 	if (get_meta("args", {}) as Dictionary).get("own", "") != "": Game.go("market", {"tab": "Mon parc"})

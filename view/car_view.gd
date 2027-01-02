@@ -253,7 +253,10 @@ func _wing(shell: MeshInstance3D, bx: AABB, k: float) -> void:
 	Kit.merge(n, [], [])
 
 ## Usure visible : vernis terni, poussière et rouille selon l'état, de 0 (épave) à 1 (neuve).
+var _worn := []
 func wear(state: float, clean: float, seed_: int) -> void:
+	for i in _worn: if is_instance_valid(i): i.material_overlay = null
+	_worn = []
 	if state > 0.98 and clean > 0.98: return
 	var sh: Shader = load("res://view/crasse.gdshader")
 	var m := ShaderMaterial.new()
@@ -263,7 +266,7 @@ func wear(state: float, clean: float, seed_: int) -> void:
 	m.set_shader_parameter("shift", float(seed_ % 97))
 	m.set_shader_parameter("noise", load("res://assets/tex/grey_plaster_rough.jpg"))
 	m.set_shader_parameter("rust_tex", load("res://assets/tex/rust_coarse_01_col.jpg"))
-	for i: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false): i.material_overlay = m
+	for i: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false): i.material_overlay = m; _worn.append(i)
 
 func animate(steer: float, wf: float, wr: float, dt: float, pitch: float, roll: float, brake: float) -> void:
 	for w in wheels:

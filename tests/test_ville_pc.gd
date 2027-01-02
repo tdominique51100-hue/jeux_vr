@@ -98,6 +98,9 @@ func swap() -> void:
 	f.test_move = Vector2.ZERO
 	var o: Dictionary = {}
 	for x in c.parked:
+		# sur un parking, l'une peut être garée nez à nez avec une autre : il faut la place de démarrer
+		var nose: Vector2 = x.at + Ville.plan(Vector2.from_angle(x.yaw)) * 5.0
+		if c.parked.any(func(z): return z != x and z.at.distance_to(nose) < 3.5) or not c.walls(nose, 2.0, x.y).is_empty(): continue
 		if x.at.distance_to(f.at) < 250.0 and (o.is_empty() or x.at.distance_to(f.at) < o.at.distance_to(f.at)): o = x
 	t.ok(not o.is_empty(), "une voiture garée à proximité")
 	var side: Vector2 = Ville.plan(Vector2(0, 1).rotated(o.yaw)) * (o.half.y + 0.5)
@@ -176,7 +179,7 @@ func over() -> void:
 			d.town.drive(DT); d.pc.collide(DT)
 			if i % 20 == 0: await t.process_frame
 			drop = maxf(drop, absf(d.sim.y - Relief.h(d.sim.pos, d.sim.y + 0.5)))
-		if d.sim.y > Relief.h(d.sim.pos) + 2.0 and drop < 0.6 and d.sim.pos.distance_to(p) > 4.0: ok += 1
+		if d.sim.y > y - 1.5 and d.sim.y > Relief.h(p) + 2.0 and drop < 0.6 and d.sim.pos.distance_to(p) > 4.0: ok += 1
 		else: print("pont ", p, " y ", d.sim.y, " sol ", Relief.h(d.sim.pos), " écart ", drop, " ", d.sim.pos.distance_to(p))
 		d.town._put(p, yaw)
 		for i in 20: d.town.drive(DT); d.pc.collide(DT)

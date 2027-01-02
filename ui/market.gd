@@ -172,7 +172,11 @@ func _haggle(o: Dictionary, x: int) -> void:
 func _own_box(v: Control, o: Dictionary) -> void:
 	v.add_child(Pc.head("Atelier"))
 	var bc := Market.body_cost(o)
-	for x in [["Réparer la mécanique", func(): Game.go("bench", {"mode": "job", "own": o.uid, "job": {"id": "own", "engine": o.build.engine_id, "faults": o.faults.duplicate(true), "client": _name(o), "story": "Ta voiture : tout ce que tu y mets est à ta charge."}})],
+	for x in [["Tout faire réparer", func():
+			var q := Market.bill(o)
+			if q.total <= 0: UI.toast(self, "Rien à réparer.", UI.DIM, 1.6); return
+			Market.bill_dialog(self, o, q, func(): UI.toast(self, "Voiture réparée.", UI.OK, 1.8); Pc.refresh(self); car.queue_free(); car = null; _list(); _show())],
+		["Réparer la mécanique moi-même", func(): Game.go("bench", {"mode": "job", "own": o.uid, "job": {"id": "own", "engine": o.build.engine_id, "faults": o.faults.duplicate(true), "client": _name(o), "story": "Ta voiture : tout ce que tu y mets est à ta charge."}})],
 		["Préparer ou changer le moteur", func(): Game.build = Build.from_dict(o.build); Game.challenge = {}; Game.go("garage", {"own": o.uid})],
 		["Carrosserie et peinture   %s" % UI.money(bc), func():
 			if o.body > 0.97 or not _pay(bc): return

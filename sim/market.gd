@@ -83,6 +83,42 @@ static func buyer(o: Dictionary, day: int, rng: RandomNumberGenerator) -> Dictio
 	return {"who": w[0], "price": maxi(int(minf(v, o.get("sale", 1 << 30)) / 10.0) * 10, 100), "found": found, "wait": 2}
 
 static func body_cost(o: Dictionary) -> int: return int((1.0 - o.body) * (900.0 + CarDB.C[o.car].price * 0.14) / 10.0) * 10
+const MO := 72.0       ## taux horaire de l'atelier
+## Devis complet : carrosserie, puis chaque défaut moteur, pièce et main-d'œuvre. hurt et extra : dégâts de la sortie en cours, pas encore inscrits.
+static func bill(o: Dictionary, hurt := 0.0, extra := []) -> Dictionary:
+	var rows := []
+	var b := body_cost({"body": clampf(o.body - hurt * 0.9, 0.08, 1.0), "car": o.car})
+	if b > 0: rows.append(["Carrosserie, vitrages et trains", b])
+	var s := Build.from_dict(o.build).spec()
+	var seen := {}
+	for f in o.faults + extra:
+		if seen.has(f.id): continue
+		seen[f.id] = true
+		var p := FaultDB.part(f.id)
+		rows.append([FaultDB.label(f.id), int((Parts.price(s, p) + maxf(Parts.hours(p), 0.3) * MO) / 5.0) * 5])
+	var t := 0
+	for r in rows: t += r[1]
+	return {"rows": rows, "total": t}
+
+## Montre le devis ; done est appelé une fois payé et la voiture remise à neuf dans le parc.
+static func bill_dialog(host: Control, o: Dictionary, q: Dictionary, done: Callable) -> Control:
+	var v := UI.vbox(6)
+	for r in q.rows.slice(0, 9): v.add_child(UI.row(r[0], UI.money(r[1])))
+	if q.rows.size() > 9: v.add_child(UI.label("et %d autres défauts" % (q.rows.size() - 9), 19, UI.DIM))
+	v.add_child(UI.row("Total", UI.money(q.total), UI.ACC, 24))
+	var rest: int = Game.data.money - q.total
+	if rest < 0: v.add_child(UI.label("Il te manque %s." % UI.money(-rest), 20, UI.BAD))
+	else: v.add_child(UI.row("Il te restera", UI.money(rest), UI.DIM))
+	var bt := [["Plus tard" if rest >= 0 else "Fermer", Callable()]]
+	if rest >= 0: bt.append(["Réparer", func():
+		Game.data.money -= q.total
+		o.spent += q.total
+		o.body = 1.0
+		o.faults = []
+		Game.save()
+		done.call(), true])
+	return UI.dialog(host, "Réparer la voiture", v, bt)
+
 static func engine_for(o: Dictionary) -> EngineSim:
 	var e := EngineSim.new(Build.from_dict(o.build).spec())
 	for f in o.faults: e.add_fault(f.id, int(f.cyl), f.sev)

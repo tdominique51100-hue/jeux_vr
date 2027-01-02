@@ -148,8 +148,22 @@ def bdnb():
     for i, (v, j) in best.items():
         if v > .3 * min(G[i].area, P[j].area): inf[i] = {k: K[j][k] for k in ('hauteur', 'nb_niveau', 'annee_construction', 'usage_niveau_1_txt', 'mat_mur_txt', 'mat_toit_txt', 'nb_log')}
     pickle.dump(inf, open(D + 'bdnb.pkl', 'wb')); print('fiches BDNB', sum(x is not None for x in inf))
+FANTOMES = [(-738, 532)]      # ouvrages démolis depuis le vol laser, constatés sur la photo aérienne : viaduc du port et ses quatre rampes
+def fantomes():
+    """Efface du relevé laser les ouvrages qui n'existent plus : la crête étroite qui passe par le point est remplacée par le terrain alentour."""
+    import os, shutil
+    from scipy.ndimage import grey_opening, label, binary_dilation
+    if not os.path.exists(D + 'mnt_vol.npy'): shutil.copy(D + 'mnt.npy', D + 'mnt_vol.npy')
+    g = np.load(D + 'mnt_vol.npy'); q = gaussian_filter(g, .7); o = grey_opening(q[::2, ::2], (17, 17)); L, _ = label(q - np.repeat(np.repeat(o, 2, 0), 2, 1) > 1.2); H_ = np.load(D + 'mnh.npy', mmap_mode='r+')
+    for x, z in FANTOMES:
+        j, i = int((x + HALF) / 2), int((z + HALF) / 2); w = L[i - 6:i + 7, j - 6:j + 7]; m = binary_dilation(L == np.bincount(w[w > 0]).argmax(), iterations=4); a, b = np.nonzero(m); A = slice(a.min() - 8, a.max() + 9), slice(b.min() - 8, b.max() + 9); m = m[A]; t = g[A].copy(); t[m] = np.median(t[~m])
+        for _ in range(6000):
+            n = (np.roll(t, 1, 0) + np.roll(t, -1, 0) + np.roll(t, 1, 1) + np.roll(t, -1, 1)) / 4; t[m] = n[m]
+        g[A] = t; k = H_.shape[0] // g.shape[0]; v = H_[A[0].start * k:A[0].stop * k, A[1].start * k:A[1].stop * k]; v[np.repeat(np.repeat(m, k, 0), k, 1)] = 0; print('ouvrage effacé', x, z, int(m.sum() * 4), 'm²')
+    np.save(D + 'mnt.npy', g); H_.flush()
 def main():
-    what = sys.argv[2:] or ['relief', 'arbres', 'bati', 'bdnb']
+    what = sys.argv[2:] or ['fantomes', 'relief', 'arbres', 'bati', 'bdnb']
+    if 'fantomes' in what: fantomes()
     if 'relief' in what:
         g = np.load(D + 'mnt.npy'); s = gaussian_filter(g, 7.0); e = gaussian_filter(g, 1.3) - s; s = gaussian_filter(s + np.sign(e) * np.maximum(np.abs(e) - .22, 0), 1.0);      # lisse là où c'est plat, précis sur les talus, les quais et les tranchées
         lin = np.arange(R.RX) * R.RS + R.RX0; c = np.clip((lin + HALF) / 2 - .5, 0, 4399); from scipy.ndimage import map_coordinates

@@ -283,6 +283,9 @@ func hud() -> void:
 	h.add_child(b)
 	UI.solid(h)
 	# la barre espace et le bouton A valident le bouton sélectionné : en conduite, rien ne garde la sélection
+	# les boutons ne la prennent pas du tout : la leur retirer pendant l'appui annulerait le clic de la souris
+	for q in d.find_children("*", "BaseButton", true, false): q.focus_mode = Control.FOCUS_NONE
+	d.get_tree().node_added.connect(_deaf)
 	d.get_viewport().gui_focus_changed.connect(_no_focus)
 	cluster = Cluster.new()
 	cluster.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -290,7 +293,7 @@ func hud() -> void:
 	var s := Game.build.spec()
 	cluster.red = s.redline + Game.build.tune.rev
 	cluster.top = ceilf(cluster.red * 1.1 / 1000.0) * 1000.0
-	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   V vue   H affichage   T ralenti   R redresser   Retour arrière recommencer   F12 photo"
+	var t := "Z/S gaz et frein   Q/D direction   Espace frein à main   Maj/Ctrl rapports   C caméra   V vue   H affichage   T ralenti   R redresser   P réparer   Retour arrière recommencer   F12 photo"
 	if d.mode == "zone" and not soft: t = "1, 2, 3 : crash-test à 50, 80 et 120 km/h   " + t
 	if d.town: t = "F descendre ou monter   G catalogue   M plan   " + t
 	if d.mode == "zone" and soft: _menu()
@@ -563,6 +566,7 @@ func input(e: InputEvent) -> void:
 		KEY_BACKSPACE: d.restart()
 		KEY_T: _slow(not slow)
 		KEY_R: d._rescue_any()
+		KEY_P: d.repair()
 		KEY_H:
 			Game.data.hud = (int(Game.data.hud) + 1) % 3
 			UI.toast(d, "Affichage : " + ["masqué", "léger", "télémétrie"][Game.data.hud], UI.TXT, 1.0)
@@ -774,6 +778,21 @@ func new_sim() -> SoftCar:
 	me = s
 	return s
 
+## Remet la voiture à neuf sur place : tôle, vitrages, portes, roues et moteur. Le décor et les autres voitures gardent leurs dégâts.
+func mend() -> void:
+	cluster.sim = d.sim
+	worst = 0.0
+	_auto = 0.0
+	_oil_at = Vector2.INF; _still = 0.0
+	if _pool: _pools.append(_pool); _pool = null
+	d.sim.surface = grip()
+	_slow(false)
+	if not soft: return
+	if card: card.queue_free(); card = null
+	me.repair()
+	view.mend()
+	_film = false
+
 func _soft_restart() -> void:
 	if card: card.queue_free(); card = null
 	me.repair()
@@ -825,7 +844,10 @@ func show_soft() -> void:
 		if not wd.etat(_pid(o)).dort or o.get("fresh", true): o.view.update(); o.fresh = false
 
 func _no_focus(c: Control) -> void:
-	if is_instance_valid(c) and not c is LineEdit and d.is_ancestor_of(c): c.release_focus.call_deferred()
+	if is_instance_valid(c) and not c is LineEdit and not c is BaseButton and d.is_ancestor_of(c): c.release_focus.call_deferred()
+
+func _deaf(n: Node) -> void:
+	if n is BaseButton and d.is_ancestor_of(n): n.focus_mode = Control.FOCUS_NONE
 
 func _view_panel() -> void:
 	if vp: vp.queue_free(); vp = null; Game.save(); return
